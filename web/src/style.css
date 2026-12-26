@@ -627,6 +627,10 @@ summary {
     right: max(0.9rem, env(safe-area-inset-right));
     top: 3.8rem;
   }
+  /* A long name goes below the buttons. There it ends before the map. */
+  #where {
+    max-width: calc(100% - 104px - 0.5rem);
+  }
   .building #map {
     display: none;
   }

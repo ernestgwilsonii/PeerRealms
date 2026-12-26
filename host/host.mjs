@@ -14,7 +14,7 @@ import { openRealm } from './lib/open-realm.mjs'
 import { Problem } from './lib/problem.mjs'
 
 const dir = resolve(process.env.PEERREALMS_DIR ?? join(import.meta.dirname, '../realms'))
-const names = new Set(process.argv.slice(2))
+const names = new Set(process.argv.slice(2).map(name => name.replace(/\.json$/, '')))
 if (!names.size) names.add('meadow')
 
 const open = []
@@ -27,14 +27,19 @@ try {
       throw new Problem(`No realm called "${name}" in ${dir}. These are there: ${known.sort().join(', ')}`)
   const network = loadNetwork()
   const me = await loadIdentity()
-  for (const name of names) open.push(await openRealm(join(dir, `${name}.json`), me, network))
+  // All at once: each may have to wait for a page that is slow.
+  open.push(...(await Promise.all([...names].map(name => openRealm(join(dir, `${name}.json`), me, network)))))
   watch = watchRelays(() => hasRelay(network), console.log)
 } catch (e) {
   console.error(e instanceof Problem ? e.message : e)
   process.exit(1)
 }
 process.send?.({ address: open[0].address, addresses: open.map(o => o.address) })
-console.log('\nAnyone can visit by pasting an address into "Visit a friend\'s realm", or by building a PeerGate to it.')
+console.log(
+  open[0].link
+    ? '\nAnyone can visit by opening a link. To lead a PeerGate to a realm, give it the address.'
+    : '\nAnyone can visit by pasting an address into "Visit a friend\'s realm", or by building a PeerGate to it.',
+)
 
 /** Says goodbye to everyone first. Then nothing is left to do, and the process ends by itself. */
 function stop() {

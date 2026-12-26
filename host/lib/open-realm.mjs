@@ -2,7 +2,7 @@
 import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { HostRunner } from '../../web/src/net/host-runner.ts'
-import { listenP2p } from '../../web/src/net/p2p.ts'
+import { listenP2p, publicLink } from '../../web/src/net/p2p.ts'
 import { Host } from './core.mjs'
 import { Problem } from './problem.mjs'
 import { RTCPeerConnection } from './webrtc.mjs'
@@ -94,8 +94,11 @@ export async function openRealm(file, identity, network) {
   const realm = runRealm(file, say)
   const door = await listenP2p(name, identity, realm.attach, network, RTCPeerConnection)
   say(`open at  ${door.address}`)
+  const link = await publicLink(network, door.address)
+  if (link) say(`link     ${link}`)
   return {
     address: door.address,
+    link,
     close: () => Promise.all([realm.close(), door.close()]),
   }
 }

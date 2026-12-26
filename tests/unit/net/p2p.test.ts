@@ -1,8 +1,17 @@
 import { createUserIdentity } from '@trystero-p2p/nostr'
-import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { RTCPeerConnection as NodeConnection } from '../../../host/lib/webrtc.mjs'
 import type { Link } from '../../../web/src/net/link.ts'
-import { connectP2p, findsRelay, listenP2p, type Network, p2pAddress, parseP2p } from '../../../web/src/net/p2p.ts'
+import {
+  connectP2p,
+  defaultNetwork,
+  findsRelay,
+  listenP2p,
+  type Network,
+  p2pAddress,
+  parseP2p,
+  publicLink,
+} from '../../../web/src/net/p2p.ts'
 import { ownNetwork } from '../../helpers/network.ts'
 
 const someone = 'AbCdEfGhIjKlMnOpQrSt09'
@@ -34,6 +43,76 @@ describe('addresses', () => {
     ['nothing at all', ''],
   ])('not an address: %s', (_, text) => {
     expect(parseP2p(text)).toBeNull()
+  })
+})
+
+describe('a link for everybody', () => {
+  const address = p2pAddress('meadow', someone)
+  const link = (settings: object) =>
+    publicLink({ ...defaultNetwork, page: 'https://worlds.example/play/', ...settings }, address)
+  /** What the network.json of that page says. */
+  let theirs: unknown
+  const ask = vi.fn(async () => Response.json(theirs))
+  beforeEach(() => {
+    ask.mockClear()
+    vi.stubGlobal('fetch', ask)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  test.each([
+    ['https://worlds.example/play/', 'https://worlds.example/play/'],
+    ['https://worlds.example/play', 'https://worlds.example/play/'],
+    ['https://worlds.example', 'https://worlds.example/'],
+    ['https://worlds.example/play/index.html', 'https://worlds.example/play/index.html'],
+  ])('leads to the realm on %s', async (page, there) => {
+    expect(await link({ page })).toBe(`${there}#${address}`)
+    // Nearly everybody has the same page and appId. No need to tell that page who hosts.
+    expect(ask).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['there is no such page', ''],
+    ['the settings name something else', 'worlds.example/play/'],
+    ['the settings do not even name a text', null],
+    ['the page has no https, which peer-to-peer needs', 'http://worlds.example/play/'],
+  ])('is left out when %s', async (_, page) => {
+    expect(await link({ page })).toBe('')
+  })
+
+  test('names the relays where the host waits, as far as a page with https may use them', async () => {
+    const [one, two] = ['wss://one.example', 'wss://two.example/relay?key=a&b']
+    const { hash, searchParams } = new URL(await link({ relays: [one, 'ws://192.168.1.5:7790', two] }))
+    expect(searchParams.getAll('relay')).toEqual([one, two])
+    expect(hash).toBe(`#${address}`)
+    expect(await link({ relays: ['ws://192.168.1.5:7790'] })).toBe('')
+  })
+
+  test.each([
+    ['is left out when that page has another appId', { appId: 'peerrealms/v1' }, false],
+    ['is left out when that page leaves its appId as it was', {}, false],
+    ['is left out when that page has no settings to speak of', null, false],
+    ['is there when that page has the same appId', { appId: 'ours' }, true],
+  ])('of a copy with an appId of its own %s', async (_, settings, works) => {
+    theirs = settings
+    expect(await link({ appId: 'ours', page: 'https://worlds.example/play' })).toBe(
+      works ? `https://worlds.example/play/#${address}` : '',
+    )
+    expect(String(ask.mock.calls.at(-1)?.at(0))).toBe('https://worlds.example/play/network.json')
+  })
+
+  test.each([404, 200])(
+    'of a copy with an appId of its own is left out when another page answers: %i',
+    async status => {
+      ask.mockResolvedValueOnce(new Response('<!doctype html>', { status }))
+      expect(await link({ appId: 'ours' })).toBe('')
+    },
+  )
+
+  test('of a copy with an appId of its own is there when that page cannot be asked', async () => {
+    ask.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    expect(await link({ appId: 'ours' })).toBe(`https://worlds.example/play/#${address}`)
   })
 })
 

@@ -5,7 +5,7 @@ import type { Controls } from '../game/controls.ts'
 import type { PeerGate } from '../game/peergate.ts'
 import { Session } from '../game/session.ts'
 import type { Link } from '../net/link.ts'
-import { connectP2p, defaultNetwork, type Network, parseP2p } from '../net/p2p.ts'
+import { connectP2p, defaultNetwork, type Network, parseP2p, relaysIn } from '../net/p2p.ts'
 import { isOurs, TabHost } from '../net/tab-host.ts'
 import { connectWs } from '../net/ws.ts'
 import { absolute, localName, onServer, serverOf } from './address.ts'
@@ -75,6 +75,13 @@ export class Travel {
     this.controls = controls
     this.sound = sound
     this.hello = hello
+  }
+
+  /** Whether friends are in a realm that runs in this tab, also one that you have left. It closes with the page. */
+  get hasGuests() {
+    // Without them, one runs only while you are in it, or near a PeerGate that leads there.
+    const alone = [this.hosted, this.warm?.arrival?.host].filter(host => host?.runner.links.size === 1)
+    return this.running.size > alone.length
   }
 
   private async connect(address: string): Promise<{ link: Link; host?: TabHost }> {
@@ -218,7 +225,7 @@ export class Travel {
     // One made in this browser has no address that leads to it, until friends can come in.
     const mine = s.address.startsWith('mine:')
     showAddress(mine ? '' : s.address)
-    if (!mine) remember({ address: s.address, name: s.realm.name })
+    if (!mine) remember({ address: s.address, name: s.realm.name, relays: relaysIn(location.href) })
     if (hosted && globalThis.crypto?.subtle)
       hosted.open(this.network).then(
         address => mine && hosted === this.hosted && showAddress(address),

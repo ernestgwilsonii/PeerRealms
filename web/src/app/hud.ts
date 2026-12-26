@@ -15,9 +15,11 @@ export function hint(text: string, ms = 2600) {
 export function log(text: string, name = '', color = '') {
   const line = el('p')
   if (name) {
-    const who = el('b', name + ': ')
+    const who = el('b')
     who.style.color = color
-    line.append(who, text)
+    // Each by itself, or a name in Hebrew or Arabic pulls the marks and numbers after it to its other side.
+    who.append(el('bdi', name), ': ')
+    line.append(who, el('bdi', text))
   } else {
     line.className = 'note'
     line.textContent = text

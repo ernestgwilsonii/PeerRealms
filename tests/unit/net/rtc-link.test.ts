@@ -62,6 +62,13 @@ test('text and movement each arrive on their own side, in both directions', asyn
   expect(atHost).toEqual(['{"from":"visitor"}', [1, 2]])
 })
 
+test('whoever stays hears that the other side has left', async () => {
+  const { visitor, host } = await connect()
+  const seen = record(host)
+  visitor.close()
+  await soon(() => expect(seen).toEqual(['(The other side left)']))
+})
+
 test('a realm too big for one message arrives whole, and in its place among the others', async () => {
   const { visitor, host } = await connect()
   const seen = record(visitor)

@@ -18,6 +18,11 @@ import { rtcLink } from './rtc-link.ts'
 export interface Network {
   /** Everyone who should be able to visit each other shares this. */
   appId: string
+  /**
+   * A page that everybody can open, with these same settings. Invite links lead there when your own page is only on
+   * this computer. Empty = there is none.
+   */
+  page: string
   /** Own signalling relays (ws-relay). Empty = public Nostr relays. */
   relays: string[]
   iceServers: RTCIceServer[]
@@ -25,6 +30,7 @@ export interface Network {
 
 export const defaultNetwork: Network = {
   appId: 'peerrealms/v1',
+  page: '',
   relays: [],
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }],
 }
@@ -53,6 +59,42 @@ export function parseP2p(address: string) {
 }
 
 export const p2pAddress = (room: string, userId: string) => `p2p:${room}~${userId}`
+
+/** A link that opens a realm on a page. Relays named in it take the place of the page's own. */
+export function linkTo(page: string, address: string, relays: string[]) {
+  const link = new URL(page)
+  for (const relay of relays) link.searchParams.append('relay', relay)
+  link.hash = address
+  return link.href
+}
+
+/** The relays that such a link names. */
+export const relaysIn = (link: string) => new URL(link).searchParams.getAll('relay').filter(Boolean)
+
+/** A link to a realm on the page that everybody can open. Empty without such a page, or if it cannot find the realm. */
+export async function publicLink(net: Network, address: string) {
+  let page: URL
+  try {
+    page = new URL(net.page)
+  } catch {
+    return ''
+  }
+  // Peer-to-peer needs https, and from such a page browsers let nobody reach a ws relay on another computer.
+  const relays = net.relays.filter(relay => relay.startsWith('wss:'))
+  if (page.protocol !== 'https:' || (net.relays.length && !relays.length)) return ''
+  if (/\/[^/.]+$/.test(page.pathname)) page.pathname += '/'
+  // Whoever chooses an appId of their own easily forgets that the page has another one. If it cannot be asked, trust it.
+  if (net.appId !== defaultNetwork.appId) {
+    const theirs = await fetch(new URL('network.json', page), { signal: AbortSignal.timeout(4000) })
+      // Whatever answers something else is not that page, such as "404 Not found".
+      .then(
+        reply => reply.json().catch(() => undefined),
+        () => net,
+      )
+    if (theirs?.appId !== net.appId) return ''
+  }
+  return linkTo(page.href, address, relays)
+}
 
 /** Browsers and hosts skip a line that they do not know. */
 const VISITOR = 'a=peerrealms-visitor\r\n'

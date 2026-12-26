@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import QRCode from 'qrcode'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ask, invite } from '../../../web/src/app/dialogs.ts'
 import { $ } from '../../../web/src/app/dom.ts'
 import type { Travel } from '../../../web/src/app/travel.ts'
 import { Controls } from '../../../web/src/game/controls.ts'
+import { defaultNetwork } from '../../../web/src/net/p2p.ts'
 import { core } from '../../helpers/core.ts'
 import { soon } from '../../helpers/soon.ts'
 import { moveTo, openPage } from './setup.ts'
@@ -40,10 +42,15 @@ async function press(text: string) {
 }
 
 describe('the invitation', () => {
-  const server = { session: { address: GARDEN, realm: { name: '<b>Garden</b>' } } } as Travel
+  const network = { ...defaultNetwork, page: 'https://everybody.example/play/' }
+  const server = { session: { address: GARDEN, realm: { name: '<b>Garden</b>' } }, network } as Travel
   /** In a realm that runs in this tab. */
-  const own = (open: () => Promise<string>) =>
-    ({ session: { address: 'mine:diary-1a2b', realm: { name: 'Diary' } }, hosted: { open } }) as unknown as Travel
+  const own = (open: () => Promise<string>, network = defaultNetwork) =>
+    ({
+      session: { address: 'mine:diary-1a2b', realm: { name: 'Diary' } },
+      hosted: { open },
+      network,
+    }) as unknown as Travel
   const opened = () => soon(() => expect(dialog().open).toBe(true))
 
   test('is a link to the realm you are in, also as a picture to scan', async () => {
@@ -83,6 +90,37 @@ describe('the invitation', () => {
     expect(codes()).toEqual([DIARY])
     await press('Copy address')
     expect(copy).toHaveBeenCalledWith(DIARY)
+  })
+
+  test('to a realm in this tab leads from this computer to the page that everybody can open', async () => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    const paint = vi.spyOn(QRCode, 'toDataURL')
+    void invite(
+      own(async () => DIARY, network),
+      controls,
+    )
+    await opened()
+    const link = `https://everybody.example/play/#${DIARY}`
+    expect(codes()).toEqual([link, DIARY])
+    expect(paragraphs()).toEqual([
+      'Scan with a phone camera, or send the link.',
+      'To link here from another realm, build a PeerGate there and give it this address:',
+    ])
+    expect(dialog().querySelector('img')).not.toBeNull()
+    expect(paint).toHaveBeenCalledWith(link, expect.anything())
+    await press('Copy link')
+    expect(copy).toHaveBeenCalledWith(link)
+  })
+
+  test('tells friends which relays this page looks at, or they would wait elsewhere', async () => {
+    await moveTo('https://peerrealms.example/?quality=low&relay=wss://one.example&relay=wss://two.example#old')
+    void invite(
+      own(async () => DIARY),
+      controls,
+    )
+    await opened()
+    const relays = 'relay=wss%3A%2F%2Fone.example&relay=wss%3A%2F%2Ftwo.example'
+    expect(codes()).toEqual([`https://peerrealms.example/?${relays}#${DIARY}`, DIARY])
   })
 
   test('to a realm in this tab opens it to friends, and gives the address for a PeerGate', async () => {

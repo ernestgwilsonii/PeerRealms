@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three/webgpu'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { arrive } from '../../../tools/browser.mjs'
 import type { Travel } from '../../../web/src/app/travel.ts'
 import type { View } from '../../../web/src/app/view.ts'
 import type { Builder } from '../../../web/src/game/build.ts'
@@ -209,17 +210,23 @@ describe('opening the page', () => {
   })
 
   test.each([
-    ["this site's own relays", '/?quality=low', 'wss://relay.example'],
-    ['the relay in the address', '/?quality=low&relay=ws://localhost:7790', 'ws://localhost:7790'],
-  ])('lets friends find you through %s', async (_, url, relay) => {
+    ["this site's own relays, if the address names none", '/?quality=low&relay=', ['wss://relay.example']],
+    ['the relay in the address', '/?quality=low&relay=ws://localhost:7790', ['ws://localhost:7790']],
+    [
+      'all relays in the address',
+      '/?quality=low&relay=wss://one.example&relay=wss://two.example',
+      ['wss://one.example', 'wss://two.example'],
+    ],
+  ])('lets friends find you through %s', async (_, url, relays) => {
     await visit(url, { 'realms/index.json': [meadow], 'network.json': { relays: ['wss://relay.example'] } })
     await play(500)
     tap('realms', 'Meadow')
     await play(1500)
     const { TabHost } = await import('../../../web/src/net/tab-host.ts')
     expect(TabHost.prototype.open).toHaveBeenCalledWith({
-      relays: [relay],
+      relays,
       appId: 'peerrealms/v1',
+      page: '',
       iceServers: expect.anything(),
     })
   })
@@ -310,6 +317,47 @@ describe('opening the page', () => {
     await play(2000, 1)
     expect(location.search).toBe(search)
     expect($('error').textContent).toBe(error)
+  })
+})
+
+describe('tools that wait for the page hear', () => {
+  /** Asks the page again and again, as Playwright does. */
+  const outside = {
+    async waitForFunction(look: () => unknown) {
+      for (let t = 0; t < 2000; t += 100) {
+        const answer = look()
+        if (answer) return { jsonValue: async () => answer }
+        await play(100)
+      }
+      throw new Error('nothing happens')
+    },
+  }
+
+  test('that the start page can be used', async () => {
+    const files = Promise.withResolvers<never[]>()
+    await visit('/?quality=low', { 'realms/index.json': files.promise })
+    expect(await arrive(outside)).toBe('nothing happens')
+    files.resolve([])
+    expect(await arrive(outside)).toBe('')
+  })
+
+  test('that you are in the realm of the address', async () => {
+    localStorage.setItem('name', 'Ann')
+    const ready = Promise.withResolvers<void>()
+    await visit(`/?quality=low#${GARDEN}`)
+    vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync').mockReturnValue(ready.promise as never)
+    // While it gets ready to be drawn, a picture would show the start page.
+    expect(await arrive(outside)).toBe('nothing happens')
+    ready.resolve()
+    expect(await arrive(outside)).toBe('')
+    expect(game().session?.realm.name).toBe('Garden')
+    expect(shown('home')).toBe(false)
+  })
+
+  test('why you do not get in', async () => {
+    localStorage.setItem('name', 'Ann')
+    await visit('/?quality=low#wss://far.example/ws/nowhere')
+    expect(await arrive(outside)).toBe('There is no such realm, or its server cannot be reached')
   })
 })
 

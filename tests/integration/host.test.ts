@@ -6,9 +6,10 @@ import { createUserIdentity } from '@trystero-p2p/nostr'
 import { joinRoom } from '@trystero-p2p/ws-relay'
 import { beforeAll, describe, expect, onTestFinished, test } from 'vitest'
 import { loadIdentity } from '../../host/lib/identity.mjs'
+import { loadNetwork } from '../../host/lib/network.mjs'
 import { RTCPeerConnection as NodeConnection } from '../../host/lib/webrtc.mjs'
 import type { Link } from '../../web/src/net/link.ts'
-import { connectP2p, defaultNetwork, listenP2p, p2pAddress } from '../../web/src/net/p2p.ts'
+import { connectP2p, defaultNetwork, listenP2p, p2pAddress, publicLink } from '../../web/src/net/p2p.ts'
 import { root } from '../helpers/core.ts'
 import { start } from '../helpers/processes.ts'
 import { soon } from '../helpers/soon.ts'
@@ -252,6 +253,16 @@ test('nobody arrives in a realm that closes while they are on their way in', asy
   await door.close()
   expect(connection.connectionState).toBe('closed')
   expect(arrived).toEqual([])
+})
+
+// A copy of this project may do without a page that everybody can open.
+test.skipIf(!loadNetwork().page)('a host prints a link to send, which names the relay where it waits', async () => {
+  const relay = 'wss://relay.example'
+  const script = computer({ land: land('Here') }).run(['land'], relay)
+  const { address } = (await script.message()) as { address: string }
+  await soon(() => expect(script.said).toContain('Anyone can visit by opening a link.'))
+  const link = await publicLink({ ...loadNetwork(), relays: [relay] }, address)
+  expect(script.said).toContain(`[land] open at  ${address}\n[land] link     ${link}\n`)
 })
 
 test('a host says when nobody can find its realms', async () => {

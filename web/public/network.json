@@ -1,5 +1,6 @@
 {
   "appId": "peerrealms/v1",
+  "page": "https://ernestgwilsonii.github.io/PeerRealms/",
   "relays": [],
   "iceServers": [
     { "urls": "stun:stun.l.google.com:19302" },

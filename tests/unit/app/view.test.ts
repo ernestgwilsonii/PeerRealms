@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { uniform } from 'three/tsl'
 import * as THREE from 'three/webgpu'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { needsWebGL, View } from '../../../web/src/app/view.ts'
@@ -64,7 +65,7 @@ describe('the picture', () => {
       scene: new THREE.Scene(),
       realm: { spawn: [50, 1, 50] },
       objects: { update: () => {} },
-      scenery: { blades: { count: 1000 } },
+      scenery: { haze: uniform(0.001), blades: { count: 1000 } },
     }) as unknown as Session
 
   test('fits the window, and shows more above and below when a phone is held upright', () => {
@@ -90,13 +91,20 @@ describe('the picture', () => {
   test('has effects at high quality only, and they stop when it is lowered', async () => {
     const plain = vi.spyOn(THREE.WebGPURenderer.prototype, 'render').mockReturnValue()
     const effects = vi.spyOn(THREE.RenderPipeline.prototype, 'render').mockReturnValue()
-    const compile = vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync').mockResolvedValue()
+    const compile = vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync')
+    /** Where the pictures go for which it compiles. `null` is the screen. */
+    const drawnOn: unknown[] = []
+    compile.mockImplementation(async function (this: THREE.WebGPURenderer) {
+      drawnOn.push(this.getRenderTarget())
+    })
     const s = meadow()
     const view = open(levels.high)
     await view.prepare(s)
     // From about where you will arrive, so that the right things are ready.
     expect(view.camera.position.distanceTo(new THREE.Vector3(50, 1, 50))).toBeLessThan(10)
-    expect(compile).not.toHaveBeenCalled()
+    // Everything is made ready before you see it, for the picture that the effects are laid over.
+    expect(compile).toHaveBeenLastCalledWith(s.scene, view.camera)
+    expect(drawnOn.at(-1)).toBeInstanceOf(THREE.RenderTarget)
     view.render(s.scene)
     expect(effects).toHaveBeenCalledTimes(1)
     expect(plain).not.toHaveBeenCalled()
@@ -105,18 +113,46 @@ describe('the picture', () => {
     view.render(s.scene)
     expect(effects).toHaveBeenCalledTimes(1)
     expect(plain).toHaveBeenCalledExactlyOnceWith(s.scene, view.camera)
-    // Without effects, everything is made ready before you see it.
     await view.prepare(s)
-    expect(compile).toHaveBeenCalledExactlyOnceWith(s.scene, view.camera)
+    expect(compile).toHaveBeenLastCalledWith(s.scene, view.camera)
+    expect(drawnOn.at(-1)).toBeNull()
+  })
+
+  test('does not lay the shade in far corners over the haze in front of them', async () => {
+    vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync').mockResolvedValue()
+    const effects = vi.spyOn(THREE.RenderPipeline.prototype, 'render').mockReturnValue()
+    const s = meadow()
+    const view = open(levels.high)
+    await view.prepare(s)
+    view.render(s.scene)
+    const parts: unknown[] = []
+    const { outputNode } = effects.mock.contexts[0] as THREE.RenderPipeline
+    outputNode.traverse((part: unknown) => parts.push(part))
+    expect(parts).toContain(s.scenery.haze)
+  })
+
+  test('is also ready for a car that arrives while the rest compiles', async () => {
+    const s = meadow()
+    const car = new THREE.Object3D()
+    let here = false
+    let ready = false
+    s.objects.update = () => {
+      if (here) s.scene.add(car)
+    }
+    vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync').mockImplementation(async scene => {
+      ready = scene.children.includes(car)
+      here = true
+    })
+    await open(levels.low).prepare(s)
+    expect(ready).toBe(true)
   })
 
   test('does not keep what it drew the effects of the last realm on: that is tens of megabytes', async () => {
-    const made = new Set<object>()
     const freed = new Set<object>()
     const { setSize, dispose } = THREE.RenderTarget.prototype
     vi.spyOn(THREE.RenderTarget.prototype, 'setSize').mockImplementation(function (this: THREE.RenderTarget, ...size) {
-      made.add(this)
-      return setSize.apply(this, size)
+      setSize.apply(this, size)
+      freed.delete(this) // lets go of its old size only
     })
     vi.spyOn(THREE.RenderTarget.prototype, 'dispose').mockImplementation(function (this: THREE.RenderTarget) {
       freed.add(this)

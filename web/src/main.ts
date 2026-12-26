@@ -15,7 +15,7 @@ import { needsWebGL, View } from './app/view.ts'
 import { Builder } from './game/build.ts'
 import { Controls } from './game/controls.ts'
 import { pickQuality } from './game/quality.ts'
-import { defaultNetwork } from './net/p2p.ts'
+import { defaultNetwork, relaysIn } from './net/p2p.ts'
 
 const NOWHERE = 'That link does not lead to a realm'
 
@@ -97,8 +97,8 @@ async function start() {
     .then(r => r.json())
     .catch(e => console.error('network.json cannot be read, so the usual relays and servers are used:', e))
   travel.network = { ...defaultNetwork, ...network }
-  const relay = params.get('relay')
-  if (relay) travel.network.relays = [relay]
+  const relays = relaysIn(location.href)
+  if (relays.length) travel.network.relays = relays
   const live = await json('api/realms')
   travel.hasServer = Array.isArray(live)
   home.listed = travel.hasServer ? live : ((await json('realms/index.json')) ?? [])

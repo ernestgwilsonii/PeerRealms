@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { resolveObjectURL } from 'node:buffer'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { $ } from '../../../web/src/app/dom.ts'
 import { Home, hello } from '../../../web/src/app/home.ts'
 import { hint } from '../../../web/src/app/hud.ts'
@@ -8,6 +8,7 @@ import { remember, savedRealm, savedRealms, saveRealm, settle, store } from '../
 import type { Travel } from '../../../web/src/app/travel.ts'
 import { person } from '../../../web/src/game/avatars.ts'
 import { Controls } from '../../../web/src/game/controls.ts'
+import { defaultNetwork, linkTo } from '../../../web/src/net/p2p.ts'
 import { biomes, newRealm } from '../../../web/src/shared/new-realm.ts'
 import { core } from '../../helpers/core.ts'
 import { openPage, siteFiles } from './setup.ts'
@@ -19,7 +20,7 @@ const GARDEN = 'wss://far.example/ws/garden'
 
 /** Where the page has sent you. */
 let went: string[]
-let travel: Pick<Travel, 'session' | 'enter'>
+let travel: Pick<Travel, 'session' | 'enter' | 'hasServer' | 'hasGuests' | 'network'>
 let controls: Controls
 
 const start = (name = 'Ann') => new Home(travel as Travel, controls, name)
@@ -28,7 +29,8 @@ beforeEach(() => {
   openPage()
   settle()
   went = []
-  travel = { enter: async address => void went.push(address) }
+  const enter = async (address: string) => void went.push(address)
+  travel = { enter, hasServer: false, hasGuests: false, network: defaultNetwork }
   controls = new Controls($('view'))
 })
 afterEach(() => {
@@ -87,6 +89,24 @@ describe('the realms to choose from', () => {
     home.open()
     for (const name of ['Rolling hills', 'Garden', 'Diary']) press(name)
     expect(went).toEqual(['realm:meadow', GARDEN, 'mine:diary-1a2b'])
+  })
+
+  test.each([
+    ['are the same for everybody on a central server', true],
+    ['are copies of your own where there is none, and the page says so', false],
+  ])('%s', (_, hasServer) => {
+    travel.hasServer = hasServer
+    const home = start()
+    home.listed = listed
+    home.open()
+    expect($('copies').hidden).toBe(hasServer)
+  })
+
+  test('are not called copies when only places you visited are left of them, for those are elsewhere', () => {
+    remember({ address: GARDEN, name: 'Garden' })
+    start().open()
+    expect(names('realms')).toEqual(['Garden'])
+    expect($('copies').hidden).toBe(true)
   })
 
   test('have names by strangers, which are shown as they are and never run', () => {
@@ -178,6 +198,69 @@ describe('visiting a friend', () => {
     field('address').value = `https://ann.github.io/PeerRealms/#${GARDEN}`
     submit('join')
     expect(went).toEqual([GARDEN])
+  })
+
+  describe('whose host waits at other relays than those of this page', () => {
+    const there = `p2p:garden~${'a'.repeat(22)}`
+    const relays = ['wss://one.example', 'wss://two.example']
+
+    test.each([
+      ['because the link names some', [], relays],
+      ['because only the address of this page names some', relays, []],
+    ])('starts the page again, %s', (_, here, theirs) => {
+      history.replaceState(null, '', linkTo(`${location.origin}/?webgl&name=Cat`, '', here))
+      onTestFinished(() => history.replaceState(null, '', '/'))
+      travel.network = { ...defaultNetwork, relays: here }
+      const assign = vi.spyOn(location, 'assign').mockImplementation(() => {})
+      const home = start('')
+      field('name').value = 'Bea'
+      field('address').value = linkTo('https://ann.github.io/PeerRealms/', there, theirs)
+      submit('join')
+      remember({ address: there, name: 'Garden', relays: theirs })
+      home.open()
+      press('Garden')
+      // It draws as before, but "Cat" would take the place of the name just typed.
+      const again = linkTo(`${location.origin}/?webgl=`, there, theirs)
+      expect(assign.mock.calls).toEqual([[again], [again]])
+      expect(store.get('name'), 'they should not have to type it again').toBe('Bea')
+      expect(went).toEqual([])
+    })
+
+    test('opens in a tab of its own while friends are in a realm of this one, which closes with the page', () => {
+      travel = { ...travel, hasGuests: true }
+      const tab = vi.spyOn(window, 'open').mockReturnValueOnce(window)
+      const assign = vi.spyOn(location, 'assign').mockImplementation(() => {})
+      start()
+      field('address').value = linkTo('https://ann.github.io/PeerRealms/', there, relays)
+      submit('join')
+      const link = linkTo(`${location.origin}/`, there, relays)
+      expect(tab.mock.calls).toEqual([[link]])
+      expect(assign).not.toHaveBeenCalled()
+      // This browser lets no page open another one.
+      tab.mockReturnValueOnce(null)
+      submit('join')
+      expect(assign.mock.calls).toEqual([[link]])
+    })
+
+    test('stays for a link that names those in the settings of this page', () => {
+      travel.network = { ...defaultNetwork, relays }
+      start()
+      field('address').value = linkTo('https://ann.github.io/PeerRealms/', there, relays)
+      submit('join')
+      expect(went).toEqual([there])
+    })
+
+    test.each([
+      ['a link that names the same relays', () => linkTo('https://ann.github.io/', there, relays)],
+      ['an address alone, which says nothing about relays', () => there],
+    ])('stays for %s', (_, typed) => {
+      history.replaceState(null, '', linkTo(`${location.origin}/`, '', relays))
+      onTestFinished(() => history.replaceState(null, '', '/'))
+      start()
+      field('address').value = typed()
+      submit('join')
+      expect(went).toEqual([there])
+    })
   })
 
   test.each(['hello', '100%', 'https://example.org'])('says so when it is not an address: %s', typed => {

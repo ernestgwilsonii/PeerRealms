@@ -3,6 +3,7 @@ import { clean_realm } from '../../core/peerrealms_core.js'
 import { loadPeople, person } from '../game/avatars.ts'
 import type { Controls } from '../game/controls.ts'
 import type { Quality } from '../game/quality.ts'
+import { linkTo, relaysIn } from '../net/p2p.ts'
 import { type Biome, newRealm, slugify } from '../shared/new-realm.ts'
 import { parseAddress } from './address.ts'
 import { $, complain, el } from './dom.ts'
@@ -44,8 +45,9 @@ export class Home {
     $('join').onsubmit = e => {
       e.preventDefault()
       const field = $<HTMLInputElement>('address')
-      const address = parseAddress(field.value)
-      if (address) void travel.enter(address)
+      const link = field.value.trim()
+      const address = parseAddress(link)
+      if (address) this.visit(address, /^https?:/.test(link) ? relaysIn(link) : undefined)
       else complain(field, 'That is not a realm link or address')
     }
     $('create').onsubmit = e => {
@@ -94,6 +96,20 @@ export class Home {
     else if (why) hint(why)
   }
 
+  /** Goes to a realm whose host waits at these relays. Without any, that is at those of the page. */
+  private visit(address: string, relays = relaysIn(location.href)) {
+    // Those in use are in the page's address, or else in its network.json.
+    const inUse = [relaysIn(location.href), this.travel.network.relays].map(String)
+    if (!address.startsWith('p2p:') || inUse.includes(String(relays))) return void this.travel.enter(address)
+    // The page reads them when it starts, so it has to start again. It should still know you then, and how to draw.
+    hello()
+    const page = new URL(location.href)
+    for (const option of ['relay', 'name']) page.searchParams.delete(option)
+    const link = linkTo(page.href, address, relays)
+    // Friends in a realm of this tab would lose it with the page, so then the other one gets a tab of its own.
+    if (!this.travel.hasGuests || !window.open(link)) location.assign(link)
+  }
+
   private list() {
     const here = new Set(this.listed.map(p => p.address))
     const before = visited().filter(p => !here.has(p.address))
@@ -101,6 +117,8 @@ export class Home {
       ...this.listed.map(p => this.button(p)),
       ...before.slice(0, 5).map(p => this.button({ ...p, description: 'Visited before', biome: '' })),
     )
+    // On a central server, whoever picks the same realm is in the same one.
+    $('copies').hidden = this.travel.hasServer || !this.listed.length
     $('mine').replaceChildren(
       ...savedRealms().map(({ slug, name, biome }) => {
         const row = el('div', '', { className: 'row' })
@@ -113,8 +131,8 @@ export class Home {
     )
   }
 
-  private button({ address, name, description, biome }: Listed) {
-    const b = el('button', '', { className: 'realm', onclick: () => void this.travel.enter(address) })
+  private button({ address, name, description, biome, relays }: Listed) {
+    const b = el('button', '', { className: 'realm', onclick: () => this.visit(address, relays) })
     b.style.setProperty('--c', dots[biome] ?? '#888')
     b.append(el('i'), el('b', name), el('span', description))
     return b

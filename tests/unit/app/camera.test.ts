@@ -72,6 +72,11 @@ describe('the camera over your shoulder', () => {
     expect(at.z).toBeGreaterThan(1)
   })
 
+  test('stays behind your head when your back is against that wall', () => {
+    const at = film(new ChaseCamera(), stand({ ...wall, pos: [0, 2, 0.4] }), 0, 1)
+    expect(at.z).toBeGreaterThan(0.5)
+  })
+
   test('drifts out again once there is room, without a jump', () => {
     const chase = new ChaseCamera()
     const s = stand(wall)

@@ -2,7 +2,7 @@
 import QRCode from 'qrcode'
 import type { Controls } from '../game/controls.ts'
 import { isTouch } from '../game/quality.ts'
-import { findsRelay } from '../net/p2p.ts'
+import { findsRelay, linkTo, publicLink, relaysIn } from '../net/p2p.ts'
 import { parseAddress } from './address.ts'
 import { $, complain, el } from './dom.ts'
 import { hint } from './hud.ts'
@@ -39,7 +39,10 @@ async function copy(from: HTMLElement) {
   }
 }
 
-/** What brings someone else to this exact realm: a link to this page or, where that leads nobody else, the address. */
+/**
+ * What brings someone else to this exact realm: a link to this page or, where that leads nobody else, to the page that
+ * everybody can open. Without such a page it is the address.
+ */
 export async function invite(travel: Travel, controls: Controls) {
   const s = travel.session!
   let address = s.address
@@ -53,11 +56,12 @@ export async function invite(travel: Travel, controls: Controls) {
       return hint((e as Error).message, 6000)
     }
   }
-  const url = `${location.origin}${location.pathname}#${address}`
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname)
   const p2p = address.startsWith('p2p:')
-  const link = el('code', local && p2p ? address : url)
-  const qr = local ? '' : await QRCode.toDataURL(url, { margin: 1, width: 480 })
+  const elsewhere = local && p2p ? await publicLink(travel.network, address) : ''
+  const url = elsewhere || linkTo(location.origin + location.pathname, address, relaysIn(location.href))
+  const link = el('code', local && p2p && !elsewhere ? address : url)
+  const qr = local && !elsewhere ? '' : await QRCode.toDataURL(url, { margin: 1, width: 480 })
   await show(controls, (d, close) => {
     d.append(el('h2', `Invite people to ${s.realm.name}`))
     if (qr) {

@@ -101,7 +101,7 @@ describe('entering a realm', () => {
     await finish(travel.enter(GARDEN))
     expect(entered).toEqual(['Garden'])
     expect(location.hash).toBe(`#${GARDEN}`)
-    expect(visited()).toEqual([{ address: GARDEN, name: 'Garden' }])
+    expect(visited()).toEqual([{ address: GARDEN, name: 'Garden', relays: [] }])
     expect(covered()).toBe(false)
     // This one has nothing to say about itself.
     expect($('hint').classList.contains('on')).toBe(false)
@@ -395,6 +395,17 @@ describe('friends in a realm that runs in this tab', () => {
     await finish(travel.enter('realm:meadow'))
     expect(travel.hosted).toBe(hosted)
     expect(here().sort()).toEqual(['Ann', 'Bob'])
+  })
+
+  test('are guests for as long as they stay, wherever you are, and you are none yourself', async () => {
+    expect(travel.hasGuests).toBe(true)
+    await finish(travel.enter(GARDEN))
+    expect(travel.hasGuests).toBe(true)
+    bob.link.close()
+    await pass(1)
+    expect(travel.hasGuests).toBe(false)
+    await finish(travel.enter('realm:meadow'))
+    expect(travel.hasGuests).toBe(false)
   })
 
   test('do not stop it by leaving before you do, but by leaving last', async () => {

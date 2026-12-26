@@ -84,6 +84,8 @@ export function introduce(name: string, color: string): Visitor {
 export interface Place {
   address: string
   name: string
+  /** Those named in the link that led there. Its host waits at them. */
+  relays?: string[]
 }
 
 /** Realms you have been to, newest first. */
@@ -92,9 +94,9 @@ export function visited(): Place[] {
   return Array.isArray(list) ? list.filter(p => typeof p?.address === 'string' && typeof p.name === 'string') : []
 }
 
-export function remember({ address, name }: Place) {
+export function remember({ address, name, relays }: Place) {
   const others = visited().filter(p => p.address !== address)
-  store.set('visited', JSON.stringify([{ address, name }, ...others].slice(0, 20)))
+  store.set('visited', JSON.stringify([{ address, name, relays }, ...others].slice(0, 20)))
 }
 
 const SAVED = 'realm-file:'
@@ -112,8 +114,8 @@ export function claim(slug: string): Promise<(() => void) | undefined> {
   if (!navigator.locks) return Promise.resolve(() => {})
   return new Promise(answer => {
     const hold = () => new Promise<void>(letGo => answer(letGo))
-    // A tab that closes just now needs a moment to let go.
-    navigator.locks.request(SAVED + slug, { signal: AbortSignal.timeout(1000) }, hold).catch(() => answer(undefined))
+    // A tab that closes just now needs a moment to let go, and on a busy computer some seconds.
+    navigator.locks.request(SAVED + slug, { signal: AbortSignal.timeout(5000) }, hold).catch(() => answer(undefined))
   })
 }
 

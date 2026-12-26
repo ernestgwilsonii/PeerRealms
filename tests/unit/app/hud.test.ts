@@ -22,6 +22,13 @@ describe('chat', () => {
     expect($('log').querySelector('.note')?.textContent).toBe('Bob joined')
   })
 
+  test('a name in Hebrew or Arabic does not turn round what stands beside it', () => {
+    log('3 - 2!', 'אבי 7', '#ff0000')
+    // A browser lays out what is in a "bdi" by itself, whichever way it is written.
+    expect([...$('log').querySelectorAll('bdi')].map(part => part.textContent)).toEqual(['אבי 7', '3 - 2!'])
+    expect(lines()).toEqual(['אבי 7: 3 - 2!'])
+  })
+
   test('what strangers type stays text', () => {
     log('<img src=x onerror=alert(1)>', '<b onclick=alert(1)>Eve</b>', 'red')
     log('<script>alert(1)</script> joined')
