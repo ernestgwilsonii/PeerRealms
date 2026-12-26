@@ -112,12 +112,16 @@ JSON, on the channel that always arrives. `t` says which one it is.
 | `reload`                                                            | The Realm has changed: connect again           |
 | `bye` `text`                                                        | The Realm is full or closing                   |
 
+`ping`, `pong`, `reload` and `bye` belong to the connection, like the hello of a visitor. The core never sees them:
+`web/src/net/host-runner.ts` and `crates/server` each handle them.
+
 Someone who is connected but has not sent any input yet is not in the Realm. That lets a PeerGate connect ahead of
 time without showing a stranger standing at the entrance.
 
 ### Movement
 
-Bytes, little-endian, on the fast channel. `crates/core/src/net.rs` writes and reads them.
+Bytes, little-endian, on the fast channel. `crates/core/src/net.rs` writes and reads the input packet. A snapshot is
+written in `host.rs` and read in `client.rs`.
 
 | Input packet              | Bytes                                                                     |
 | ------------------------- | ------------------------------------------------------------------------- |
@@ -181,7 +185,8 @@ What strangers can learn:
 - Host and visitor see each other's IP address, as in any direct connection. Trystero's check comes only after
   a first connection, so somebody who knows the address of a Realm could also wait in its meeting room and see
   the IP address of whoever comes looking for it.
-- The relays and the STUN servers in `web/public/network.json` see the IP address of whoever uses them.
+- The relays and the STUN servers in `web/public/network.json` see the IP address of whoever uses them. So does the page
+  named in `page`, but only in a copy with an `appId` of its own: before it makes a link, it asks that page for its `appId`.
 - A central server recognises who built something by a private key, which the page makes for each server
   separately (`keyFor` in `web/src/app/store.ts`). Files hold only a fingerprint of it. The admin key goes to the
   server that the page came from, and to no other.

@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, test } from 'vitest'
+import { onFoot } from '../../../cli/lib/realm-check.mjs'
+import { palette } from '../../../web/src/game/build.ts'
 import { core, kinds, root } from '../../helpers/core.ts'
 
 const text = readFileSync(join(root, 'docs/realm-files.md'), 'utf8')
@@ -29,7 +31,7 @@ const only = (path: string, value: unknown) =>
 
 const fields = tableAfter('## The Realm itself')
 const city = tableAfter('## A whole city')
-const limits = (allowed: string) => (/^(-?\d+) to (\d+)/.exec(allowed) ?? []).slice(1).map(Number)
+const limits = (allowed: string) => (/^(-?[\d.]+) to ([\d.]+)/.exec(allowed) ?? []).slice(1).map(Number)
 
 describe.each([
   ['README.md', 1],
@@ -47,7 +49,6 @@ describe.each([
 
   it.each(examples)('%s buries nothing in the ground', (_, file) => {
     const ground = new core.Client(JSON.stringify(file))
-    const onFoot = tableAfter('### Kinds').flatMap(([kind, pos]) => (pos === 'foot' ? kind : []))
     for (const { kind, pos, size } of clean(file).objects) {
       const lowest = pos[1] - (onFoot.includes(kind) ? 0 : size[1] / 2)
       expect(lowest, kind).toBeGreaterThan(ground.height_at(pos[0], pos[2]) - 0.01)
@@ -128,10 +129,14 @@ describe('the tables in docs/realm-files.md', () => {
     expect(tableAfter('### Kinds').map(([kind]) => kind)).toEqual(expect.arrayContaining(kinds))
   })
 
-  it.each(tableAfter('### Kinds'))('a %s stands on its %s and measures %s', (kind, _, size) => {
+  it.each(tableAfter('### Kinds'))('the pos of a %s is its %s, and it measures %s', (kind, pos, size) => {
     const [o] = clean({ objects: [{ kind, url: 'models/robot.glb' }] }).objects
     expect(o.kind).toBe(kind)
     if (/^[\d.]+ x/.test(size)) expect(o.size.map((v: number) => +v.toFixed(2))).toEqual(size.split(' x ').map(Number))
+    // The check and the build tool say it once more.
+    const isFoot = pos === 'foot'
+    expect(onFoot.includes(kind)).toBe(isFoot)
+    for (const { kind: built, base = false } of palette) if (built === kind) expect(base).toBe(isFoot)
   })
 
   it.each(fields.find(([field]) => field === 'sky.weather')![2].split(', '))('the weather %s exists', weather => {

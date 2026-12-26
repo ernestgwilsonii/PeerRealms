@@ -20,6 +20,12 @@ test.each([...surfaces])('the surface %s is credited', name => {
   expect(credits).toContain(`\`${name}\``)
 })
 
+/** The people of Rocketbox share one entry with their moves. Everybody else needs one by name. */
+const rocketbox = /^((Female|Male)_Adult_\d\d|women|men|people)$/
+test.each([...new Set(shipped('people'))])('the character %s is credited', name => {
+  expect(credits).toContain(rocketbox.test(name) ? '`people`' : `\`${name}\``)
+})
+
 test('every link to a licence in the credits leads to a file', () => {
   const links = [...credits.matchAll(/\]\((?!https:)([^)]+)\)/g)].map(m => m[1])
   expect(links).toContain('LICENSES/Microsoft-Rocketbox.txt')
