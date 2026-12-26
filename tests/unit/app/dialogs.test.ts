@@ -1,0 +1,273 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { ask, invite } from '../../../web/src/app/dialogs.ts'
+import { $ } from '../../../web/src/app/dom.ts'
+import type { Travel } from '../../../web/src/app/travel.ts'
+import { Controls } from '../../../web/src/game/controls.ts'
+import { core } from '../../helpers/core.ts'
+import { soon } from '../../helpers/soon.ts'
+import { moveTo, openPage } from './setup.ts'
+
+const relay = vi.hoisted(() => ({ answers: true }))
+vi.mock(import('../../../web/src/net/p2p.ts'), async original => ({
+  ...(await original()),
+  findsRelay: async () => relay.answers,
+}))
+
+const GARDEN = 'wss://far.example/ws/garden'
+const DIARY = 'p2p:diary-1a2b~AbCdEfGhIjKlMnOpQrStUv'
+
+let controls: Controls
+beforeEach(() => {
+  openPage()
+  controls = new Controls($('view'))
+  controls.enabled = true
+  $('home').hidden = true
+  relay.answers = true
+})
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await moveTo('http://localhost:3000/')
+})
+
+const dialog = () => $<HTMLDialogElement>('dialog')
+const paragraphs = () => [...dialog().querySelectorAll('p')].map(p => p.textContent)
+const codes = () => [...dialog().querySelectorAll('code')].map(c => c.textContent)
+/** People take a moment before they press a button. */
+async function press(text: string) {
+  await new Promise(r => setTimeout(r))
+  ;[...dialog().querySelectorAll('button')].find(b => b.textContent === text)!.click()
+}
+
+describe('the invitation', () => {
+  const server = { session: { address: GARDEN, realm: { name: '<b>Garden</b>' } } } as Travel
+  /** In a realm that runs in this tab. */
+  const own = (open: () => Promise<string>) =>
+    ({ session: { address: 'mine:diary-1a2b', realm: { name: 'Diary' } }, hosted: { open } }) as unknown as Travel
+  const opened = () => soon(() => expect(dialog().open).toBe(true))
+
+  test('is a link to the realm you are in, also as a picture to scan', async () => {
+    await moveTo('https://peerrealms.example/play/?quality=low#old')
+    void invite(server, controls)
+    await opened()
+    expect(dialog().querySelector('h2')?.textContent).toBe('Invite people to <b>Garden</b>')
+    expect(codes()).toEqual([`https://peerrealms.example/play/#${GARDEN}`])
+    expect(dialog().querySelector('img')?.src).toMatch(/^data:image\/png;base64,/)
+    expect(paragraphs()).toEqual(['Scan with a phone camera, or send the link.'])
+  })
+
+  test.each(['http://localhost:7780/', 'http://127.0.0.1:7777/', 'http://[::1]:7777/'])(
+    'says that %s only works on this computer, and what to do about it',
+    async page => {
+      await moveTo(page)
+      void invite(server, controls)
+      await opened()
+      expect(paragraphs()).toEqual([
+        'This page runs on your own computer, and a link to it only works here. Start it with "npm start -- --lan" for phones on your Wi-Fi, or with "npm run realms -- share" for everybody.',
+      ])
+      // A phone would look for that page on itself.
+      expect(dialog().querySelector('img')).toBeNull()
+    },
+  )
+
+  test('to a realm in this tab is an address when the page runs on this computer: friends have a page of their own', async () => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    void invite(
+      own(async () => DIARY),
+      controls,
+    )
+    await opened()
+    expect(paragraphs()).toEqual([
+      'This page runs on your own computer, and a link to it only works here. Friends can paste this address into "Visit a friend\'s realm" on a page of their own, or build a PeerGate to it:',
+    ])
+    expect(codes()).toEqual([DIARY])
+    await press('Copy address')
+    expect(copy).toHaveBeenCalledWith(DIARY)
+  })
+
+  test('to a realm in this tab opens it to friends, and gives the address for a PeerGate', async () => {
+    await moveTo('https://peerrealms.example/')
+    const address = Promise.withResolvers<string>()
+    void invite(
+      own(() => address.promise),
+      controls,
+    )
+    // Relays can take a while to answer.
+    expect($('hint').textContent).toBe('Opening your realm to friends…')
+    address.resolve(DIARY)
+    await opened()
+    expect(codes()).toEqual([`https://peerrealms.example/#${DIARY}`, DIARY])
+    expect(paragraphs()).toEqual([
+      'Scan with a phone camera, or send the link.',
+      'To link here from another realm, build a PeerGate there and give it this address:',
+    ])
+  })
+
+  test('to a realm in this tab warns you when nobody could find it', async () => {
+    relay.answers = false
+    void invite(
+      own(async () => DIARY),
+      controls,
+    )
+    await opened()
+    expect(paragraphs()[1]).toBe('No relay answers at the moment. Until one does, nobody can find this realm.')
+    relay.answers = true
+  })
+
+  test('says why when a realm cannot be opened to friends', async () => {
+    await invite(
+      own(() => Promise.reject(new Error('The relays did not answer'))),
+      controls,
+    )
+    expect(dialog().open).toBe(false)
+    expect($('hint').textContent).toBe('The relays did not answer')
+  })
+
+  test('copies the link, and lets you walk on when it is closed', async () => {
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    // Browsers on a computer can share too, but there a link to paste is worth more.
+    Object.defineProperty(navigator, 'share', { value: () => {}, configurable: true })
+    controls.keys.add('KeyW')
+    const closed = invite(server, controls)
+    await opened()
+    expect(controls.enabled).toBe(false)
+    expect(controls.keys.size).toBe(0)
+    await press('Copy link')
+    await soon(() => expect(dialog().textContent).toContain('Copied'))
+    expect(copy).toHaveBeenCalledWith(`http://localhost:3000/#${GARDEN}`)
+    await press('Close')
+    await closed
+    Reflect.deleteProperty(navigator, 'share')
+    expect(controls.enabled).toBe(true)
+  })
+
+  test('does not set you walking behind the start page, if that has come up meanwhile', async () => {
+    const closed = invite(server, controls)
+    await opened()
+    $('home').hidden = false
+    await press('Close')
+    await closed
+    expect(controls.enabled).toBe(false)
+  })
+
+  test.each([
+    ['copies the link the old way on a page without https', true, 'Copied'],
+    ['never says that it was copied when it was not', false, 'Now copy the selected link'],
+  ])('%s', async (_, works, says) => {
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new DOMException('', 'NotAllowedError'))
+    let copied = ''
+    document.execCommand = () => {
+      copied = String(getSelection())
+      return works
+    }
+    void invite(server, controls)
+    await opened()
+    await press('Copy link')
+    await soon(() => expect(dialog().querySelector('button')?.textContent).toBe(says))
+    // For the visitor to copy, if the browser does not.
+    expect(copied).toBe(`http://localhost:3000/#${GARDEN}`)
+    Reflect.deleteProperty(document, 'execCommand')
+  })
+})
+
+describe('building a PeerGate', () => {
+  const known = [
+    { address: GARDEN, name: '<i>Garden</i>' },
+    { address: DIARY, name: 'Diary' },
+  ]
+  const inputs = () => dialog().querySelectorAll('input')
+
+  test('takes a whole invite link', async () => {
+    const answer = ask('peergate', known, controls)
+    expect(dialog().querySelector('h2')?.textContent).toBe('PeerGate to another realm')
+    inputs()[0].value = 'My garden'
+    inputs()[1].value = `https://peerrealms.example/#${GARDEN}`
+    const sent = new Promise<Event>(r => dialog().querySelector('form')!.addEventListener('submit', r))
+    await press('Place it')
+    // Or the browser would load the page again.
+    expect((await sent).defaultPrevented).toBe(true)
+    expect(await answer).toEqual({ text: 'My garden', to: GARDEN })
+    expect(controls.enabled).toBe(true)
+  })
+
+  test('asks again when that is not an address', async () => {
+    const answer = ask('peergate', known, controls)
+    const to = inputs()[1]
+    const complain = vi.spyOn(to, 'reportValidity')
+    to.value = 'my garden'
+    await press('Place it')
+    expect(dialog().open).toBe(true)
+    expect(complain).toHaveBeenCalled()
+    expect(to.validationMessage).toBe('That is not a realm address')
+    to.value = GARDEN
+    to.dispatchEvent(new Event('input'))
+    expect(to.validationMessage).toBe('')
+    await press('Place it')
+    expect((await answer)?.to).toBe(GARDEN)
+  })
+
+  test('offers the realms you know, whose names stay text', async () => {
+    const answer = ask('peergate', known, controls)
+    const pick = dialog().querySelector('select')!
+    expect([...pick.options].map(o => o.textContent)).toEqual(['Choose a realm you know…', '<i>Garden</i>', 'Diary'])
+    // The first line is no realm, so it names nothing.
+    pick.dispatchEvent(new Event('change'))
+    expect(inputs()[0].value).toBe('')
+    pick.value = DIARY
+    pick.dispatchEvent(new Event('change'))
+    await press('Place it')
+    expect(await answer).toEqual({ text: 'Diary', to: DIARY })
+  })
+
+  test('keeps the name you gave it when you choose a realm afterwards', async () => {
+    const answer = ask('peergate', known, controls)
+    inputs()[0].value = 'Read me'
+    const pick = dialog().querySelector('select')!
+    pick.value = DIARY
+    pick.dispatchEvent(new Event('change'))
+    await press('Place it')
+    expect(await answer).toEqual({ text: 'Read me', to: DIARY })
+  })
+
+  test('takes a realm from the list after a mistake, too', async () => {
+    const answer = ask('peergate', known, controls)
+    await press('Place it')
+    expect(inputs()[1].validationMessage).toBe('That is not a realm address')
+    const pick = dialog().querySelector('select')!
+    pick.value = GARDEN
+    pick.dispatchEvent(new Event('change'))
+    // A browser does not send the form while a field still has something wrong with it.
+    expect(inputs()[1].validationMessage).toBe('')
+    await press('Place it')
+    expect((await answer)?.to).toBe(GARDEN)
+  })
+
+  test.each([
+    ['close the window', () => dialog().close()],
+    ['change your mind, on a phone without an Escape key', () => press('Cancel')],
+  ])('builds nothing when you %s', async (_, leave) => {
+    const answer = ask('peergate', known, controls)
+    await leave()
+    expect(await answer).toBeUndefined()
+  })
+
+  test('is more than a sign, which only needs words', async () => {
+    const gate = ask('peergate', known, controls)
+    expect(inputs()[0].placeholder).toBe('Name of the place')
+    dialog().close()
+    await gate
+    const answer = ask('sign', known, controls)
+    // Nothing is left of the question before.
+    expect([...dialog().querySelectorAll('h2')].map(h => h.textContent)).toEqual(['Sign'])
+    expect(inputs()).toHaveLength(1)
+    expect(inputs()[0].placeholder).toBe('What should it say?')
+    expect(dialog().querySelector('select')).toBeNull()
+    // It takes as many letters as a realm keeps.
+    const sign = { id: 'sign', kind: 'sign', text: 'x'.repeat(999) }
+    const [kept] = JSON.parse(core.clean_realm(JSON.stringify({ objects: [sign] }))).objects
+    expect(inputs()[0].maxLength).toBe(kept.text.length)
+    inputs()[0].value = 'Mind the step'
+    await press('Place it')
+    expect(await answer).toEqual({ text: 'Mind the step' })
+  })
+})

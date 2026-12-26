@@ -1,0 +1,23 @@
+[package]
+name = "peerrealms-server"
+description = "The central server of PeerRealms: serves the page and runs the Realms in a folder"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+peerrealms-core = { path = "../core" }
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time"] }
+tower-http = { version = "0.6", features = ["fs", "compression-gzip", "compression-br"] }
+serde_json = "1"
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+tempfile = "3"
+# With a clock that can be stopped, so that no test has to wait for minutes.
+tokio = { version = "1", features = ["test-util"] }
+tokio-tungstenite = "0.29"

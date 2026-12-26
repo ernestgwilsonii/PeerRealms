@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.glb binary
+*.wasm binary
+*.webp binary
+package-lock.json linguist-generated
+Cargo.lock linguist-generated
+web/core/** linguist-generated

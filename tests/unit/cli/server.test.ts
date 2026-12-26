@@ -1,0 +1,69 @@
+import { once } from 'node:events'
+import { createServer, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { needPort, waitFor } from '../../../cli/lib/server.mjs'
+
+const server = createServer()
+afterEach(async () => {
+  if (server.listening) await new Promise(closed => server.close(closed))
+})
+async function listen(host: string, port = 0) {
+  server.listen(port, host)
+  await once(server, 'listening')
+  return (server.address() as AddressInfo).port
+}
+
+describe('a port', () => {
+  it('that is free stays free', async () => {
+    const port = await listen('127.0.0.1')
+    await new Promise(closed => server.close(closed))
+    await needPort(port, 'Unused advice.')
+    expect(await listen('127.0.0.1', port)).toBe(port)
+  })
+
+  // On Windows two programs can listen on one port, if one of them asks for this computer only.
+  it.each([
+    ['127.0.0.1', '127.0.0.1'],
+    ['127.0.0.1', '0.0.0.0'],
+    ['0.0.0.0', '127.0.0.1'],
+    ['0.0.0.0', '0.0.0.0'],
+  ])('that somebody has on %s cannot be used on %s', async (theirs, ours) => {
+    const port = await listen(theirs)
+    await expect(needPort(port, 'Try another.', ours)).rejects.toThrow(
+      `Port ${port} is taken by another program. Try another.`,
+    )
+  })
+
+  it.each([0, -1, 65536, 80.5])('cannot be %s', async port => {
+    await expect(needPort(port, 'Unused advice.')).rejects.toThrow(`${port} is not a port`)
+  })
+})
+
+describe('waiting for a page', () => {
+  const nobody = 'http://127.0.0.1:1/'
+  let asked = 0
+  const answer = (_: unknown, reply: ServerResponse) => {
+    reply.statusCode = ++asked < 3 ? 503 : 200
+    reply.end()
+  }
+  beforeEach(() => {
+    asked = 0
+    server.on('request', answer)
+  })
+  afterEach(() => server.off('request', answer))
+
+  it('goes on until it is really there', async () => {
+    await waitFor([`http://127.0.0.1:${await listen('127.0.0.1')}/`])
+    expect(asked).toBe(3)
+  })
+
+  it('is over when it answers at one of its addresses', async () => {
+    await waitFor([nobody, `http://127.0.0.1:${await listen('127.0.0.1')}/`], 5000)
+    expect(asked).toBe(3)
+  })
+
+  it('gives up in the end, and says which page it was', async () => {
+    await expect(waitFor([nobody], 200)).rejects.toThrow(`${nobody} does not answer`)
+  })
+})

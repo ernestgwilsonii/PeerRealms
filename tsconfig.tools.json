@@ -1,0 +1,6 @@
+{
+  // The plain JavaScript: commands, host, tools and browser tests. It has few types, so less is asked of it.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "checkJs": true, "strict": false },
+  "include": ["cli", "host", "tools", "tests/e2e"]
+}

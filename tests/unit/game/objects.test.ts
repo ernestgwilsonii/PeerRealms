@@ -1,0 +1,404 @@
+// @vitest-environment happy-dom
+import * as THREE from 'three/webgpu'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { gltf } from '../../../web/src/game/gltf.ts'
+import { Objects } from '../../../web/src/game/objects.ts'
+import { levels, type Quality } from '../../../web/src/game/quality.ts'
+import type { Thing } from '../../../web/src/game/types.ts'
+import { core, kinds } from '../../helpers/core.ts'
+import { arrive, cameraAt, drawn, gameFiles, modelFile, onCard, online, shaded, standIns } from './setup.ts'
+
+beforeEach(async () => {
+  await standIns()
+  online({
+    ...gameFiles(),
+    'models/cube.glb': modelFile(['cube']),
+    // Two metres wide, four high, and not in the middle of its own file.
+    'models/post.glb': modelFile(['post'], new THREE.BoxGeometry(2, 4, 2).translate(5, 7, 9)),
+  })
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function open({ biome = 'meadow', night = 0, quality = levels.low as Quality } = {}) {
+  const scene = new THREE.Scene()
+  const objects = new Objects(scene, biome, night, quality)
+  const client = new core.Client('{}')
+  return {
+    objects,
+    /** Adds something the way it reaches us: cleaned by the core. */
+    async add(thing: Partial<Thing>) {
+      const clean: Thing = JSON.parse(client.add(JSON.stringify({ pos: [0, 0, 0], ...thing })))
+      objects.add(clean)
+      await arrive()
+      return clean
+    },
+    /** Draws a frame with you standing here, and says where everything is. */
+    frame(x = 0, z = 0, time = 1) {
+      const me = new THREE.Vector3(x, 1, z)
+      objects.update(time, me, 1 / 60, cameraAt(x, 3, z + 6))
+      return drawn(scene).map(p => p.toArray().map(v => Math.round(v * 10) / 10))
+    },
+    /** What the build tool finds when you point from here to there. */
+    pick(from: [number, number, number], to: [number, number, number], max = 40) {
+      const start = new THREE.Vector3(...from)
+      return objects.pick(start, new THREE.Vector3(...to).sub(start).normalize(), max)
+    },
+  }
+}
+
+describe('things in a realm', () => {
+  test.each(kinds)('a %s can be put up, replaced and taken away without a trace', async kind => {
+    const realm = open()
+    const thing = { id: 'a', kind, text: 'Hello', url: 'models/cube.glb' }
+    expect(realm.frame()).toEqual([])
+    await realm.add({ ...thing, pos: [4, 0, -9] })
+    const here = realm.frame()
+    expect(here.length).toBeGreaterThan(0)
+    for (const [x, , z] of here) expect(Math.hypot(x - 4, z + 9)).toBeLessThan(2)
+    await realm.add({ ...thing, pos: [-6, 0, -9] })
+    const there = realm.frame()
+    expect(there).toHaveLength(here.length)
+    for (const [x, , z] of there) expect(Math.hypot(x + 6, z + 9)).toBeLessThan(2)
+    realm.objects.remove('a')
+    expect(realm.frame()).toEqual([])
+    expect(realm.pick([-6, 1, 0], [-6, 1, -9])).toBeUndefined()
+    realm.objects.remove('a')
+    realm.objects.remove('never there')
+  })
+
+  test('that look alike are drawn with a single call, also when more of them come', async () => {
+    const realm = open()
+    for (const [boxes, cars] of [
+      [1, 1],
+      [500, 20],
+    ]) {
+      for (let i = 0; i < boxes; i++) await realm.add({ id: `b${i}`, kind: 'box', pos: [i, 0, 0], color: '#123456' })
+      for (let i = 0; i < cars; i++) await realm.add({ id: `c${i}`, kind: 'car', pos: [i, 0, -9], text: 'suv' })
+      expect(realm.frame()).toHaveLength(boxes + cars * (1 + 4))
+      const calls = realm.objects.group.children.filter(o => (o as THREE.Mesh).isMesh && o.visible)
+      expect(calls).toHaveLength(3) // blocks, bodies, wheels
+    }
+  })
+
+  // Orbs turn, so they are drawn anew all the time. A box is not, unless somebody says so.
+  test.each(['orb', 'box'])('can be hidden and shown again (%s)', async kind => {
+    const realm = open()
+    await realm.add({ id: 'a', kind, pos: [1, 1, 0] })
+    await realm.add({ id: 'b', kind, pos: [3, 1, 0] })
+    const both = realm.frame()
+    realm.objects.hide('a', true)
+    realm.objects.hide('no such thing', true)
+    expect(realm.frame()).toEqual([both[1]])
+    realm.objects.hide('a', false)
+    expect(realm.frame()).toEqual(both)
+  })
+
+  test('stand still, but an orb floats up and down for everybody to notice', async () => {
+    const realm = open()
+    await realm.add({ id: 'a', kind: 'orb', pos: [0, 2, 0] })
+    await realm.add({ id: 'b', kind: 'box', pos: [3, 2, 0] })
+    /** The lowest and the highest place of the thing at this x, within 20 seconds. */
+    const range = (x: number) => {
+      const seen = Array.from({ length: 20 }, (_, time) => realm.frame(0, 0, time).find(([at]) => at === x)![1])
+      return [Math.min(...seen), Math.max(...seen)]
+    }
+    const [low, high] = range(0)
+    expect(low).toBeLessThan(2)
+    expect(high).toBeGreaterThan(2)
+    expect(high - low).toBeLessThan(0.5)
+    expect(range(3)).toEqual([2, 2])
+  })
+
+  test('go where the host says, by their number in the network', async () => {
+    const realm = open()
+    await realm.add({ id: 'a', kind: 'crate', net: 3, size: [6, 2, 2] })
+    await realm.add({ id: 'b', kind: 'car', net: 4, text: 'van' })
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2).toArray()
+    realm.frame() // once where they were built
+    realm.objects.move(3, 5, 6, -7, ...turn)
+    realm.objects.move(4, -5, 0, -9, ...turn)
+    realm.objects.move(99, 1, 1, 1, ...turn)
+    const at = realm.frame()
+    for (const place of [
+      [5, 6, -7],
+      [-5, 0, -9],
+    ])
+      expect(at).toContainEqual(place)
+    expect(realm.objects.cars.get('b')?.heading()).toBeCloseTo(Math.PI / 2)
+    // The long side of the crate points north and south now.
+    expect(realm.pick([5, 20, -9], [5, 6, -9])).toEqual({ id: 'a', distance: 13 })
+    // The number is free again once the crate is gone.
+    realm.objects.remove('a')
+    await realm.add({ id: 'c', kind: 'ball', net: 3 })
+    realm.objects.move(3, 1, 2, -3, ...turn)
+    expect(realm.frame()).toContainEqual([1, 2, -3])
+    expect(realm.objects.things.has('a')).toBe(false)
+  })
+
+  test('have the colour that was chosen for them, whenever they come', async () => {
+    const realm = open()
+    const colors = () => {
+      realm.frame()
+      const blocks = realm.objects.group.children.find(o => 'isInstancedMesh' in o) as THREE.InstancedMesh
+      const all = onCard(blocks.instanceColor!)
+      return Array.from({ length: blocks.count }, (_, i) => new THREE.Color().fromArray(all, i * 3).getHexString())
+    }
+    await realm.add({ id: 'a', kind: 'box', color: '#ff8800' })
+    expect(colors()).toEqual(['ff8800'])
+    await realm.add({ id: 'b', kind: 'box', color: '#2244ff' })
+    expect(colors()).toEqual(['ff8800', '2244ff'])
+    realm.objects.remove('a')
+    expect(colors()).toEqual(['2244ff'])
+  })
+
+  test('are made of plaster when nobody knows their material', async () => {
+    const realm = open()
+    await realm.add({ id: 'a', kind: 'box' })
+    for (const material of ['cheese', 'constructor', '__proto__'])
+      await realm.add({ id: material, kind: 'box', material })
+    realm.frame()
+    expect(realm.objects.group.children.filter(o => (o as THREE.Mesh).isMesh)).toHaveLength(1)
+  })
+})
+
+describe('trees', () => {
+  const heights = (realm: ReturnType<typeof open>) => {
+    const found = new Set<number>()
+    realm.objects.group.traverse(o => {
+      const mesh = o as THREE.InstancedMesh
+      if (!mesh.isInstancedMesh || !mesh.visible) return
+      const m = new THREE.Matrix4()
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m)
+        found.add(Math.round(new THREE.Vector3().setFromMatrixScale(m).y * 10) / 10)
+      }
+    })
+    return [...found]
+  }
+
+  test.each(['meadow', 'snow', 'desert', 'neon', 'island'])('are as tall as asked (%s)', async biome => {
+    const realm = open({ biome })
+    await realm.add({ id: 'a', kind: 'tree', size: [4, 9, 4] })
+    realm.frame()
+    expect(heights(realm)).toEqual([9])
+  })
+
+  test('turn into a picture when far away', async () => {
+    const realm = open()
+    for (let i = 0; i < 5; i++) await realm.add({ id: `t${i}`, kind: 'tree', pos: [i * 5, 0, 0] })
+    expect(realm.frame()).toHaveLength(10) // a trunk and a crown each
+    expect(realm.frame(500, 0)).toHaveLength(5)
+  })
+
+  test('stay where they were planted while you walk past them', async () => {
+    const realm = open()
+    const row = [0, 50, 100, 150, 200]
+    for (const x of row) await realm.add({ id: `${x}`, kind: 'tree', pos: [x, 0, -9] })
+    for (const here of [0, 100, 200, 0]) {
+      const seen = realm.frame(here).map(([x]) => x)
+      // The one beside you is a trunk and a crown, all others are pictures.
+      expect(seen.sort((a, b) => a - b)).toEqual([...row, here].sort((a, b) => a - b))
+    }
+  })
+})
+
+describe('models from a file', () => {
+  /** The space taken by the first copy of the first model. */
+  const space = (realm: ReturnType<typeof open>) => {
+    const mesh = realm.objects.group.children.find(o => 'isInstancedMesh' in o) as THREE.InstancedMesh
+    const m = new THREE.Matrix4()
+    mesh.getMatrixAt(0, m)
+    const around = new THREE.Box3().setFromBufferAttribute(mesh.geometry.attributes.position as THREE.BufferAttribute)
+    around.applyMatrix4(m)
+    return [around.min, around.max].map(v => v.toArray().map(n => Math.round(n * 100) / 100))
+  }
+
+  test('stand on their base, at their own height or the one asked for', async () => {
+    const own = open()
+    await own.add({ id: 'a', kind: 'model', url: 'models/post.glb', pos: [10, 1, 20] })
+    own.frame(10, 20)
+    expect(space(own)).toEqual([
+      [9, 1, 19],
+      [11, 5, 21],
+    ])
+    const tall = open()
+    await tall.add({ id: 'a', kind: 'model', url: 'models/post.glb', pos: [10, 1, 20], size: [0, 8, 0] })
+    tall.frame(10, 20)
+    expect(space(tall)).toEqual([
+      [8, 1, 18],
+      [12, 9, 22],
+    ])
+  })
+
+  test('that do not load leave everything else in place', async () => {
+    const warn = vi.spyOn(console, 'warn').mockReturnValue()
+    const realm = open()
+    await realm.add({ id: 'a', kind: 'model', url: 'models/gone.glb' })
+    await realm.add({ id: 'b', kind: 'box', pos: [2, 0, 0] })
+    expect(realm.frame()).toEqual([[2, 0, 0]])
+    expect(warn).toHaveBeenCalledWith('model did not load:', 'models/gone.glb')
+  })
+
+  test('that arrive too late are not put up any more', async () => {
+    let come = (_: unknown) => {}
+    vi.mocked(gltf.loadAsync).mockReturnValue(
+      new Promise(done => {
+        come = done as typeof come
+      }),
+    )
+    const [removed, left] = [open(), open()]
+    for (const realm of [removed, left]) await realm.add({ id: 'a', kind: 'model', url: 'models/slow.glb' })
+    removed.objects.remove('a')
+    left.objects.dispose()
+    come(modelFile(['slow']))
+    await arrive()
+    expect(removed.frame()).toEqual([])
+    expect(left.frame()).toEqual([])
+  })
+
+  test('throw a shadow only where it can be seen, when they are many', async () => {
+    const realm = open()
+    for (let i = 0; i < 30; i++)
+      await realm.add({ id: `p${i}`, kind: 'model', url: 'models/post.glb', pos: [(i * 37) % 150, 0, 0] })
+    const all = realm.frame()
+    const furthest = (places: THREE.Vector3[]) => Math.max(...places.map(p => p.x))
+    const shadows = shaded(realm.objects.group)
+    expect(all.length).toBeGreaterThan(shadows.length)
+    expect(shadows.length).toBeGreaterThan(8)
+    expect(furthest(shadows)).toBeLessThan(75)
+    expect(furthest(drawn(realm.objects.group))).toBeGreaterThan(75)
+    expect(realm.frame()).toEqual(all)
+  })
+
+  test('are left out when they are small, many and far away', async () => {
+    const realm = open()
+    for (let i = 0; i < 40; i++)
+      await realm.add({ id: `p${i}`, kind: 'model', url: 'models/cube.glb', pos: [i * 5, 0, 0] })
+    const seenFrom = (x: number) => realm.frame(x).map(([x]) => x)
+    expect(Math.min(...seenFrom(0))).toBe(0)
+    expect(Math.max(...seenFrom(0))).toBeLessThan(60)
+    expect(Math.min(...seenFrom(195))).toBeGreaterThan(135)
+    expect(Math.max(...seenFrom(195))).toBe(195)
+  })
+})
+
+describe('signs', () => {
+  /** What the words are painted on: a sheet on each side. */
+  const sheetsOf = (realm: ReturnType<typeof open>) => {
+    const sheets: THREE.Mesh[] = []
+    realm.objects.group.traverse(o => {
+      if (o instanceof THREE.Mesh && o.geometry instanceof THREE.PlaneGeometry) sheets.push(o)
+    })
+    return sheets
+  }
+
+  test('carry their words on both sides, inside their edges', async () => {
+    for (const text of ['Hi', 'W'.repeat(80)]) {
+      const realm = open()
+      await realm.add({ id: 'a', kind: 'sign', text, size: [3, 1.2, 0.2], rot: [0, 90, 0] })
+      realm.frame()
+      const sheets = sheetsOf(realm)
+      const sides = sheets.map(s => s.getWorldPosition(new THREE.Vector3()).x.toFixed(2))
+      expect(sides.sort()).toEqual(['-0.11', '0.11'])
+      for (const { geometry } of sheets) {
+        const { width, height } = (geometry as THREE.PlaneGeometry).parameters
+        expect(width).toBeLessThan(3)
+        expect(height).toBeLessThan(1.2)
+      }
+    }
+  })
+
+  test('take little memory, however much is written on them, because a realm may have thousands', async () => {
+    const realm = open()
+    await realm.add({ id: 'a', kind: 'sign', text: 'W'.repeat(80) })
+    const picture = (sheet: THREE.Mesh) => (sheet.material as THREE.MeshBasicMaterial).map!.image as HTMLCanvasElement
+    const [front, back] = sheetsOf(realm).map(picture)
+    expect(back).toBe(front)
+    expect(front.width * front.height * 4).toBeLessThan(400_000) // bytes
+  })
+})
+
+describe('lamps', () => {
+  const shining = (realm: ReturnType<typeof open>) =>
+    realm.objects.group.children
+      .filter(o => o instanceof THREE.PointLight && o.intensity > 0)
+      .map(o => Math.round(o.position.x))
+      .sort((a, b) => a - b)
+
+  test('nearest to you give light, as many as the device can bear', async () => {
+    const realm = open({ night: 1 })
+    realm.frame()
+    expect(shining(realm)).toEqual([])
+    for (const x of [0, 10, 20, 30]) await realm.add({ id: `l${x}`, kind: 'lamp', pos: [x, 0, 0] })
+    realm.frame(4)
+    expect(shining(realm)).toEqual([0, 10])
+    realm.frame(26)
+    expect(shining(realm)).toEqual([20, 30])
+    realm.objects.remove('l30')
+    realm.frame(26)
+    expect(shining(realm)).toEqual([10, 20])
+    realm.frame(500)
+    expect(shining(realm)).toEqual([])
+  })
+
+  test('are joined at night by the headlights of your own car', async () => {
+    for (const night of [0, 1]) {
+      const realm = open({ night })
+      await realm.add({ id: 'car', kind: 'car', pos: [100, 0, 0] })
+      realm.objects.mine = realm.objects.cars.get('car')
+      realm.frame(100)
+      expect(shining(realm)).toEqual(night ? [100] : [])
+      const beam = realm.objects.group.children.find(o => o instanceof THREE.PointLight && o.intensity > 0)
+      if (night) expect(beam?.position.z).toBe(-7)
+    }
+  })
+})
+
+describe('pointing at something', () => {
+  test('finds the nearest thing on the line, up to a distance', async () => {
+    const realm = open()
+    await realm.add({ id: 'near', kind: 'box', pos: [0, 1, -10], size: [2, 2, 2] })
+    await realm.add({ id: 'far', kind: 'crate', pos: [0, 1, -20], size: [2, 2, 2] })
+    realm.frame()
+    expect(realm.pick([0, 1, 0], [0, 1, -5])).toEqual({ id: 'near', distance: 9 })
+    expect(realm.pick([0, 1, -30], [0, 1, -20])).toEqual({ id: 'far', distance: 9 })
+    expect(realm.pick([0, 1, 0], [0, 1, -5], 8)).toBeUndefined()
+    expect(realm.pick([0, 1, 0], [0, 1, 5])).toBeUndefined()
+  })
+
+  test.each(kinds)('works for a %s', async kind => {
+    const realm = open()
+    await realm.add({ id: 'a', kind, text: 'Hi', url: 'models/cube.glb', pos: [0, 0, -10] })
+    await realm.add({ id: 'behind', kind: 'box', pos: [0, 0, -30], size: [20, 20, 1] })
+    realm.frame()
+    expect(realm.pick([0, 0.1, 0], [0, 0.1, -10])?.id).toBe('a')
+  })
+})
+
+describe('your way back', () => {
+  const home = { pos: [0, 0, -8] as Thing['pos'], to: 'realm:meadow', text: 'Back to Meadow' }
+
+  test('is not part of the realm, so the build tool cannot name it', async () => {
+    const realm = open()
+    realm.objects.addWayBack(home)
+    realm.frame()
+    expect(realm.objects.things.size).toBe(0)
+    expect(realm.pick([0, 2, 0], [0, 2, -8])?.id).toBe('')
+  })
+
+  test('is never mixed up with a PeerGate that the realm calls "back"', async () => {
+    const realm = open()
+    realm.objects.addWayBack(home)
+    const mine = realm.objects.gates.get('back')
+    await realm.add({ id: 'back', kind: 'peergate', pos: [9, 0, -8], text: 'Theirs' })
+    realm.frame()
+    expect(realm.pick([9, 2, 0], [9, 2, -8])?.id).toBe('back')
+    expect([...realm.objects.gates.values()].map(g => g.title)).toEqual(['Back to Meadow', 'Theirs'])
+    realm.objects.remove('back')
+    expect([...realm.objects.gates.values()]).toEqual([mine])
+    expect(mine?.group.parent).toBe(realm.objects.group)
+  })
+})

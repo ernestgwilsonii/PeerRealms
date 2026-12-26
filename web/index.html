@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#10131c">
+<title>PeerRealms</title>
+<meta name="description" content="PeerRealms: a decentralized network of interconnected virtual worlds. Peer to Peer. World to World.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='11' fill='none' stroke='%237c5cff' stroke-width='5'/></svg>">
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <div id="top">
+    <div id="actions">
+      <button type="button" id="b-build" title="Build (B)">Build</button>
+      <button type="button" id="b-share" title="Invite">Invite</button>
+      <button type="button" id="b-menu" title="Menu (M)">Menu</button>
+    </div>
+    <div id="where"><b id="realm-name"></b><span id="stats"></span></div>
+  </div>
+  <canvas id="map" width="300" height="300" hidden aria-label="Map"></canvas>
+  <div id="hint" role="status"></div>
+  <div id="log" aria-live="polite"></div>
+  <form id="chat"><input id="chat-text" maxlength="200" placeholder="Say something" autocomplete="off" enterkeyhint="send"></form>
+  <div id="cross"></div>
+  <div id="palette" hidden></div>
+  <div id="stick"><i></i></div>
+  <button type="button" id="use" hidden>Drive</button>
+  <button type="button" id="jump" aria-label="Jump">Jump</button>
+</div>
+
+<main id="home">
+  <section class="card">
+    <h1>PeerRealms</h1>
+    <p class="sub">Independent worlds. Interconnected experiences. No accounts, no app store.</p>
+    <div class="me">
+      <label>Your name <input id="name" maxlength="20" autocomplete="nickname"></label>
+      <label>Colour <input id="color" type="color"></label>
+    </div>
+    <div id="looks" role="radiogroup" aria-label="Your character"></div>
+    <p id="error" role="alert" hidden></p>
+    <button type="button" id="resume" class="main" hidden></button>
+    <div id="places" inert>
+      <h2>Realms here</h2>
+      <div id="realms"><p class="fine">Loading…</p></div>
+      <h2>Visit a friend's realm</h2>
+      <form id="join"><input id="address" placeholder="Paste a link or address" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="submit">Go</button></form>
+      <h2>Make your own</h2>
+      <form id="create">
+        <input id="new-name" maxlength="40" placeholder="Realm name">
+        <select id="new-biome" aria-label="Landscape"><option value="meadow">Meadow</option><option value="island">Island</option><option value="desert">Desert</option><option value="snow">Snow</option><option value="neon">Neon</option><option value="city">City</option></select>
+        <button type="submit">Create</button>
+      </form>
+      <p class="fine">Your realm opens in this tab and friends connect straight to it. Keep the tab open while they play.</p>
+      <div id="mine"></div>
+    </div>
+    <h2>Graphics</h2>
+    <select id="graphics" aria-label="Graphics quality"><option value="">Automatic</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+    <label class="check"><input type="checkbox" id="sound" checked> Sound</label>
+    <details><summary>Controls</summary>
+      <p class="fine"><b>Computer:</b> W A S D walk, Shift run, Space jump, mouse look (click first, Esc frees it), wheel zoom, V first person, B build, R turn, X remove, E get in or out of a car, 1 to 6 gestures, Enter chat, M menu, Backspace back to the start.<br><b>Phone:</b> left thumb walks (push far to run), right thumb looks.<br><b>Gamepad:</b> sticks, A to jump, right trigger to run, X for cars.<br><b>Driving:</b> W and S or the left thumb to go, brake and reverse, A and D to steer, Shift for extra speed, Space or Brake to drift.</p>
+    </details>
+    <p class="fine links"><a href="https://github.com/ernestgwilsonii/PeerRealms" target="_blank" rel="noopener">Source code and help</a> · <a href="credits.txt" target="_blank" rel="noopener">Credits</a></p>
+  </section>
+</main>
+
+<dialog id="dialog"></dialog>
+<div id="fade"><p id="fade-text" role="status"></p><button type="button" id="stop" hidden>Cancel</button></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+[
+ {
+  "id": "Female_Adult_01",
+  "name": "Rosa",
+  "moves": "women"
+ },
+ {
+  "id": "Male_Adult_04",
+  "name": "Theo",
+  "moves": "men"
+ },
+ {
+  "id": "Female_Adult_04",
+  "name": "Ingrid",
+  "moves": "women"
+ },
+ {
+  "id": "Male_Adult_10",
+  "name": "Marco",
+  "moves": "men"
+ },
+ {
+  "id": "Female_Adult_09",
+  "name": "Claire",
+  "moves": "women"
+ },
+ {
+  "id": "Male_Adult_12",
+  "name": "Andre",
+  "moves": "men"
+ },
+ {
+  "id": "Female_Adult_12",
+  "name": "Jade",
+  "moves": "women"
+ },
+ {
+  "id": "Male_Adult_17",
+  "name": "Sam",
+  "moves": "men"
+ }
+]

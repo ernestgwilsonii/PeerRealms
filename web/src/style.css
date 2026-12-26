@@ -1,0 +1,633 @@
+:root {
+  color-scheme: dark;
+  --ink: #eef0f7;
+  --dim: #a4abc0;
+  --panel: #171b27;
+  --line: #2c3245;
+  --accent: #6a48f0;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #10131c;
+  color: var(--ink);
+  font:
+    16px / 1.45 system-ui,
+    -apple-system,
+    sans-serif;
+  overscroll-behavior: none;
+}
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: #home is a grid by its id, which would win over the attribute. */
+  display: none !important;
+}
+[inert] {
+  opacity: 0.5;
+}
+::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: 0;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  background: #262c3e;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.55rem 0.95rem;
+  cursor: pointer;
+  min-height: 44px;
+}
+button:hover {
+  background: #313950;
+}
+button.main {
+  background: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+  width: 100%;
+}
+input:not([type="color"]),
+select {
+  background: #0f121b;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  min-height: 44px;
+  width: 100%;
+  user-select: text;
+}
+input[type="color"] {
+  width: 56px;
+  height: 44px;
+  padding: 3px;
+  background: #0f121b;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #a794ff;
+  outline-offset: 2px;
+}
+
+#home {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  display: grid;
+  place-items: start center;
+  padding: max(1.2rem, env(safe-area-inset-top)) 1rem max(1.2rem, env(safe-area-inset-bottom));
+  background: linear-gradient(#10131ccc, #10131cee);
+}
+.card {
+  width: min(560px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 1.5rem;
+  margin: auto;
+}
+h1 {
+  margin: 0;
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+h2 {
+  font-size: 1rem;
+  margin: 1.5rem 0 0.55rem;
+}
+.sub {
+  margin: 0.2rem 0 1.2rem;
+  color: var(--dim);
+}
+a {
+  color: inherit;
+}
+.fine {
+  font-size: 0.86rem;
+  color: var(--dim);
+  margin: 0.6rem 0 0;
+}
+.me {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.8rem;
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.86rem;
+  color: var(--dim);
+}
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+}
+label.check input {
+  width: 22px;
+  min-height: 22px;
+  accent-color: #a794ff;
+}
+#error {
+  background: #3b1d24;
+  border: 1px solid #7a3040;
+  border-radius: 10px;
+  padding: 0.6rem 0.8rem;
+  margin: 1rem 0 0;
+}
+#resume {
+  margin-top: 1rem;
+}
+#realms,
+#mine {
+  display: grid;
+  gap: 0.5rem;
+}
+#mine:not(:empty) {
+  margin-top: 0.8rem;
+}
+.realm {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: 0 0.75rem;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+}
+.realm i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--c);
+  grid-row: span 2;
+}
+.realm span {
+  color: var(--dim);
+  font-size: 0.86rem;
+  grid-column: 2;
+}
+.row {
+  display: flex;
+  gap: 0.5rem;
+}
+.row .realm {
+  flex: 1;
+}
+#join,
+#create {
+  display: flex;
+  gap: 0.5rem;
+}
+#create {
+  flex-wrap: wrap;
+}
+#create input {
+  flex: 1 1 11rem;
+}
+#create select {
+  width: auto;
+}
+.links a {
+  display: inline-block;
+  padding: 0.8rem 0;
+}
+
+/* One column: the top row, the map, and the lines of the chat in what is left. The rest lies over it. */
+#hud {
+  --foot: max(0.8rem, env(safe-area-inset-bottom));
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  pointer-events: none;
+  padding: max(0.8rem, env(safe-area-inset-top)) max(0.9rem, env(safe-area-inset-right)) var(--foot)
+    max(0.9rem, env(safe-area-inset-left));
+  text-shadow: 0 1px 3px #000a;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The realm's name is beside the buttons, or below them when there is no room. */
+#top {
+  align-self: stretch;
+  display: flex;
+  flex-flow: row-reverse wrap;
+  align-items: start;
+  gap: 0.4rem;
+}
+#where {
+  display: grid;
+  margin-right: auto;
+  background: #10131c99;
+  border-radius: 10px;
+  padding: 0.35rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+#stats {
+  font-size: 0.8rem;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+#actions {
+  display: flex;
+  gap: 0.4rem;
+  pointer-events: auto;
+}
+#actions button {
+  background: #10131caa;
+  border-color: #ffffff2a;
+  padding: 0.4rem 0.8rem;
+}
+#actions button[aria-pressed="true"] {
+  background: var(--accent);
+}
+#hint {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  background: #10131ccc;
+  border-radius: 10px;
+  padding: 0.5rem 0.9rem;
+  opacity: 0;
+  transition: opacity 0.2s;
+  text-align: center;
+  width: max-content;
+  /* Beside the map. */
+  max-width: calc(100vw - 350px);
+}
+#hint.on {
+  opacity: 1;
+}
+/* On a phone, below it. */
+@media (max-width: 700px) and (min-height: 481px) {
+  #hint {
+    top: max(34%, 14.8rem);
+    max-width: 86vw;
+  }
+}
+/* The last line stays above the chat. When there is no room for all of them, the oldest are cut off. */
+#log {
+  flex: 1;
+  min-height: 0;
+  margin: 0.5rem 0 3.6rem;
+  overflow: hidden;
+  width: min(380px, 100vw - 15rem);
+  font-size: 0.92rem;
+  display: grid;
+  align-content: end;
+  gap: 0.15rem;
+}
+@media (max-width: 520px) {
+  #log {
+    width: calc(100vw - 9rem);
+  }
+}
+#log p {
+  margin: 0;
+  justify-self: start;
+  background: #10131c88;
+  border-radius: 8px;
+  padding: 0.1rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+#log .note {
+  color: #cfd5e6;
+  font-style: italic;
+}
+#chat {
+  position: absolute;
+  left: max(0.9rem, env(safe-area-inset-left));
+  bottom: var(--foot);
+  width: min(320px, 46vw);
+  pointer-events: auto;
+}
+#chat input {
+  background: #10131c88;
+  border-color: #ffffff22;
+}
+#chat ::placeholder {
+  color: #eef0f7d0;
+}
+#cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: #fffc;
+  box-shadow: 0 0 0 1px #0006;
+}
+#palette {
+  position: absolute;
+  left: 50%;
+  bottom: var(--foot);
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 1.4rem));
+  background: #10131ce0;
+  border: 1px solid #ffffff22;
+  border-radius: 14px;
+  padding: 0.5rem;
+  pointer-events: auto;
+  text-shadow: none;
+}
+#pieces {
+  display: flex;
+  gap: 0.3rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+#pieces button {
+  flex: 0 0 auto;
+  display: grid;
+  justify-items: center;
+  font-size: 0.74rem;
+  padding: 0.3rem 0.55rem;
+  min-width: 62px;
+}
+#pieces button b {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+#pieces button[aria-pressed="true"] {
+  background: var(--accent);
+}
+#tools {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+  align-items: center;
+}
+#tools button {
+  flex: 1;
+  padding: 0.3rem;
+}
+/* Above the pieces. */
+.building #chat {
+  bottom: calc(var(--foot) + 8.8rem);
+}
+.building #log {
+  margin-bottom: 12.2rem;
+}
+#stick {
+  display: none;
+  position: fixed;
+  width: 124px;
+  height: 124px;
+  margin: -62px;
+  border-radius: 50%;
+  border: 2px solid #ffffff55;
+  background: #ffffff14;
+}
+#stick i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px;
+  border-radius: 50%;
+  background: #ffffff88;
+}
+#jump {
+  display: none;
+  position: absolute;
+  right: calc(1.4rem + env(safe-area-inset-right));
+  bottom: calc(1.6rem + env(safe-area-inset-bottom));
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: #ffffff2b;
+  border: 2px solid #ffffff66;
+  pointer-events: auto;
+  touch-action: none;
+}
+@media (pointer: coarse) {
+  #jump {
+    display: block;
+  }
+  .building #jump {
+    bottom: calc(var(--foot) + 10.7rem);
+  }
+}
+
+#fade {
+  position: fixed;
+  inset: 0;
+  background: #10131c;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s;
+}
+#fade.on {
+  opacity: 1;
+  pointer-events: auto;
+}
+#fade p {
+  font-size: 1.2rem;
+  text-align: center;
+  white-space: pre-line;
+}
+/* Most journeys end before anybody needs it. */
+#stop {
+  animation: appear 0.3s 3s backwards;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+dialog {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  width: min(440px, calc(100vw - 2rem));
+  padding: 1.3rem;
+}
+dialog::backdrop {
+  background: #0009;
+}
+dialog h2 {
+  margin-top: 0;
+  font-size: 1.2rem;
+}
+dialog img {
+  display: block;
+  width: min(240px, 70%, 45vh);
+  margin: 1rem auto;
+  border-radius: 10px;
+  background: #fff;
+}
+dialog .stack {
+  display: grid;
+  gap: 0.55rem;
+}
+/* The code to scan goes beside the link, or a phone held sideways would show only one of them. */
+@media (max-height: 480px) {
+  dialog[open]:has(img) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: start;
+    gap: 0 1.2rem;
+    width: min(640px, calc(100vw - 2rem));
+    padding: 1rem;
+  }
+  dialog > img {
+    grid-area: 1 / 2 / span 9;
+    width: 52vh;
+    margin: 0;
+  }
+}
+code {
+  overflow-wrap: anywhere;
+  font-size: 0.84rem;
+  background: #0f121b;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  display: block;
+  user-select: all;
+  -webkit-user-select: all;
+}
+@media (prefers-reduced-motion: reduce) {
+  #hint,
+  #fade {
+    transition: none;
+  }
+}
+details {
+  margin-top: 1rem;
+}
+summary {
+  cursor: pointer;
+  padding: 0.7rem 0;
+}
+#name:placeholder-shown {
+  border-color: #55608a;
+}
+
+#looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+#looks label {
+  position: relative;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #2a3042;
+  aspect-ratio: 1;
+}
+#looks input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+#looks label:has(:checked) {
+  border-color: #a794ff;
+}
+#looks label:has(:focus-visible) {
+  outline: 2px solid #a794ff;
+  outline-offset: 2px;
+}
+#looks img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#use {
+  position: absolute;
+  left: 50%;
+  bottom: calc(5.4rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  padding: 0.7rem 1.4rem;
+  background: #10131cd9;
+  border: 1px solid #ffffff55;
+  border-radius: 999px;
+  font-weight: 600;
+  pointer-events: auto;
+}
+@media (pointer: coarse) {
+  #use {
+    left: auto;
+    right: calc(7.4rem + env(safe-area-inset-right));
+    bottom: calc(2.4rem + env(safe-area-inset-bottom));
+    transform: none;
+  }
+}
+.building #use {
+  bottom: calc(var(--foot) + 11.2rem);
+}
+/* On a phone held upright the chat ends where it would begin. There it goes above Jump. */
+@media (pointer: coarse) and (max-width: 520px) {
+  #use {
+    right: calc(1.4rem + env(safe-area-inset-right));
+    bottom: calc(1.6rem + 84px + 1rem + env(safe-area-inset-bottom));
+  }
+  .building #use {
+    bottom: calc(var(--foot) + 11.7rem + 84px);
+  }
+}
+
+#map {
+  flex: none;
+  margin-top: 0.5rem;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 2px solid #ffffff66;
+  box-shadow: 0 2px 10px #0006;
+  opacity: 0.92;
+}
+@media (max-width: 520px), (max-height: 480px) {
+  #map {
+    width: 104px;
+    height: 104px;
+  }
+}
+/* On a phone held sideways, the chat needs the left side, and Jump the right one while you build. */
+@media (max-height: 480px) {
+  #map {
+    position: absolute;
+    right: max(0.9rem, env(safe-area-inset-right));
+    top: 3.8rem;
+  }
+  .building #map {
+    display: none;
+  }
+}
