@@ -1,6 +1,8 @@
 /** The central server, and the ports that programs listen on. */
 import { once } from 'node:events'
+import { get } from 'node:http'
 import { connect, createServer } from 'node:net'
+import { text } from 'node:stream/consumers'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { serverFile } from './build.mjs'
 import { Problem } from './problem.mjs'
@@ -23,12 +25,25 @@ async function obstacle(port, host) {
   await new Promise(closed => listener.close(closed))
 }
 
+/** Whether PeerRealms itself answers on a port. Only its page has exactly this title. */
+async function isPeerRealms(port) {
+  try {
+    // Not with fetch: Node on Windows can crash when a program ends soon after it.
+    const [reply] = await once(get({ port, signal: AbortSignal.timeout(1000) }), 'response')
+    return (await text(reply)).includes('<title>PeerRealms</title>')
+  } catch {
+    return false
+  }
+}
+
 /** Makes sure of a port before anything is built or started. `advice` is what to do when it is taken. */
 export async function needPort(typed, advice, host = '127.0.0.1') {
   const port = Number(typed)
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Problem(`${typed} is not a port. Choose a number from 1 to 65535.`)
   const why = await obstacle(port, host)
+  if (why === 'EADDRINUSE' && (await isPeerRealms(port)))
+    throw new Problem(`PeerRealms is already running on port ${port}: http://localhost:${port}/\n${advice}`)
   if (why === 'EADDRINUSE') throw new Problem(`Port ${port} is taken by another program. ${advice}`)
   if (why) throw new Problem(`Port ${port} cannot be used on this computer (${why}). ${advice}`)
 }

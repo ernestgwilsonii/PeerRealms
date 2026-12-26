@@ -1,6 +1,8 @@
 {
-  // The plain JavaScript: commands, host, tools and browser tests. It has few types, so less is asked of it.
+  // The plain JavaScript: commands, host, tools, skills and browser tests. It has few types, so less is asked of it.
   "extends": "./tsconfig.json",
   "compilerOptions": { "checkJs": true, "strict": false },
-  "include": ["cli", "host", "tools", "tests/e2e"]
+  "include": ["cli", "host", "tools", "tests/e2e", ".claude/skills"],
+  // Its imports only fit once it has been copied into realms.
+  "exclude": [".claude/skills/make-realm/scripts/starter.mjs"]
 }

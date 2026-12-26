@@ -4,23 +4,24 @@
  */
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { chromiumOptions } from '../../tools/browser.mjs'
+import { chromiumOptions, hearErrors } from '../../tools/browser.mjs'
 
 /** Metres between two places, seen from above. */
 export const apart = ([x, , z], [u, , v]) => Math.hypot(x - u, z - v)
 
 export class Player {
-  /** What went wrong on the page. */
-  errors = []
-
   constructor(name, browser, page) {
     this.name = name
     this.browser = browser
     this.page = page
-    page.on('pageerror', e => this.errors.push(e.message))
+    /** What went wrong on the page. */
+    this.errors = hearErrors(page)
   }
 
-  /** `address` is the realm to go to. Without one they stay on the start page. */
+  /**
+   * `address` is the realm to go to. Without one they stay on the start page. Everything is drawn plainly, which is
+   * quick. For a picture to show, ask the site for more: http://localhost:7777/?quality=medium
+   */
   static async open(site, name, address, screen = { viewport: { width: 960, height: 540 } }) {
     const browser = await chromium.launch(chromiumOptions())
     const context = await browser.newContext(screen)
@@ -39,7 +40,7 @@ export class Player {
 
   async goes(site, address = '') {
     const link = new URL(site)
-    link.searchParams.set('quality', 'low')
+    if (!link.searchParams.has('quality')) link.searchParams.set('quality', 'low')
     if (process.env.PEERREALMS_RELAY) link.searchParams.set('relay', process.env.PEERREALMS_RELAY)
     link.hash = address
     await this.page.goto(link.href)
@@ -83,6 +84,27 @@ export class Player {
     }, yaw)
   }
 
+  /**
+   * Sees from this place, [x, y, z], towards another, wherever they stand themselves, and without buttons and words.
+   * Call it again to move the camera. They are in the picture too, unless `peerrealms.controls.zoom` is 0.
+   */
+  films(from, to) {
+    return this.page.evaluate(
+      ([from, to]) => {
+        document.getElementById('hud').style.visibility = 'hidden'
+        const { builder, camera } = peerrealms
+        const { update } = Object.getPrototypeOf(builder)
+        // For every picture the camera goes behind the player first. This is the last step before it is drawn.
+        builder.update = (...all) => {
+          update.apply(builder, all)
+          camera.position.fromArray(from)
+          camera.lookAt(to[0], to[1], to[2])
+        }
+      },
+      [from, to],
+    )
+  }
+
   /** Real keys, on the real keyboard path. */
   async hold(keys, ms) {
     for (const key of keys) await this.page.keyboard.down(key)
@@ -119,7 +141,10 @@ export class Player {
     return arrived
   }
 
-  /** Walks up to one of the realm's cars and gets in: behind the wheel, or beside whoever is there. */
+  /**
+   * Walks up to one of the realm's cars and gets in: behind the wheel, or beside whoever is there. Says whether they
+   * sit in a car now. They give up after 5 seconds, when it is far away or something is in between.
+   */
   async getsIn(car = 0) {
     const distance = () =>
       this.page.evaluate(car => {
@@ -133,6 +158,7 @@ export class Player {
     await this.page.keyboard.up('KeyW')
     await wait(300)
     await this.use()
+    return (await this.seat()) >= 0
   }
 
   /** Gets into the car next to them, or out of the one they are in. */

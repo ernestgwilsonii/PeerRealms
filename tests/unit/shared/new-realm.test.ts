@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { changes } from '../../../cli/lib/realm-check.mjs'
 import { biomes, isBiome, type NewRealm, newRealm, slugify } from '../../../web/src/shared/new-realm.ts'
 import { core } from '../../helpers/core.ts'
-import { changes } from './changes.ts'
 
 describe('slugify, which turns a name into a file name', () => {
   it.each([

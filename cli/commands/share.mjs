@@ -14,7 +14,7 @@ export const takes = { port: 7777 }
 export default async function share({ port }) {
   if (!hasRust()) throw new Problem('A public link leads to the central server, and that needs Rust: https://rustup.rs')
   const cloudflared = needProgram('cloudflared')
-  await needPort(port, `Choose another one: npm run realms -- share --port ${port + 1}`)
+  await needPort(port, `To start on another port: npm run realms -- share --port ${port + 1}`)
   build()
   await startServer({ port, proxy: true })
 

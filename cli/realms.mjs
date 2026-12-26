@@ -14,6 +14,7 @@ const commands = [
   'host',
   'new',
   'list',
+  'check',
   'bots',
   'relay',
   'person',

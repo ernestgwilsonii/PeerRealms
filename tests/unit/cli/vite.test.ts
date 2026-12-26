@@ -110,10 +110,10 @@ describe('a Realm file that somebody saves', () => {
   })
 
   it.each([
-    ['is loaded by the page, as there is no central server that would send it', '1'],
-    ['is left to the central server', ''],
-  ])('%s', async (_, noServer) => {
-    vi.stubEnv('PEERREALMS_NO_SERVER', noServer)
+    ['is loaded by the page, as there is no central server that would send it', ''],
+    ['is left to the central server', 'http://127.0.0.1:7777'],
+  ])('%s', async (_, central) => {
+    vi.stubEnv('PEERREALMS_SERVER', central)
     const server = { middlewareMode: true, ws: false, watch: { usePolling: true, interval: 20 } } as const
     const cacheDir = join(folder, 'cache')
     // The page lies beside the Realms, as in this project, so that Vite does not watch them by itself.
@@ -124,14 +124,14 @@ describe('a Realm file that somebody saves', () => {
     const noticed = vi.fn()
     vite.watcher.on('all', noticed)
     // With a central server Vite need not watch them. But if it saw nothing, its silence would prove nothing.
-    if (!noServer) vite.watcher.add(files)
+    if (central) vite.watcher.add(files)
     await soon(() => {
       // Again and again, as Vite does not say from when on it watches the folder.
       save('{ "name": "Better" }')
       expect(noticed.mock.calls.flat()).toContain(join(files, 'good.json'))
     })
-    if (noServer) expect(told).toHaveBeenCalledWith({ type: 'full-reload' })
-    else expect(told).not.toHaveBeenCalled()
+    if (central) expect(told).not.toHaveBeenCalled()
+    else expect(told).toHaveBeenCalledWith({ type: 'full-reload' })
   })
 
   it('is there with the next page load when the finished page is shown', async () => {
@@ -201,9 +201,11 @@ describe('"npm run dev"', () => {
   it('passes on to the central server what the page asks it, and what is said in a Realm', async () => {
     const central = createServer((question, reply) => reply.end(`asked for ${question.url}`))
     new WebSocketServer({ server: central }).on('connection', (visitor, { url }) => visitor.send(`welcome to ${url}`))
-    // A real central server may be running at its usual port.
-    const proxy = JSON.stringify(config.server!.proxy).replaceAll('7777', `${await listen(central)}`)
-    const { port } = await open({ host: '127.0.0.1', proxy: JSON.parse(proxy) })
+    vi.stubEnv('PEERREALMS_SERVER', `http://127.0.0.1:${await listen(central)}`)
+    vi.resetModules()
+    const { default: now } = await import('../../../vite.config.ts')
+    vi.unstubAllEnvs()
+    const { port } = await open({ host: '127.0.0.1', proxy: now.server!.proxy })
 
     expect(await (await fetch(`http://127.0.0.1:${port}/api/realms`)).text()).toBe('asked for /api/realms')
     const visitor = new WebSocket(`ws://127.0.0.1:${port}/ws/meadow`, { handshakeTimeout: 20_000 })
@@ -214,9 +216,7 @@ describe('"npm run dev"', () => {
 })
 
 it('without a central server, the page that asks for one gets a page back and no error', async () => {
-  vi.stubEnv('PEERREALMS_NO_SERVER', '1')
   const ask = await develop({ configFile: join(root, 'vite.config.ts'), root: join(root, 'web') })
-  vi.unstubAllEnvs()
   const reply = await ask('api/realms')
   expect([reply.status, await reply.text()]).toEqual([200, expect.stringContaining('<title>')])
   expect(warnings).toEqual([])

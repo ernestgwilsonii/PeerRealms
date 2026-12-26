@@ -1,8 +1,11 @@
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { needPort, waitFor } from '../../../cli/lib/server.mjs'
+import { root } from '../../helpers/core.ts'
 
 const server = createServer()
 afterEach(async () => {
@@ -15,6 +18,15 @@ async function listen(host: string, port = 0) {
 }
 
 describe('a port', () => {
+  /** What the other program does with a question. */
+  let answer: (reply: ServerResponse) => void
+  const hear = (_: unknown, reply: ServerResponse) => answer(reply)
+  beforeEach(() => {
+    answer = reply => reply.end()
+    server.on('request', hear)
+  })
+  afterEach(() => server.off('request', hear))
+
   it('that is free stays free', async () => {
     const port = await listen('127.0.0.1')
     await new Promise(closed => server.close(closed))
@@ -33,6 +45,26 @@ describe('a port', () => {
     await expect(needPort(port, 'Try another.', ours)).rejects.toThrow(
       `Port ${port} is taken by another program. Try another.`,
     )
+  })
+
+  it('that PeerRealms itself has is reported as such, with its address', async () => {
+    answer = reply => reply.end(readFileSync(join(root, 'web/index.html')))
+    const port = await listen('127.0.0.1')
+    await expect(needPort(port, 'Try another.')).rejects.toThrow(
+      `PeerRealms is already running on port ${port}: http://localhost:${port}/\nTry another.`,
+    )
+  })
+
+  it.each([
+    ['shows another page', reply => reply.end('<title>PeerRealms, a review</title>')],
+    ['breaks off', reply => reply.destroy()],
+    ['never answers', () => {}],
+    ['never comes to an end', reply => reply.write('<title>PeerRealms</title>')],
+  ] satisfies [string, typeof answer][])('that %s is not mistaken for PeerRealms', async (_, does) => {
+    answer = does
+    const port = await listen('127.0.0.1')
+    await expect(needPort(port, 'Try another.')).rejects.toThrow(`Port ${port} is taken by another program.`)
+    server.closeAllConnections()
   })
 
   it.each([0, -1, 65536, 80.5])('cannot be %s', async port => {

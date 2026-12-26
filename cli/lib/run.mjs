@@ -6,6 +6,7 @@ import { basename, delimiter, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { Problem } from './problem.mjs'
+import { oneLine } from './words.mjs'
 
 // An old Node.js does not know import.meta.dirname, and should get as far as the message that it is too old.
 export const root = resolve(fileURLToPath(import.meta.url), '../../..')
@@ -46,15 +47,17 @@ export function needProgram(name) {
 }
 
 /**
- * Runs a program to its end. It says itself what went wrong; a failure only adds which program it was.
+ * Runs a program to its end. It says itself what went wrong; a failure only adds which program it was. Where its output
+ * is not shown (`stdio`), because it repeats what a stranger's file says, a failure adds the end of it, on one line.
  * @param {import('node:child_process').ExecFileSyncOptions & { name?: string }} [options]
  */
 export function run(file, args, options = {}) {
   const { name = basename(file), ...rest } = options
   try {
     execFileSync(file, args, { cwd: root, env, stdio: 'inherit', ...rest })
-  } catch {
-    throw new Problem(`${name} stopped with an error.`)
+  } catch (e) {
+    const said = `${e.stdout ?? ''}`.trim()
+    throw new Problem(`${name} stopped with an error${said && `: ${oneLine(JSON.stringify(said.slice(-300)))}`}.`)
   }
 }
 

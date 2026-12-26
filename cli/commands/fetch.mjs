@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
-import { shrinkModel } from '../lib/models.mjs'
+import { addModel, needFreeName } from '../lib/models.mjs'
 import { Misuse, Problem } from '../lib/problem.mjs'
 import { needProgram, root, run } from '../lib/run.mjs'
 
@@ -19,8 +19,7 @@ export default async function fetchAsset({ words: [id = '', name = id], texture,
   const files = await (await download(`https://api.polyhaven.com/files/${id}`)).json()
   const folder = mkdtempSync(join(tmpdir(), 'peerrealms-fetch-'))
   try {
-    if (type === MODEL)
-      await model(files, folder, name, ['--texture-size', `${texture}`, '--simplify-error', `${error}`])
+    if (type === MODEL) await model(files, folder, name, { texture, error })
     else await surface(files, folder, name)
   } finally {
     rmSync(folder, { recursive: true, force: true })
@@ -28,28 +27,65 @@ export default async function fetchAsset({ words: [id = '', name = id], texture,
 }
 
 async function model(files, folder, name, options) {
+  needFreeName(name)
   const { url, include = {} } = files.gltf['1k'].gltf
   const from = await save(url, folder, 'model.gltf')
   for (const [part, file] of Object.entries(include)) await save(file.url, folder, part)
-  const to = `models/${name}.glb`
-  shrinkModel(from, join(library, to), options, ['ignore', 'ignore', 'inherit'])
-  report(to)
+  await addModel(from, name, options)
 }
 
-/** Colour, bumps and roughness: the three pictures the game uses. */
+/** The three pictures the game uses: what each shows, its name at Poly Haven, and how its file name ends here. */
+const pictures = [
+  ['colour', 'Diffuse', ''],
+  ['bumps', 'nor_gl', '_n'],
+  ['roughness', 'Rough', '_r'],
+]
+
 async function surface(files, folder, name) {
+  const source = kind => files[kind]?.['1k']?.jpg ?? files[kind]?.['1k']?.png
+  const missing = pictures.filter(([, kind]) => !source(kind)).map(([what]) => what)
+  if (missing.length === pictures.length) throw new Problem('That is neither a model nor a surface.')
+  if (missing.length)
+    throw new Problem(
+      `This surface has no picture of its ${missing.join(' and ')}, which the game needs. Choose another.`,
+    )
+  await needShortName(name)
+  await needNewSurface(name)
+  // The ground and the materials of every Realm use some of them.
+  const there = join(library, `textures/${name}.webp`)
+  if (existsSync(there))
+    throw new Problem(`There is a surface "${name}" already. Choose another name, or delete ${there}`)
   const ffmpeg = needProgram('ffmpeg')
-  const pictures = { Diffuse: '', nor_gl: '_n', Rough: '_r' }
-  if (!files.Diffuse) throw new Problem('That is neither a model nor a surface.')
-  for (const [kind, ending] of Object.entries(pictures)) {
-    const { jpg, png } = files[kind]?.['1k'] ?? {}
-    if (!jpg && !png) continue
-    const from = await save((jpg ?? png).url, folder, `picture${ending}`)
-    const to = `textures/${name}${ending}.webp`
+  for (const [, kind, ending] of pictures) {
+    const from = await save(source(kind).url, folder, `picture${ending}`)
     const size = `scale=${kind === 'Rough' ? 512 : 1024}:-1`
-    run(ffmpeg, ['-loglevel', 'error', '-y', '-i', from, '-vf', size, '-quality', '78', join(library, to)])
-    report(to)
+    const to = join(folder, `${name}${ending}.webp`)
+    run(ffmpeg, ['-loglevel', 'error', '-y', '-i', from, '-vf', size, '-quality', '78', to])
   }
+  // Only now that all three are there: one or two alone are of no use.
+  for (const [, , ending] of pictures) {
+    const file = `${name}${ending}.webp`
+    copyFileSync(join(folder, file), join(library, 'textures', file))
+    report(`textures/${file}`)
+  }
+}
+
+/** The rules cut a long name when they read a Realm, and by half a name the page finds no surface. */
+async function needShortName(name) {
+  // Only now: it loads the rules, which the help does not need.
+  const { clean_realm } = await import('../../host/lib/core.mjs')
+  const [{ material }] = JSON.parse(clean_realm(JSON.stringify({ objects: [{ kind: 'box', material: name }] }))).objects
+  if (material !== name)
+    throw new Misuse(
+      `"${name}" is too long for a surface. A Realm keeps ${material.length} characters of it, and would show plaster.`,
+    )
+}
+
+/** The page draws wood, metal and some others without pictures, and would never show the ones that come now. */
+async function needNewSurface(name) {
+  const { isPhoto, photos, surfaceOf } = await import('../../web/src/game/materials.ts')
+  if (isPhoto(name) ? photos[name].lawn : surfaceOf(name) === name)
+    throw new Problem(`The page draws "${name}" by itself, without these pictures. Choose another name.`)
 }
 
 const report = file => console.log(`${file}  ${(statSync(join(library, file)).size / 1024).toFixed(0)} KB`)

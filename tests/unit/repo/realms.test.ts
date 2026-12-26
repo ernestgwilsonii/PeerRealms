@@ -4,38 +4,20 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { changes, mistakes } from '../../../cli/lib/realm-check.mjs'
 import { root } from '../../helpers/core.ts'
-import { changes } from '../shared/changes.ts'
 
 const ids = readdirSync(join(root, 'realms')).flatMap(file => /^(.*)\.json$/.exec(file)?.[1] ?? [])
 const text = (id: string) => readFileSync(join(root, 'realms', `${id}.json`), 'utf8')
 const shipped = (file: string) => existsSync(join(root, 'web/public', file))
 
-describe.each(ids)('the realm %s', id => {
-  const each = (kind: string): any[] => (JSON.parse(text(id)).objects ?? []).filter((o: any) => o.kind === kind)
+const known = { hasRealm: (id: string) => ids.includes(id), hasModel: shipped }
 
+describe.each(ids)('the realm %s', id => {
   it('is accepted by the core as it is', () => expect(changes(text(id))).toEqual([]))
 
-  it('has PeerGates only to realms that are here too', () => {
-    const names = each('peergate').flatMap(gate => /^realm:(.*)/.exec(gate.to)?.[1] ?? [])
-    expect(names.filter(name => !ids.includes(name))).toEqual([])
-  })
-
-  it('uses only models that are here too', () => {
-    const models = each('model').map(o => o.url)
-    expect(models.filter(url => url.startsWith('models/') && !shipped(url))).toEqual([])
-  })
-})
-
-it('a value that the core would change is noticed', () => {
-  const objects = [{ kind: 'box', color: 'red', rot: [0, 0, 0] }, { kind: 'castle' }]
-  const file = { name: 'x'.repeat(41), sky: { time: 25 }, terrain: { size: 100.1 }, objects }
-  expect(changes(JSON.stringify(file))).toEqual([
-    `name: ${'x'.repeat(41)} is read as ${'x'.repeat(40)}`,
-    'sky.time: 25 is read as 24',
-    'objects.0.color: red is read as nothing',
-    'objects.1.kind: castle is read as nothing',
-  ])
+  it('has only PeerGates and models that lead to something, and nothing buried or hanging in the air', () =>
+    expect(mistakes(text(id), known)).toEqual([]))
 })
 
 it('every character has a body, a picture and a set of moves', () => {

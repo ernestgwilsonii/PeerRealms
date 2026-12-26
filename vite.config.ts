@@ -4,6 +4,9 @@ import { defineConfig, normalizePath, type Plugin, type PreviewServer, type Vite
 import { realmList, realmsDir } from './cli/lib/realm-files.mjs'
 import { creditsText } from './tools/credits.mjs'
 
+/** Where the central server behind the page listens. "npm run dev" says so, if there is one. */
+const central = () => process.env.PEERREALMS_SERVER ?? ''
+
 /** Ships the Realm files with the site, so it also works with no server at all. */
 export function realms(from = realmsDir): Plugin {
   let to = ''
@@ -32,7 +35,7 @@ export function realms(from = realmsDir): Plugin {
     configureServer(server) {
       offer(server)
       // A central server moves everyone to the new version. Without one, the page has to load it.
-      if (!process.env.PEERREALMS_NO_SERVER) return
+      if (central()) return
       const folder = `${normalizePath(from)}/`
       server.watcher.add(from)
       server.watcher.on('all', (_, file) => {
@@ -87,8 +90,6 @@ export function credits(): Plugin {
   }
 }
 
-const server = 'http://127.0.0.1:7777'
-
 export default defineConfig({
   root: 'web',
   base: './',
@@ -104,7 +105,7 @@ export default defineConfig({
     port: 7780,
     strictPort: true, // never drift onto, or get confused with, another app
     // Without a central server the page falls back to the Realm files above.
-    proxy: process.env.PEERREALMS_NO_SERVER ? {} : { '/api': server, '/ws/': { target: server, ws: true } },
+    proxy: central() ? { '/api': central(), '/ws/': { target: central(), ws: true } } : {},
   },
   // Otherwise it would copy the proxy, and on port 7777 pass every question on to itself.
   preview: { proxy: {} },

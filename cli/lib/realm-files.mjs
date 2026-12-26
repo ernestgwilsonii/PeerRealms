@@ -2,8 +2,12 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRealmName } from '../../web/src/shared/realm-name.ts'
+import { oneLine, quoted } from './words.mjs'
 
 export const realmsDir = join(import.meta.dirname, '../../realms')
+
+/** The file of a Realm in a warning. Strangers choose the names of files too, and those can be whole sentences. */
+export const fileName = id => (isRealmName(id) ? `${id}.json` : quoted(`${id}.json`))
 
 /**
  * Every Realm in the folder, as { id, realm }. One bad file must not hide the others:
@@ -19,7 +23,7 @@ export function readRealms(dir = realmsDir, warn = console.warn) {
       if (realm?.constructor !== Object) throw new Error('there is no Realm in it')
       return [{ id, realm }]
     } catch (e) {
-      warn(`Left out ${id}.json: ${e.message}`)
+      warn(oneLine(`Left out ${fileName(id)}: ${e.message}`))
       return []
     }
   })

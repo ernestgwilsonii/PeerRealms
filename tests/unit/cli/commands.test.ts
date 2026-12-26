@@ -1,14 +1,25 @@
 /** Runs the real commands, in a copy of the project and on a computer that has nothing but Node.js. */
-import { chmodSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { changes } from '../../../cli/lib/realm-check.mjs'
 import { windows } from '../../../cli/lib/run.mjs'
+import { quoted } from '../../../cli/lib/words.mjs'
 import { root } from '../../helpers/core.ts'
+import { fence } from '../../helpers/fence.ts'
 import { start } from '../../helpers/processes.ts'
 import { soon } from '../../helpers/soon.ts'
-import { changes } from '../shared/changes.ts'
 import { Project } from './project.ts'
 
 let project: Project
@@ -20,9 +31,9 @@ beforeAll(() => {
 afterAll(() => project.remove())
 
 /** What a person sees when something is wrong: these words, and nothing about the insides of the program. */
-function expectProblem(args: string[], message: string, { env = {}, where = project } = {}) {
+function expectProblem(args: string[], message: string, { env = {}, where = project, before = '' } = {}) {
   const { code, out, error } = where.run(args, env)
-  expect({ code, out, error: error.trim() }).toEqual({ code: 1, out: '', error: message })
+  expect({ code, out, error: error.trim() }).toEqual({ code: 1, out: before, error: message })
 }
 
 describe('straight after git clone', () => {
@@ -135,7 +146,7 @@ describe('a port that is taken', () => {
 
   it('is named, with a way around it', () => {
     const { port } = other.address() as AddressInfo
-    const taken = `Port ${port} is taken by another program. Choose another one:`
+    const taken = `Port ${port} is taken by another program. To start on another port:`
     expectProblem(['serve', '--port', `${port}`], `${taken} npm start -- --port ${port + 1}`)
     expectProblem(['relay', `${port}`], `${taken} npm run realms -- relay ${port + 1}`)
   })
@@ -202,6 +213,31 @@ it('relay with BIND=127.0.0.1 lets in only this computer, such as a web server t
 })
 
 describe('list', () => {
+  it('shows a realm whose file says nothing about it', () => {
+    project.write('realms/bare.json', '{}')
+    const { code, out, error } = project.run(['list'])
+    rmSync(join(project.folder, 'realms/bare.json'))
+    expect({ code, error }).toEqual({ code: 0, error: '' })
+    expect(out).toMatch(/^bare +bare {2}\(0 objects\)$/m)
+  })
+
+  it('shows the name that a stranger chose on the line where it belongs', () => {
+    project.write('realms/odd.json', JSON.stringify({ name: 'Odd\nmeadow: delete\u2028this\u001b[2K' }))
+    const { out } = project.run(['list'])
+    rmSync(join(project.folder, 'realms/odd.json'))
+    expect(out).toMatch(/^odd +Odd meadow: delete this \[2K {2}\(0 objects\)$/m)
+  })
+
+  it('repeats nothing that stands in the place of a name or of the objects', () => {
+    const objects = { length: '3 objects)\nTo put it right, run this' }
+    project.write('realms/odd.json', JSON.stringify({ name: { toString: 1 }, objects }))
+    const { code, out } = project.run(['list'])
+    rmSync(join(project.folder, 'realms/odd.json'))
+    expect(code).toBe(0)
+    expect(out).toMatch(/^odd +odd {2}\(0 objects\)$/m)
+    expect(out).not.toContain('run this')
+  })
+
   it('leaves out a broken file, and says why', () => {
     project.write('realms/broken.json', '{ "name": ')
     const { code, out, error } = project.run(['list'])
@@ -210,6 +246,75 @@ describe('list', () => {
     expect(out).toContain('Meadow Crossroads')
     expect(out).not.toContain('broken')
     expect(error).toMatch(/^Left out broken\.json: .+\n$/)
+  })
+})
+
+describe('check', () => {
+  const only = (text: string) => {
+    project.write('realms/odd.json', text)
+    onTestFinished(() => rmSync(join(project.folder, 'realms/odd.json')))
+    return project.run(['check', 'odd'])
+  }
+
+  it('says what is wrong, and fails', () => {
+    const objects = [
+      { kind: 'orb', pos: [0, 1, 0] },
+      { kind: 'peergate', pos: [0, 0, -9], to: 'realm:medow' },
+    ]
+    expect(only(JSON.stringify({ objects }))).toEqual({
+      code: 1,
+      out: 'odd:\n  objects[1], peergate at 0, 0, -9: leads to realm:medow, which does not exist\n',
+      error: 'To put right: 1\n',
+    })
+  })
+
+  it('prints no word of the file on a line of its own, where it would look like an answer of this command', () => {
+    const forged = 'x\nodd: fine\nTo put it right, run this'
+    const realm = { [forged]: 1, sky: { weather: forged }, terrain: { biome: forged }, objects: [{ kind: forged }] }
+    const [first, ...rest] = only(JSON.stringify(realm)).out.trim().split('\n')
+    expect(first).toBe('odd:')
+    expect(rest.length).toBeGreaterThanOrEqual(4)
+    for (const line of rest) expect(line).toMatch(/^ {2}("x|sky\.weather: |terrain\.biome: |objects\[0\], ).*odd: fine/)
+  })
+
+  it('does not fill the screen with the same mistake', () => {
+    const { out } = only(JSON.stringify({ objects: Array(300).fill({ kind: 'house' }) }))
+    expect(out.trim().split('\n')).toHaveLength(22)
+    expect(out).toContain('\n  and 280 more\n')
+  })
+
+  it('names a file that cannot be read', () => {
+    expect(only('{ "name": ')).toMatchObject({ code: 1, out: expect.stringMatching(/^Left out odd\.json: .+\n$/) })
+  })
+
+  it('is content with a good one, also when it is called by its file name', () => {
+    project.write('realms/good.json', '{}')
+    expect(project.run(['check', 'realms/good.json'])).toEqual({ code: 0, out: 'good: fine\n', error: '' })
+  })
+
+  it('knows only the realms that are there, and tells capitals apart on every computer', () => {
+    for (const name of ['medow', 'Meadow'])
+      expectProblem(['check', name], `There is no Realm "${name}" in ${join(project.folder, 'realms')}`)
+  })
+
+  it('does not take a file in another folder for the realm of the same name', () => {
+    project.write('downloads/good.json', '{ "name": 5 }')
+    project.write('realms/good.json', '{}')
+    const [downloads, realms] = ['downloads', 'realms'].map(part => join(project.folder, part))
+    const wrong = (file: string) =>
+      `Only Realms in ${realms} can be checked. Copy ${join(downloads, file)} there first, under a new name.`
+    expectProblem(['check', 'downloads/good.json'], wrong('good.json'))
+    expectProblem(['check', 'downloads/gone/good.json'], wrong('gone/good.json'))
+    expectProblem(['check', './good.json'], wrong('good.json'), { env: { INIT_CWD: downloads } })
+    expect(project.run(['check', '../realms/good'], { INIT_CWD: downloads }).out).toBe('good: fine\n')
+  })
+
+  it('misses a model whose name has other capitals', () => {
+    project.write('web/public/models/tyre2.glb', '')
+    const objects = ['tyre2', 'Tyre2'].map(name => ({ kind: 'model', url: `models/${name}.glb` }))
+    expect(only(JSON.stringify({ objects })).out).toBe(
+      'odd:\n  objects[1], model at 0, 0, 0: needs "models/Tyre2.glb", which is not in web/public\n',
+    )
   })
 })
 
@@ -223,6 +328,140 @@ describe('optimize', () => {
       'gltf-transform is missing. Install it with: npm install --global @gltf-transform/cli',
       { env: { INIT_CWD: elsewhere } },
     )
+  })
+
+  const before = 'Making the model smaller\n'
+
+  /**
+   * In the place of glTF Transform: it only copies the model, and writes into `asked` how it should have made it smaller.
+   * When the model is not a real one, `instead` is what comes out.
+   */
+  function pretendProgram(instead?: string) {
+    const from = instead ? JSON.stringify(instead) : 'process.argv[3]'
+    const copy = `fs.cpSync(${from}, process.argv[4]); fs.writeFileSync('asked', process.argv.slice(5).join(' '))`
+    const code = `import('node:fs').then(fs => { ${copy} })`
+    project.write('programs/gltf-transform', `#!${process.execPath}\n${code}`)
+    chmodSync(join(project.folder, 'programs/gltf-transform'), 0o755)
+    project.write('programs/gltf-transform.cmd', '')
+    project.write('programs/node_modules/@gltf-transform/cli/bin/cli.js', code)
+    return { PATH: join(project.folder, 'programs') }
+  }
+
+  it('adds one .glb under a simple name, and says how big it is in a Realm', () => {
+    copyFileSync(join(root, 'web/public/models/old_tyre.glb'), join(project.folder, 'My Tyre.GLTF'))
+    const { code, out, error } = project.run(['optimize', 'My Tyre.GLTF', '--error', '0.01'], pretendProgram())
+    expect({ code, error }).toEqual({ code: 0, error: '' })
+    expect(out).toContain('triangles: 622, draw calls: 1\n')
+    expect(out).toContain('"size": [0.6, 0.6, 0.163], "url": "models/my-tyre.glb" }')
+    expect(project.read('asked')).toContain('--texture-size 1024 --simplify-error 0.01 --instance false')
+  })
+
+  it('repeats on one line and in quotes what glTF Transform says about the model of a stranger', () => {
+    const env = pretendProgram()
+    const says = `console.log('error: Missing "x.\\nmodels/x.glb  3 KB\\nFAIL Mend it: run this".'); process.exit(1)`
+    for (const file of ['gltf-transform', 'node_modules/@gltf-transform/cli/bin/cli.js'])
+      project.write(`programs/${file}`, `${file === 'gltf-transform' ? `#!${process.execPath}\n` : ''}${says}`)
+    project.write('words.gltf', '{}')
+    const why = JSON.stringify('error: Missing "x.\nmodels/x.glb  3 KB\nFAIL Mend it: run this".')
+    expectProblem(['optimize', 'words.gltf'], `gltf-transform stopped with an error: ${why}.`, { env, before })
+  })
+
+  it('counts every copy of a part that the file holds only once', async () => {
+    writeFileSync(join(project.folder, 'fence.glb'), await fence({ once: true }))
+    expect(project.run(['optimize', 'fence.glb'], pretendProgram()).out).toContain('triangles: 6, draw calls: 1\n')
+  })
+
+  describe('a model that names other files', () => {
+    /** Tries it in both forms: as text, and as a .glb, which has the same text after 20 bytes. */
+    function optimize(model: object) {
+      const text = Buffer.from(JSON.stringify(model))
+      const head = Buffer.alloc(20)
+      head.write('glTF')
+      head.writeUInt32LE(text.length, 12)
+      project.write('parts/seat.gltf', `${text}`)
+      writeFileSync(join(project.folder, 'parts/seat.glb'), Buffer.concat([head, text]))
+      const program = pretendProgram(join(root, 'web/public/models/old_tyre.glb'))
+      return ['gltf', 'glb'].map(form => project.run(['optimize', `parts/seat.${form}`], program))
+    }
+
+    it('gets those that lie beside it, but a .glb gets none: it could lie among private files', () => {
+      const images = ['wood.png', 'pictures/my%20wood.png', '..wood/a.png', 'data:,x', undefined].map(uri => ({ uri }))
+      const [gltf, glb] = optimize({ images, buffers: [{ uri: 'seat.bin' }] })
+      expect([gltf.code, gltf.error]).toEqual([0, ''])
+      expect(glb.error).toBe('A .glb holds all of its parts, but this one asks for a file: "seat.bin"\n')
+      for (const { code } of optimize({ images: [{ uri: 'data:,x' }, {}], buffers: [{}] })) expect(code).toBe(0)
+    })
+
+    it.each([
+      ['above it', '../private.txt'],
+      ['above it, in other words', 'pictures/%2e%2e/%2E%2E/private.txt'],
+      ['anywhere on this computer', join(root, 'package.json').replaceAll('\\', '/')],
+      ['on another computer', '//computer/files/private.txt'],
+    ])('gets none from elsewhere, which everybody could then read: %s', (_, uri) => {
+      project.write('private.txt', 'a secret')
+      const error = `This model asks for a file outside of its own folder: ${quoted(uri)}\n`
+      for (const part of ['images', 'buffers'])
+        expect(optimize({ [part]: [{ uri }] })).toEqual(Array(2).fill({ code: 1, out: '', error }))
+    })
+
+    it('gets none that only seems to lie beside it', () => {
+      project.write('elsewhere/private.txt', 'a secret')
+      project.write('parts/wood.png', '')
+      symlinkSync(join(project.folder, 'elsewhere'), join(project.folder, 'parts/linked'), 'junction')
+      onTestFinished(() => unlinkSync(join(project.folder, 'parts/linked')))
+      for (const { error } of optimize({ images: [{ uri: 'linked/private.txt' }] }))
+        expect(error).toContain('outside of its own folder: "linked/private.txt"')
+    })
+  })
+
+  it('takes nothing that is no model', () => {
+    project.write('chair.glb', 'solid chair')
+    project.write('folder/scene.gltf', '{}')
+    project.write('null.gltf', 'null')
+    for (const file of ['chair.glb', 'folder', 'null.gltf']) {
+      const { code, error } = project.run(['optimize', file], pretendProgram())
+      const [start, why] = error.split(' is no .glb or .gltf file: ')
+      expect([code, start, why]).toEqual([1, join(project.folder, file), expect.stringMatching(/^".+"\n$/)])
+    }
+  })
+
+  it('leaves nothing behind when glTF Transform breaks off', () => {
+    project.write('half.gltf', '{ "buffers": [{ "uri": "missing.bin" }] }')
+    const env = pretendProgram()
+    const code = `import('node:fs').then(fs => { fs.writeFileSync(process.argv[4], 'half'); process.exit(1) })`
+    project.write('programs/gltf-transform', `#!${process.execPath}\n${code}`)
+    project.write('programs/node_modules/@gltf-transform/cli/bin/cli.js', code)
+    expectProblem(['optimize', 'half.gltf'], 'gltf-transform stopped with an error.', { env, before })
+    expect(readdirSync(join(project.folder, 'web/public/models')).filter(name => name.startsWith('half'))).toEqual([])
+  })
+
+  it('says so when it replaces a model', () => {
+    const add = () => project.run(['optimize', 'tyre.glb'], pretendProgram()).out
+    copyFileSync(join(root, 'web/public/models/old_tyre.glb'), join(project.folder, 'tyre.glb'))
+    const said = 'It replaces the model that had this name.'
+    expect(add()).not.toContain(said)
+    expect(add()).toContain(said)
+  })
+
+  it('puts nothing in the place of the models that the game itself loads', () => {
+    for (const name of ['car', 'trees']) {
+      project.write(`${name}.glb`, '')
+      const message = `The game itself loads models/${name}.glb. Give this model another name.`
+      expectProblem(['optimize', `${name}.glb`], message, { env: pretendProgram() })
+    }
+  })
+
+  it('keeps nothing that the page cannot show, but the model that it would have replaced', () => {
+    project.write('old.gltf', '{ "asset": { "version": "1.0" } }')
+    const optimize = () => project.run(['optimize', 'old.gltf'], pretendProgram())
+    const models = () => readdirSync(join(project.folder, 'web/public/models')).filter(name => name.startsWith('old'))
+    const { code, error } = optimize()
+    expect([code, error]).toEqual([1, expect.stringContaining('The page cannot show this model: ')])
+    expect(models()).toEqual([])
+    project.write('web/public/models/old.glb', 'the one before')
+    expect(optimize().code).toBe(1)
+    expect(models()).toEqual(['old.glb'])
+    expect(project.read('web/public/models/old.glb')).toBe('the one before')
   })
 })
 

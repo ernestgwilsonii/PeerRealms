@@ -46,7 +46,7 @@
     "test:integration": "vitest run --project integration",
     "test:watch": "vitest --project unit",
     "test:coverage": "vitest run --coverage",
-    "test:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+    "test:rust": "node tools/test-rust.mjs",
     "test:e2e": "node cli/realms.mjs test"
   },
   "dependencies": {

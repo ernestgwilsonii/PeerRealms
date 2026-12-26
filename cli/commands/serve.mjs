@@ -15,7 +15,8 @@ export default async function serve({ lan, open, port }) {
     throw new Problem(
       'Letting phones on your Wi-Fi in takes the central server, and that needs Rust: https://rustup.rs',
     )
-  await needPort(port, `Choose another one: npm start -- --port ${port + 1}`, lan ? '0.0.0.0' : '127.0.0.1')
+  const again = `npm start -- ${lan ? '--lan ' : ''}--port ${port + 1}`
+  await needPort(port, `To start on another port: ${again}`, lan ? '0.0.0.0' : '127.0.0.1')
   build()
   if (rust) await startServer({ port, bind: lan ? '0.0.0.0' : '127.0.0.1' })
   else await servePage(port)

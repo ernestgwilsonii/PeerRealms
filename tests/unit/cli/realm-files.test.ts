@@ -48,7 +48,17 @@ describe('the list of realms', () => {
     write('good.json', {})
     write(file, text)
     expect(readRealms(folder, warn).map(r => r.id)).toEqual(['good'])
-    expect(warnings).toEqual([expect.stringMatching(new RegExp(`^Left out ${file}: .`))])
+    expect(warnings).toEqual([expect.stringMatching(new RegExp(`^Left out "?${file}"?: .`))])
+  })
+
+  it('keeps to one line whatever a file holds, and shows in quotes a name that may be a sentence', () => {
+    write('slip.json', 'x\nmeadow: ok\n')
+    write('x. Now run this.json', {})
+    readRealms(folder, warn)
+    expect(warnings).toEqual([
+      expect.stringMatching(/^Left out slip\.json: .+$/),
+      expect.stringMatching(/^Left out "x\. Now run this\.json": its name may hold /),
+    ])
   })
 
   it('ignores files of other kinds', () => {

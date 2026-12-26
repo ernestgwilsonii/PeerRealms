@@ -14,6 +14,8 @@ const computer = vi.hoisted(() => ({
   rust: true,
   /** The port that another program has. */
   taken: 0,
+  /** For whom ports were tried, and what would have been said about a taken one. */
+  tried: [] as { host?: string; advice: string }[],
   built: false,
   started: [] as string[],
   /** What each of them prints, in the pieces in which it arrives. */
@@ -24,7 +26,7 @@ vi.mock(import('../../../cli/lib/run.mjs'), async original => {
   const start = (file: string, args: string[] = [], { env = {} }: { env?: NodeJS.ProcessEnv } = {}) => {
     // "npm run dev" runs a copy of the server, with a name of its own.
     const name = basename(file).replace(/^dev-server.*/, 'server')
-    const settings = env.PEERREALMS_NO_SERVER ? ['PEERREALMS_NO_SERVER=1'] : []
+    const settings = env.PEERREALMS_SERVER ? [`PEERREALMS_SERVER=${env.PEERREALMS_SERVER}`] : []
     computer.started.push([...settings, name, ...args].join(' '))
     const stderr = { on: (_: string, hear: (text: string) => void) => computer.says.forEach(hear) }
     return { stdout: { on() {} }, stderr }
@@ -42,7 +44,8 @@ vi.mock(import('../../../cli/lib/build.mjs'), async original => {
 })
 vi.mock(import('../../../cli/lib/server.mjs'), async original => ({
   ...(await original()),
-  async needPort(port: number) {
+  async needPort(port: number, advice: string, host?: string) {
+    computer.tried.push({ host, advice })
     if (port === computer.taken) throw new Error('taken')
   },
 }))
@@ -54,7 +57,7 @@ vi.mock('node:timers/promises', () => ({ setTimeout: () => new Promise(() => {})
 
 let home = ''
 beforeEach(() => {
-  Object.assign(computer, { rust: true, taken: 0, built: false, says: [] })
+  Object.assign(computer, { rust: true, taken: 0, tried: [], built: false, says: [] })
   home = mkdtempSync(join(tmpdir(), 'peerrealms-home-'))
   vi.stubEnv('HOME', home)
   vi.stubEnv('USERPROFILE', home)
@@ -77,7 +80,10 @@ async function run(name: string, ...typed: string[]) {
   return computer.started
 }
 /** With --proxy the server also answers under other names than localhost, for a tunnel or for Vite. */
-const server = (bind: string, more = '') => `server --bind ${bind} --port 7777 --realms ${realmsDir}${more}`
+const server = (bind: string, more = '', port = 7777) =>
+  `server --bind ${bind} --port ${port} --realms ${realmsDir}${more}`
+/** The page that reloads as you save, and where it finds that server. */
+const vite = (port = 7780) => `PEERREALMS_SERVER=http://127.0.0.1:${port - 3} vite.js --port ${port}`
 
 describe('who gets in', () => {
   it('to "npm start" is this computer only, and your Wi-Fi with --lan', async () => {
@@ -86,14 +92,14 @@ describe('who gets in', () => {
   })
 
   it('to "npm run dev" is this computer only, and your Wi-Fi with --lan, through Vite', async () => {
-    expect(await run('dev')).toEqual([server('127.0.0.1'), 'vite.js', 'browser http://localhost:7780/'])
-    expect(await run('dev', '--lan', '--no-open')).toEqual([server('127.0.0.1', ' --proxy'), 'vite.js --host'])
+    expect(await run('dev')).toEqual([server('127.0.0.1'), vite(), 'browser http://localhost:7780/'])
+    expect(await run('dev', '--lan', '--no-open')).toEqual([server('127.0.0.1', ' --proxy'), `${vite()} --host`])
   })
 
-  it('to "npm run dev" is the same without Rust, and the page hears that there is no server', async () => {
+  it('to "npm run dev" is the same without Rust, and the page hears of no server', async () => {
     computer.rust = false
-    expect(await run('dev', '--no-open')).toEqual(['PEERREALMS_NO_SERVER=1 vite.js'])
-    expect(await run('dev', '--lan', '--no-open')).toEqual(['PEERREALMS_NO_SERVER=1 vite.js --host'])
+    expect(await run('dev', '--no-open')).toEqual(['vite.js --port 7780'])
+    expect(await run('dev', '--lan', '--no-open')).toEqual(['vite.js --port 7780 --host'])
   })
 
   it('to a shared link is whoever has it, but nobody beside the tunnel', async () => {
@@ -105,6 +111,30 @@ describe('who gets in', () => {
     expect(tunnel).toContain(` --config ${settings} `)
     expect(readFileSync(settings, 'utf8')).toBe('')
   })
+})
+
+it('"npm run dev" can run several times, for a copy each, and every page finds its own server', async () => {
+  expect(await run('dev', '--port', '7860')).toEqual([
+    server('127.0.0.1', '', 7857),
+    vite(7860),
+    'browser http://localhost:7860/',
+  ])
+  expect(computer.tried[0].advice).toBe(
+    'Stop that one, or, if it does not run in this folder, start on another port: npm run dev -- --port 7880',
+  )
+})
+
+it('a relay for this computer only tries its port nowhere else, or the firewall could ask about it', async () => {
+  vi.stubEnv('BIND', undefined)
+  expect(await run('relay')).toEqual(['relay.mjs 7790'])
+  vi.stubEnv('BIND', '127.0.0.1')
+  await run('relay')
+  expect(computer.tried).toMatchObject([{ host: '0.0.0.0' }, { host: '127.0.0.1' }])
+})
+
+it('"npm start -- --lan" on a taken port tells you how to let phones in on another one', async () => {
+  await run('serve', '--lan')
+  expect(computer.tried).toMatchObject([{ advice: 'To start on another port: npm start -- --lan --port 7778' }])
 })
 
 describe('the link that "share" shows', () => {

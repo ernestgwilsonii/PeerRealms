@@ -4,8 +4,7 @@ import { apart } from './player.mjs'
 
 /** Two friends in one car: it takes both of them along. */
 export async function rideTogether(check, driver, passenger, car) {
-  await driver.getsIn(car)
-  await passenger.getsIn(car)
+  check('both get into the car', (await driver.getsIn(car)) && (await passenger.getsIn(car)))
   const seats = [await driver.seat(), await passenger.seat()]
   check('one drives, the other rides', seats[0] === 0 && seats[1] === 1, seats)
   const { place: start } = await driver.look()

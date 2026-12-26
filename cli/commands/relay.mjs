@@ -6,6 +6,7 @@ export const about = 'run your own signalling relay, where peers find each other
 export const takes = { words: 1 }
 
 export default async function relay({ words: [port = '7790'] }) {
-  await needPort(port, `Choose another one: npm run realms -- relay ${Number(port) + 1}`, '0.0.0.0')
+  const advice = `To start on another port: npm run realms -- relay ${Number(port) + 1}`
+  await needPort(port, advice, process.env.BIND ?? '0.0.0.0')
   startNode('host/relay.mjs', [port])
 }
