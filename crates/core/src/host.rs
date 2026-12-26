@@ -1,7 +1,7 @@
 //! The authority for one realm. Runs in the central server (native), in a
 //! peer-to-peer host (Node) and in a browser tab (WASM) without changes.
 use crate::car::{SEATS, heading_of, knock};
-use crate::manifest::{MAX_DYNAMIC, MAX_OBJECTS, Manifest, Object, fingerprint, text};
+use crate::manifest::{MAX_DYNAMIC, MAX_FLAT, MAX_OBJECTS, Manifest, Object, fingerprint, text};
 use crate::net::{SNAPSHOT, Writer, read_inputs};
 use crate::sim::{Body, DT, Emote, Input, STAND, World, built_at, pack_angle};
 use crate::traffic::Traffic;
@@ -387,8 +387,9 @@ impl Host {
         let m = &self.world.manifest;
         let refuse = if !self.may_build(id) {
             "Building is locked in this realm"
-        } else if m.objects.iter().filter(|o| !o.made).count() >= MAX_OBJECTS
+        } else if m.objects.iter().filter(|o| !o.made).count() + m.left_out.len() >= MAX_OBJECTS
             || (o.is_dynamic() && m.objects.iter().filter(|o| o.is_dynamic() && !o.made).count() >= MAX_DYNAMIC)
+            || (o.is_flat() && m.objects.iter().filter(|o| o.is_flat()).count() >= MAX_FLAT)
         {
             "This realm is full"
         } else if far {
@@ -616,7 +617,9 @@ impl Host {
 
     /// The realm file with everything built since, ready to be written to disk.
     pub fn save_json(&self) -> String {
-        self.world.manifest.save_json()
+        let mut file = self.world.manifest.clone();
+        file.objects.append(&mut file.left_out);
+        file.save_json()
     }
 }
 

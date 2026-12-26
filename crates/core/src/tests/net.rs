@@ -143,12 +143,17 @@ fn broken_snapshots_are_ignored() {
     let (me, _) = (guest(&mut h, "a", false), guest(&mut h, "b", false));
     steps(&mut h, 3);
     let good = h.snapshot(me);
-    let mut c = Client::new(&h.world.manifest.public_json()).unwrap();
+    let file = h.world.manifest.public_json();
+    let refused = |bytes: &[u8]| {
+        // A new client each time: one that has read the tick refuses the next piece only for being late.
+        let mut c = Client::new(&file).unwrap();
+        !c.on_snapshot(bytes, 0.0) && !view(&c, 0.0).spawned
+    };
     for n in 0..good.len() {
-        assert!(!c.on_snapshot(&good[..n], 0.0), "cut off after {n} bytes");
+        assert!(refused(&good[..n]), "cut off after {n} bytes");
     }
-    assert!(!c.on_snapshot(&write_inputs(&[input(1)]), 0.0), "that is no snapshot");
-    assert_eq!(c.view(0.0, 1.0)[0], 0.0, "nothing useful has arrived so far");
+    assert!(refused(&write_inputs(&[input(1)])), "that is no snapshot");
+    let mut c = Client::new(&file).unwrap();
     steps(&mut h, 3);
     let mut nan = h.snapshot(me);
     nan[9..13].copy_from_slice(&f32::NAN.to_le_bytes());

@@ -1,5 +1,6 @@
 //! Whatever strangers send: nothing may crash, hang or get past the limits.
 use super::*;
+use crate::car::SEATS;
 use crate::manifest::{KINDS, MAX_DYNAMIC, MAX_OBJECTS, Manifest, Object, address};
 use crate::net::{SNAPSHOT, Writer};
 use std::collections::HashSet;
@@ -65,6 +66,18 @@ fn a_hostile_host_cannot_freeze_the_page_with_a_made_up_crowd() {
         view(&c, 0.0).people.len()
     });
     assert_eq!(shown, 3, "whoever is not in the latest snapshot has left");
+}
+
+#[test]
+fn a_hostile_host_cannot_stop_the_page_with_a_seat_that_no_car_has() {
+    for seat in [u8::MAX, 252, SEATS] {
+        let mut c = Client::new("{}").unwrap();
+        let mut packet = snapshot(1, Vector::Y, Vector::ZERO, 0);
+        // Car and seat come after kind, two numbers, place, speed, and whether something is underfoot.
+        packet[34..37].copy_from_slice(&[0, 0, seat]);
+        assert!(c.on_snapshot(&packet, 0.0));
+        assert_eq!(view(&c, 0.0).doing, 4 + SEATS - 1, "seat {seat}: should sit in the last one");
+    }
 }
 
 #[test]

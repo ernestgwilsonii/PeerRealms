@@ -1,6 +1,6 @@
 //! What the host allows, whom it tells, and what it remembers.
 use super::*;
-use crate::manifest::{MAX_DYNAMIC, MAX_OBJECTS, fingerprint};
+use crate::manifest::{MAX_DYNAMIC, MAX_FLAT, MAX_OBJECTS, fingerprint};
 use crate::sim::{JUMP_BIT, RUN_BIT};
 use std::f32::consts::FRAC_PI_2;
 
@@ -299,6 +299,16 @@ fn a_realm_can_only_be_built_so_full() {
     assert!(!full(place(&mut h, id, one("ball"))));
     assert!(full(place(&mut h, id, one("car"))));
     assert!(!full(place(&mut h, id, one("box"))), "a wall does not move");
+
+    let mut flat = row(MAX_FLAT - 1, "sphere");
+    flat.iter_mut().for_each(|o| o["size"] = json!([1, 0.5, 1]));
+    let mut h = Host::new(&realm(flat.into())).unwrap();
+    let id = guest(&mut h, "k", false);
+    said(&mut h);
+    let sphere = |size: [f32; 3]| json!({"kind": "sphere", "pos": [6, 1, 2], "size": size});
+    assert!(!full(place(&mut h, id, sphere([1.0, 0.5, 1.0]))));
+    assert!(full(place(&mut h, id, sphere([1.0, 0.5, 1.0]))));
+    assert!(!full(place(&mut h, id, sphere([1.0; 3]))), "a round one costs nothing");
 }
 
 #[test]
@@ -368,6 +378,21 @@ fn nobody_can_flood_the_chat() {
     assert_eq!(get_through(&mut h, loud, 1000), 10, "a second later");
     steps(&mut h, 60 * 60);
     assert_eq!(get_through(&mut h, loud, 1000), 30, "after a long silence");
+}
+
+#[test]
+fn nonsense_counts_as_a_message_too() {
+    let mut h = Host::new(&realm(json!([]))).unwrap();
+    let id = guest(&mut h, "k", false);
+    said(&mut h);
+    for _ in 0..100 {
+        h.on_message(id, r#"{"t":"dance"}"#);
+    }
+    h.on_message(id, r#"{"t":"chat","text":"hi"}"#);
+    assert_eq!(said(&mut h), []);
+    steps(&mut h, 60);
+    h.on_message(id, r#"{"t":"chat","text":"hi"}"#);
+    assert_eq!(said(&mut h).len(), 1, "is heard again after a while");
 }
 
 #[test]
@@ -571,6 +596,17 @@ fn a_ball_bounces_and_a_crate_does_not() {
         heights.fold(0.0, f32::max)
     };
     assert!(back_up("ball") > 0.4 && back_up("crate") < 0.1, "{} m and {} m", back_up("ball"), back_up("crate"));
+}
+
+#[test]
+fn crates_come_to_rest_on_an_oval_floor() {
+    let floor = json!({"kind": "cylinder", "pos": [0, 0.5, 0], "size": [20, 1, 12]});
+    let crates =
+        (0..12).map(|i| json!({"kind": "crate", "pos": [i % 4 * 4 - 6, 1.6, i / 4 * 3 - 3], "rot": [0, i * 13, 0]}));
+    let mut h = Host::new(&realm(crates.chain([floor]).collect())).unwrap();
+    steps(&mut h, 300);
+    let restless: Vec<u16> = (0..12).filter(|slot| !thing(&mut h, *slot).is_sleeping()).collect();
+    assert!(restless.is_empty(), "these crates never lie still: {restless:?}");
 }
 
 #[test]

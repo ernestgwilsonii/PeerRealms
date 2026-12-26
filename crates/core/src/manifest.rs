@@ -9,6 +9,8 @@ use sha2::{Digest, Sha256};
 pub const MAX_OBJECTS: usize = 4000;
 /// Most of them that may move: crates, balls and cars.
 pub const MAX_DYNAMIC: usize = 200;
+/// Most of them that may be flat balls. Each has hundreds of corners, and thousands stop a page for many seconds.
+pub const MAX_FLAT: usize = 400;
 /// Largest realm file, in bytes. Even as many objects as there may be, each with
 /// the longest words and addresses, stay well below: what people can build can
 /// always be opened again.
@@ -39,6 +41,9 @@ pub struct Manifest {
     pub rules: Rules,
     /// Everything that stands in the realm.
     pub objects: Vec<Object>,
+    /// What the file has on top of what may move or be flat. Nobody meets it, but the host keeps it in the file.
+    #[serde(skip)]
+    pub left_out: Vec<Object>,
 }
 
 /// The sky, and the air under it.
@@ -146,6 +151,7 @@ impl Default for Manifest {
             spawn: [0.0, 2.0, 0.0],
             rules: Rules::default(),
             objects: vec![],
+            left_out: vec![],
         }
     }
 }
@@ -237,7 +243,8 @@ impl Object {
         self.id = self.id.chars().filter(|c| c.is_ascii_alphanumeric()).take(24).collect();
         for i in 0..3 {
             self.pos[i] = num(self.pos[i], -1000.0, 1000.0, 0.0);
-            self.rot[i] = num(self.rot[i], -360.0, 360.0, 0.0);
+            // Whole turns change nothing, so 370 degrees are 10.
+            self.rot[i] = num(self.rot[i] % 360.0, -360.0, 360.0, 0.0);
             self.size[i] = num(self.size[i], 0.0, 200.0, 0.0);
         }
         let d = default_size(&self.kind);
@@ -267,6 +274,11 @@ impl Object {
     /// True for what can move. The host tells everyone where such things are.
     pub fn is_dynamic(&self) -> bool {
         matches!(self.kind.as_str(), "crate" | "ball" | "car")
+    }
+
+    /// True for a `sphere` whose sides differ. Only this kind is solid with all of its corners.
+    pub fn is_flat(&self) -> bool {
+        self.kind == "sphere" && self.size != [self.size[0]; 3]
     }
 }
 
@@ -351,13 +363,21 @@ impl Manifest {
             self.rules.build = "own".into();
         }
         let mut seen = std::collections::HashSet::new();
-        let (mut dynamic, mut auto) = (0usize, 0usize);
+        let (mut dynamic, mut flat, mut auto) = (0usize, 0usize, 0usize);
         let objects = std::mem::take(&mut self.objects);
         for o in objects.into_iter().take(MAX_OBJECTS + cars) {
             let Some(mut o) = o.sanitize() else { continue };
             if o.is_dynamic() {
                 dynamic += 1;
                 if dynamic > MAX_DYNAMIC + cars {
+                    self.left_out.push(o);
+                    continue;
+                }
+            }
+            if o.is_flat() {
+                flat += 1;
+                if flat > MAX_FLAT {
+                    self.left_out.push(o);
                     continue;
                 }
             }

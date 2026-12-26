@@ -46,6 +46,23 @@ fn you_are_already_where_the_host_will_put_you() {
     }
 }
 
+/// Copy this for every new thing that moves people. The other tests stay green when only the host knows what it does.
+#[test]
+fn a_bounce_pad_throws_you_where_the_host_will_put_you() {
+    // So wide that you are on it wherever you arrive. 100 ms each way.
+    let pad = json!({"kind": "bounce", "pos": [0, 0.1, 0], "size": [40, 0.2, 40]});
+    let mut l = Link::new(&realm(json!([pad])), 6, 0);
+    l.run(60, 0.0, 0.0, 0);
+    let before = l.client.corrections;
+    let mut top = 0.0f32;
+    for _ in 0..300 {
+        l.run(1, 0.0, -1.0, 0);
+        top = top.max(l.pos()[1]);
+    }
+    assert!(top > 4.0, "the pad did nothing");
+    assert_eq!(l.client.corrections, before, "you and the host disagree");
+}
+
 #[test]
 fn the_page_gets_everything_it_draws_in_one_flat_list() {
     let mut l = Link::new(
@@ -393,6 +410,40 @@ fn something_turned_about_two_axes_is_solid_where_the_page_draws_it() {
         let solid = |x: f32, z: f32| c.ray(Vector::new(x, 40.0, z), -Vector::Y, 30.0).is_some();
         assert!(solid(4.0, 0.0) && solid(-4.0, 0.0), "{rot:?}: it is drawn there");
         assert!(!solid(0.0, 4.0) && !solid(0.0, -4.0), "{rot:?}: nothing is drawn there");
+    }
+}
+
+#[test]
+fn round_things_are_solid_as_the_page_draws_them_also_when_they_are_flat_or_oval() {
+    for (kind, size) in [
+        ("sphere", [9.0f32, 1.0, 5.0]),
+        ("cylinder", [2.0, 3.0, 8.0]),
+        ("bounce", [6.0, 0.4, 2.0]),
+        ("sphere", [4.0; 3]),
+        ("cylinder", [4.0, 1.0, 4.0]),
+    ] {
+        let thing = json!({"kind": kind, "pos": [0, 20, 0], "size": size});
+        let c = Client::new(&realm(json!([thing]))).unwrap();
+        // Up from below, or down from above, at this place between its middle (0) and its edge (1).
+        let solid = |x: f32, z: f32, way: f32| {
+            let from = Vector::new(x * size[0] / 2.0, 20.0 - way * 10.0, z * size[2] / 2.0);
+            c.ray(from, Vector::Y * way, 15.0).map(|(far, _)| 10.0 - far)
+        };
+        // With equal sides it is exactly round, otherwise it has corners like the picture.
+        let off = if size[0] == size[2] { 0.001 } else { 0.03 * size[1] };
+        for (x, z) in [(0.0, 0.0f32), (0.5, 0.0), (0.0, -0.5), (-0.6, 0.3), (0.55, 0.65), (0.1, -0.9)] {
+            let drawn = size[1] / 2.0 * if kind == "sphere" { (1.0 - x * x - z * z).sqrt() } else { 1.0 };
+            for way in [1.0, -1.0] {
+                let there = solid(x, z, way).unwrap_or(0.0);
+                assert!(
+                    (there - drawn).abs() < off,
+                    "{kind} {size:?} at {x} {z}: solid {there} m from its middle, drawn {drawn}"
+                );
+            }
+        }
+        for (x, z) in [(1.02, 0.0), (0.0, -1.02), (0.75, 0.75)] {
+            assert_eq!(solid(x, z, -1.0), None, "{kind} {size:?} at {x} {z}: nothing is drawn there");
+        }
     }
 }
 

@@ -18,6 +18,7 @@
 //! | [`host`]     | Who is here, who may do what, and what everyone is told               |
 //! | [`client`]   | One player's side: prediction, correction, and what to draw           |
 //! | [`net`]      | The packets for movement, byte by byte                                |
+//! | `wasm`       | What JavaScript can call. Only there when compiled to WebAssembly     |
 //!
 //! # How a host and a client talk
 //!

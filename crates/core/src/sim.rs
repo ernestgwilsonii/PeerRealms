@@ -2,6 +2,7 @@
 //! a peer-to-peer host and the central server all run exactly this code.
 use crate::manifest::{Manifest, Object, Terrain};
 use rapier3d::control::{CharacterAutostep, CharacterLength, KinematicCharacterController};
+use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::parry::shape::Capsule;
 use rapier3d::parry::utils::Array2;
 use rapier3d::prelude::*;
@@ -25,6 +26,11 @@ const JUMP: f32 = 8.0;
 const BOUNCE: f32 = 16.0;
 /// Twice the real thing, so that a jump feels quick.
 pub const GRAVITY: f32 = 21.0;
+
+/// Steps up to this height stop nobody. For anything higher people have to jump.
+const STEP: f32 = 0.5;
+/// How much the normal of a surface points up when people hardly notice its slope: up to 25 degrees.
+const LEVEL: f32 = 0.9;
 
 const TAG_BOUNCE: u128 = 2;
 
@@ -176,8 +182,8 @@ impl World {
         let mut world = Self {
             manifest: Manifest { objects: vec![], ..manifest.clone() },
             physics,
-            // What people get from these numbers in practice. Walking: steps of 20 cm (30 often
-            // stop them) and slopes of 35 degrees. Running: steps of 50 cm and slopes of 40 degrees.
+            // What people get from these numbers in practice: slopes of 35 degrees when they
+            // walk, and of 40 when they run. For steps see `step_character`.
             controller: KinematicCharacterController {
                 offset: CharacterLength::Absolute(GAP),
                 autostep: Some(CharacterAutostep {
@@ -282,6 +288,31 @@ impl World {
         Vector::new(x, s[1].max(ground + STAND + 0.1), z)
     }
 
+    /// How far the shape of a person can go this way until something is this near, and at most how far.
+    fn room(&self, walls: &QueryPipeline, from: Vector, way: Vector, far: f32, gap: f32) -> f32 {
+        let options = ShapeCastOptions { target_distance: gap, max_time_of_impact: far, ..Default::default() };
+        let hit = walls.cast_shape(&Pose::from_translation(from), way, &self.shape, options);
+        hit.map_or(far, |(_, hit)| hit.time_of_impact)
+    }
+
+    /// How far somebody who stands here has to go up to get over this edge, if it is the edge of a step: with
+    /// level ground on top, at most `STEP` above their feet, and room for them. `there` points to the edge.
+    fn way_up(&self, walls: &QueryPipeline, from: Vector, edge: Vector, there: Vector) -> Option<f32> {
+        let above = Vector::new(edge.x, from.y - STAND + STEP, edge.z) + there * 0.03;
+        let (_, top) = walls.cast_ray_and_get_normal(&Ray::new(above, -Vector::Y), STEP, true)?;
+        // Inside of something higher the ray ends where it began.
+        let is_step = top.time_of_impact > 0.0 && top.normal.y > LEVEL;
+        let up = STEP - top.time_of_impact + GAP * 1.1;
+        // This far on they stand on its edge and do not slip off. Between the rails of a fence, and on a narrow
+        // ledge before a wall, they never get that far.
+        let on = (edge - from).dot(there) - 0.14;
+        let fits = || {
+            self.room(walls, from, Vector::Y, up, 0.0) >= up
+                && self.room(walls, from + Vector::Y * up, there, on, 0.0) >= on
+        };
+        (is_step && fits()).then_some(up)
+    }
+
     /// Advances one character by one tick.
     pub fn step_character(&mut self, b: &mut Body, input: &Input) {
         let water = self.manifest.terrain.water;
@@ -332,7 +363,6 @@ impl World {
 
         // Upward motion must not snap back to the floor.
         self.controller.snap_to_ground = (b.vel.y <= 0.0 && !swimming).then_some(CharacterLength::Absolute(0.3));
-        let start = Pose::from_translation(b.pos);
         let mut hits: Vec<ColliderHandle> = vec![];
         let bodies = self.physics.query_pipeline_with_filter(QueryFilter::default().exclude_sensors());
         // Beside a body that we place and the physics does not move (a car, and on a page
@@ -340,27 +370,56 @@ impl World {
         // along. So it is told that there are no bodies here, only walls.
         let none = RigidBodySet::new();
         let walls = QueryPipeline { bodies: &none, ..bodies };
-        let mut go = |queries: &QueryPipeline, vel: Vector| {
-            let (mut level, mut pushed) = (true, false);
+        let mut go = |queries: &QueryPipeline, start: Vector, vel: Vector| {
+            // What is in the way, and in which direction.
+            let (mut in_the_way, mut pushed) = (vec![], false);
+            let start = Pose::from_translation(start);
             let moved = self.controller.move_shape(DT, queries, &self.shape, &start, vel * DT, |c| {
                 hits.push(c.handle);
+                let normal = c.hit.normal1;
                 // Rounding can tilt the ground by a few degrees. A real slope of up to 25 stops nobody.
-                level &= c.hit.normal1.y > 0.9;
+                if normal.y <= LEVEL {
+                    let there = -Vector::new(normal.x, 0.0, normal.z).normalize_or_zero();
+                    in_the_way.push((c.handle, c.hit.witness1, there, normal.y));
+                }
                 let body = self.physics.colliders[c.handle].parent().map(|p| &self.physics.bodies[p]);
                 // Rounding gives even a parked car a tiny speed.
                 pushed |= body.is_some_and(|b| b.is_kinematic() && b.linvel().length() > 0.01);
             });
-            (moved, level, pushed)
+            (moved, in_the_way, pushed)
         };
         let want = Vector::new(b.vel.x, 0.0, b.vel.z);
-        let (mut moved, level, pushed) = go(&walls, b.vel);
+        let (mut moved, in_the_way, pushed) = go(&walls, b.pos, b.vel);
+        // They got less than half as far as they wanted, in this direction.
+        let falls_short = |way: Vector| moved.translation.dot(way) < want.dot(way) * DT * 0.5;
+        // What walls leave of their way: nothing for those who walk right against one.
+        let along = in_the_way.iter().fold(want, |way, (_, _, wall, _)| way - *wall * way.dot(*wall).max(0.0));
+        let up = in_the_way
+            .iter()
+            // Crates and cars are no steps: they give way, or drive off.
+            .filter(|(thing, _, there, _)| falls_short(*there) && self.physics.colliders[*thing].parent().is_none())
+            .filter_map(|&(_, edge, there, _)| self.way_up(&walls, b.pos, edge, there))
+            .reduce(f32::max);
         if pushed {
             // A car on the move does take people along.
-            (moved, ..) = go(&bodies, b.vel);
-        } else if level && b.grounded && moved.translation.x.hypot(moved.translation.z) < want.length() * DT * 0.5 {
-            // Now and then the controller takes a rounding error on level ground for a
+            (moved, ..) = go(&bodies, b.pos, b.vel);
+        } else if b.grounded
+            && let Some(up) = up
+        {
+            // The controller lifts people only over things that they walk against fast enough.
+            // A step stops nobody: they go up beside it, on over its edge, and down again.
+            let above = b.pos + Vector::Y * up;
+            (moved, ..) = go(&walls, above, want);
+            moved.translation.y += up - self.room(&walls, above + moved.translation, -Vector::Y, up, GAP);
+            moved.grounded = true;
+        } else if b.grounded
+            && in_the_way.iter().all(|(.., y)| y.abs() < 0.01)
+            && along.length() > 0.1
+            && falls_short(along.normalize())
+        {
+            // Now and then the controller takes a rounding error on level ground, or on a step beside a wall, for a
             // slope and holds people fast. Without gravity's push it lets them walk on.
-            (moved, ..) = go(&walls, want);
+            (moved, ..) = go(&walls, b.pos, want);
         }
         let wanted_y = b.vel.y * DT;
         b.pos += moved.translation;
@@ -413,14 +472,35 @@ pub fn built_at(o: &Object) -> Pose {
     Pose::from_parts(Vector::from(o.pos), turn)
 }
 
+/// Something round whose sides differ, from the points and triangles of one that measures 1 m each way. The page
+/// stretches its own in the same way, and those too have 32 corners around.
+fn stretched((mut points, triangles): (Vec<Vector>, Vec<[u32; 3]>), size: [f32; 3]) -> Option<SharedShape> {
+    points.iter_mut().for_each(|p| *p *= Vector::from(size));
+    SharedShape::convex_mesh(points, &triangles)
+}
+
+/// Something upright that is round, or oval when its width and length differ.
+fn pillar(size: [f32; 3]) -> Option<ColliderBuilder> {
+    let h = size.map(|s| s * 0.5);
+    if size[0] == size[2] {
+        return Some(ColliderBuilder::cylinder(h[1], h[0]));
+    }
+    let oval = stretched(Cylinder::new(0.5, 0.5).to_trimesh(32), size)?;
+    // Where a face has more than four corners, the engine looks only at four that are side by side, and
+    // crates lying on it would rock for ever. So the oval is filled with boxes that reach its edge.
+    let boxes = [(0.38, 0.92), (0.7, 0.7), (0.92, 0.38)].map(|(x, z)| SharedShape::cuboid(h[0] * x, h[1], h[2] * z));
+    Some(ColliderBuilder::compound(boxes.into_iter().chain([oval]).map(|part| (Pose::IDENTITY, part)).collect()))
+}
+
 fn collider_for(o: &Object) -> Option<ColliderBuilder> {
     let h = o.size.map(|s| s * 0.5);
     Some(match o.kind.as_str() {
         "box" | "sign" => ColliderBuilder::cuboid(h[0], h[1], h[2]),
         "crate" => ColliderBuilder::cuboid(h[0], h[1], h[2]).friction(0.6),
-        "sphere" => ColliderBuilder::ball(h[0]),
+        "sphere" if !o.is_flat() => ColliderBuilder::ball(h[0]),
+        "sphere" => ColliderBuilder::new(stretched(Ball::new(0.5).to_trimesh(32, 10), o.size)?),
         "ball" => ColliderBuilder::ball(h[0]).restitution(0.75).friction(0.4),
-        "cylinder" => ColliderBuilder::cylinder(h[1], h[0]),
+        "cylinder" => pillar(o.size)?,
         "ramp" => {
             // Wedge: high edge at -Z.
             let p = |x: f32, y: f32, z: f32| Vector::new(x * h[0], y * h[1], z * h[2]);
@@ -444,7 +524,7 @@ fn collider_for(o: &Object) -> Option<ColliderBuilder> {
         )]),
         "car" => crate::car::collider(),
         "rock" => ColliderBuilder::cuboid(h[0] * 0.75, h[1] * 0.85, h[2] * 0.75),
-        "bounce" => ColliderBuilder::cylinder(h[1], h[0]).user_data(TAG_BOUNCE),
+        "bounce" => pillar(o.size)?.user_data(TAG_BOUNCE),
         "building" => ColliderBuilder::compound(vec![(
             Pose::from_translation(Vector::new(0.0, h[1], 0.0)),
             SharedShape::cuboid(h[0], h[1], h[2]),

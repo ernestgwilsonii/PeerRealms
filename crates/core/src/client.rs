@@ -1,7 +1,8 @@
 //! The player's side: moves you instantly (prediction), then quietly corrects
 //! against the host (reconciliation), and glides everyone else between
 //! snapshots (interpolation).
-use crate::manifest::{MAX_DYNAMIC, MAX_OBJECTS, Manifest, Object};
+use crate::car::SEATS;
+use crate::manifest::{MAX_DYNAMIC, MAX_FLAT, MAX_OBJECTS, Manifest, Object};
 use crate::net::{Reader, SNAPSHOT, write_inputs};
 use crate::sim::{Body, Emote, Input, STAND, World, unpack_angle};
 use rapier3d::prelude::*;
@@ -106,7 +107,7 @@ impl Client {
             vel: r.vec()?,
             grounded: r.u8()? != 0,
             car: Some(r.u16()?).filter(|c| *c != u16::MAX),
-            seat: r.u8()?,
+            seat: r.u8()?.min(SEATS - 1),
             heading: r.f32()?,
         };
 
@@ -171,7 +172,8 @@ impl Client {
     /// honest host would send it: without an id, or beyond what a realm can hold.
     pub fn add(&mut self, o: Object) -> bool {
         let placed = self.world.manifest.objects.iter().filter(|o| !o.made).count();
-        if o.id.is_empty() || placed >= MAX_OBJECTS + MAX_DYNAMIC {
+        let flat = self.world.manifest.objects.iter().filter(|o| o.is_flat()).count();
+        if o.id.is_empty() || placed >= MAX_OBJECTS + MAX_DYNAMIC || (o.is_flat() && flat >= MAX_FLAT) {
             return false;
         }
         self.world.add(o);

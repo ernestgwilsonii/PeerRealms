@@ -1,7 +1,7 @@
 //! Realm files come from strangers: what is kept, what is cut down to size, and
 //! what is thrown away.
 use super::*;
-use crate::manifest::{KINDS, MAX_DYNAMIC, MAX_MANIFEST_BYTES, MAX_OBJECTS, Manifest, address, default_size};
+use crate::manifest::{KINDS, MAX_DYNAMIC, MAX_FLAT, MAX_MANIFEST_BYTES, MAX_OBJECTS, Manifest, address, default_size};
 
 fn open(file: Value) -> Manifest {
     Manifest::parse(&file.to_string()).unwrap()
@@ -60,7 +60,6 @@ fn numbers_stay_within_their_limits() {
         ("/spawn/0", -1000.0, 1000.0, 2.0),
         ("/spawn/2", -1000.0, 1000.0, 2.0),
         ("/objects/0/pos/1", -1000.0, 1000.0, 0.0),
-        ("/objects/0/rot/2", -360.0, 360.0, 0.0),
         ("/objects/0/size/0", 0.05, 200.0, 3.0),
     ] {
         let becomes = |v: f64| cleaned(at, json!(v)).as_f64().unwrap_or(0.0) as f32;
@@ -77,6 +76,24 @@ fn numbers_stay_within_their_limits() {
     }
     for (given, players) in [(0u32, 1), (1, 1), (200, 200), (201, 200), (u32::MAX, 200)] {
         assert_eq!(cleaned("/rules/max_players", json!(given)), players);
+    }
+}
+
+#[test]
+fn a_turn_beyond_a_whole_one_is_what_is_left_of_it() {
+    // Scripts add up angles, and never think of 360.
+    for (given, expect) in [
+        (90.5, 90.5),
+        (-359.0, -359.0),
+        (360.0, 0.0),
+        (370.0, 10.0),
+        (-370.0, -10.0),
+        (36_045.0, 45.0),
+        (1e39, 0.0),
+        (-1e39, 0.0),
+    ] {
+        let turn = cleaned("/objects/0/rot/1", json!(given)).as_f64().unwrap_or(0.0);
+        assert_eq!(turn, expect, "{given} degrees");
     }
 }
 
@@ -227,6 +244,19 @@ fn models_come_from_the_library_or_over_https() {
 }
 
 #[test]
+fn what_is_too_much_for_a_realm_stays_in_its_file() {
+    let flat = vec![json!({"kind": "sphere", "size": [4, 1, 4]}); MAX_FLAT + 50];
+    let crates = vec![json!({"kind": "crate"}); MAX_DYNAMIC + 50];
+    let mut h = Host::new(&realm(json!([flat, crates].concat()))).unwrap();
+    for _ in 0..2 {
+        assert_eq!(h.world.manifest.objects.len(), MAX_FLAT + MAX_DYNAMIC);
+        let file: Value = serde_json::from_str(&h.save_json()).unwrap();
+        assert_eq!(file["objects"].as_array().unwrap().len(), MAX_FLAT + MAX_DYNAMIC + 100);
+        h = Host::new(&h.save_json()).unwrap();
+    }
+}
+
+#[test]
 fn things_of_an_unknown_kind_are_left_out() {
     let of = |kind: &str| json!({"kind": kind, "url": "models/x.glb"});
     let all: Vec<Value> = KINDS.iter().map(|k| of(k)).chain(["", "Box", "script", "box "].map(of)).collect();
@@ -259,6 +289,12 @@ fn a_file_holds_so_many_things_and_so_many_that_move() {
     let m = open(json!({ "objects": mixed }));
     let moving = m.objects.iter().filter(|o| o.is_dynamic()).count();
     assert_eq!((moving, m.objects.len() - moving), (MAX_DYNAMIC, MAX_DYNAMIC / 2), "every box, but not every crate");
+
+    let sphere = |height: u32| json!({"kind": "sphere", "size": [4, height, 4]});
+    let balls: Vec<Value> = (0..MAX_FLAT * 2).flat_map(|_| [sphere(1), sphere(4)]).collect();
+    let m = open(json!({ "objects": balls }));
+    let flat = m.objects.iter().filter(|o| o.is_flat()).count();
+    assert_eq!((flat, m.objects.len() - flat), (MAX_FLAT, MAX_FLAT * 2), "every round ball, but not every flat one");
 }
 
 /// As many things as there may be, each with the longest values there can be.

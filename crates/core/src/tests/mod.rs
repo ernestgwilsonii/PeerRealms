@@ -12,8 +12,9 @@ mod traffic;
 
 use crate::client::Client;
 use crate::host::Host;
+use crate::manifest::Manifest;
 use crate::net::{Reader, write_inputs};
-use crate::sim::{Input, unpack_angle};
+use crate::sim::{Body, Input, STAND, World, unpack_angle};
 use rapier3d::prelude::{RigidBody, Rotation, Vector};
 use serde_json::{Value, json};
 
@@ -140,6 +141,45 @@ fn view_between(c: &Client, now: f64, alpha: f32) -> View {
     assert_eq!(rest.next(), None, "the view is longer than what it says it holds");
     v
 }
+
+/// One person in a realm of their own, without host or network.
+struct Alone {
+    world: World,
+    body: Body,
+}
+impl Alone {
+    fn new(file: Value) -> Self {
+        let world = World::new(Manifest::parse(&file.to_string()).unwrap(), true);
+        let body = Body { pos: world.spawn_point(0), ..Default::default() };
+        Self { world, body }
+    }
+    /// Standing on level ground, with these things around the middle.
+    fn among(objects: Value) -> Self {
+        let mut a = Self::new(json!({"terrain": {"height": 0, "size": 60}, "spawn": [0, 0, 0], "objects": objects}));
+        a.hold(30, STILL, 0.0, 0);
+        assert!(a.body.grounded, "{:?}", a.body);
+        a
+    }
+    /// Holds the controls like this for a while. Returns how far that took them.
+    fn hold(&mut self, ticks: u32, (x, z): (f32, f32), yaw: f32, buttons: u8) -> Vector {
+        let from = self.body.pos;
+        for _ in 0..ticks {
+            self.world.step_character(&mut self.body, &Input::new(0, x, z, yaw, buttons));
+        }
+        self.body.pos - from
+    }
+    /// The same, looking straight on. Returns how high above the ground their feet got.
+    fn highest(&mut self, ticks: u32, way: (f32, f32), buttons: u8) -> f32 {
+        let feet = |_| {
+            self.hold(1, way, 0.0, buttons);
+            self.body.pos.y - STAND
+        };
+        (0..ticks).map(feet).fold(0.0, f32::max)
+    }
+}
+
+const STILL: (f32, f32) = (0.0, 0.0);
+const FORWARD: (f32, f32) = (0.0, -1.0);
 
 /// Runs host and client together with `delay` ticks each way and packet loss.
 struct Link {

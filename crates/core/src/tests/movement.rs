@@ -2,7 +2,7 @@
 use super::*;
 use crate::car::ahead;
 use crate::manifest::{Manifest, Terrain};
-use crate::sim::{Body, Emote, JUMP_BIT, RADIUS, RUN_BIT, STAND, World, height_at};
+use crate::sim::{Body, Emote, GAP, JUMP_BIT, RADIUS, RUN_BIT, STAND, World, height_at};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 #[test]
@@ -99,45 +99,6 @@ fn nobody_leaves_the_edge_of_the_realm() {
     }
 }
 
-/// One person in a realm of their own, without host or network.
-struct Alone {
-    world: World,
-    body: Body,
-}
-impl Alone {
-    fn new(file: Value) -> Self {
-        let world = World::new(Manifest::parse(&file.to_string()).unwrap(), true);
-        let body = Body { pos: world.spawn_point(0), ..Default::default() };
-        Self { world, body }
-    }
-    /// Standing on level ground, with these things around the middle.
-    fn among(objects: Value) -> Self {
-        let mut a = Self::new(json!({"terrain": {"height": 0, "size": 60}, "spawn": [0, 0, 0], "objects": objects}));
-        a.hold(30, STILL, 0.0, 0);
-        assert!(a.body.grounded, "{:?}", a.body);
-        a
-    }
-    /// Holds the controls like this for a while. Returns how far that took them.
-    fn hold(&mut self, ticks: u32, (x, z): (f32, f32), yaw: f32, buttons: u8) -> Vector {
-        let from = self.body.pos;
-        for _ in 0..ticks {
-            self.world.step_character(&mut self.body, &Input::new(0, x, z, yaw, buttons));
-        }
-        self.body.pos - from
-    }
-    /// The same, looking straight on. Returns how high above the ground their feet got.
-    fn highest(&mut self, ticks: u32, way: (f32, f32), buttons: u8) -> f32 {
-        let feet = |_| {
-            self.hold(1, way, 0.0, buttons);
-            self.body.pos.y - STAND
-        };
-        (0..ticks).map(feet).fold(0.0, f32::max)
-    }
-}
-
-const STILL: (f32, f32) = (0.0, 0.0);
-const FORWARD: (f32, f32) = (0.0, -1.0);
-
 #[test]
 fn running_is_faster_but_going_slantwise_is_not() {
     let metres_in_a_second = |way, buttons| {
@@ -156,17 +117,86 @@ fn running_is_faster_but_going_slantwise_is_not() {
     }
 }
 
+/// Straight on, slantwise, with the stick pushed halfway, and running.
+const WAYS: [((f32, f32), u8); 4] = [(FORWARD, 0), ((0.5, -0.87), 0), ((0.0, -0.5), 0), (FORWARD, RUN_BIT)];
+
 #[test]
-fn people_get_up_a_kerb_but_not_onto_a_table() {
-    for (way, buttons) in [((0.5, -0.87), 0), (FORWARD, RUN_BIT)] {
-        let climbed = |height: f32, place: i32| {
-            // How it goes depends on where exactly the foot meets the edge, so they start in ten places.
-            let middle = place as f32 * 0.03 - 9.0;
-            let step = json!({"kind": "box", "pos": [0, height / 2.0, middle], "size": [40, height, 10]});
-            Alone::among(json!([step])).highest(100, way, buttons) > height - 0.05
+fn people_get_up_a_step_but_not_onto_a_table() {
+    for (way, buttons) in WAYS {
+        // How it goes depends on where exactly the foot meets the edge, so they start in ten places: first so near
+        // that they have no run-up at all, then farther and farther away.
+        let climbed = |kind: &str, height: f32| {
+            let got_up = |place: &i32| {
+                let edge = -RADIUS - GAP - 0.01 - *place as f32 * 0.13;
+                let step = json!({"kind": kind, "pos": [0, height / 2.0, edge - 5.0], "size": [10, height, 10]});
+                Alone::among(json!([step])).highest(100, way, buttons) > height - 0.05
+            };
+            (0..10).filter(got_up).count()
         };
-        assert!((0..10).all(|place| climbed(0.2, place)), "{way:?}, buttons {buttons}: a kerb stops people");
-        assert!(!(0..10).any(|place| climbed(0.7, place)), "{way:?}, buttons {buttons}: nobody needs to jump on");
+        for kind in ["box", "cylinder"] {
+            for height in [0.1, 0.2, 0.35, 0.5] {
+                let count = climbed(kind, height);
+                assert_eq!(count, 10, "{way:?}, buttons {buttons}: a {kind} of {height} m stops people");
+            }
+            assert_eq!(climbed(kind, 0.6), 0, "{way:?}, buttons {buttons}: nobody needs to jump on a {kind}");
+        }
+    }
+}
+
+#[test]
+fn nobody_gets_up_a_step_where_they_have_no_room() {
+    let up = |ceiling: f32| {
+        let step = json!({"kind": "box", "pos": [0, 0.15, -6], "size": [40, 0.3, 10]});
+        let roof = json!({"kind": "box", "pos": [0, ceiling + 0.5, -6], "size": [40, 1, 20]});
+        Alone::among(json!([step, roof])).highest(100, FORWARD, 0)
+    };
+    assert!(up(1.9) < 0.05 && up(2.1) > 0.25, "{} m up with little room, {} m with enough", up(1.9), up(2.1));
+}
+
+#[test]
+fn people_get_up_stairs_without_a_stop() {
+    for (high, deep) in [(0.15, 0.4), (0.2, 0.4), (0.3, 0.3), (0.5, 0.5)] {
+        let step = |i: i32| {
+            let top = high * (i + 1) as f32;
+            json!({"kind": "box", "pos": [0, top / 2.0, -1.0 - deep * i as f32], "size": [40, top, deep]})
+        };
+        let stairs: Vec<Value> = (0..10).map(step).collect();
+        for (way, buttons) in WAYS {
+            let mut a = Alone::among(json!(stairs));
+            // As long as it takes on level ground, and twice that for going up.
+            let metres = 1.0 + deep * 9.0 + high * 10.0;
+            let speed = if buttons == RUN_BIT { 9.0 } else { -5.0 * way.1 };
+            let top = a.highest((metres / speed * 60.0 * 2.0) as u32, way, buttons);
+            assert!(top > high * 10.0 - 0.05, "{high} x {deep} m, {way:?}, buttons {buttons}: only {top} m up");
+        }
+    }
+}
+
+#[test]
+fn people_get_up_stairs_between_two_walls() {
+    let step = |i: i32| {
+        let top = 0.2 * (i + 1) as f32;
+        json!({"kind": "box", "pos": [0, top / 2.0, -1.0 - 0.3 * i as f32], "size": [2, top, 0.3]})
+    };
+    let mut things: Vec<Value> = (0..10).map(step).collect();
+    things.extend([-0.7, 0.7].map(|x| json!({"kind": "box", "pos": [x, 3, -3], "size": [0.5, 6, 8]})));
+    // They rub along one of the walls, with the stick pushed halfway or all the way.
+    for way in [(0.25, -0.37), (-0.25, -0.37), (0.2, -0.4), (0.5, -0.87)] {
+        let up = Alone::among(json!(things)).highest(900, way, 0);
+        assert!(up > 1.95, "{way:?}: only {up} m up");
+    }
+}
+
+#[test]
+fn nobody_walks_up_a_fence_or_onto_a_narrow_ledge() {
+    let board = |y: f32, high: f32, z: f32| json!({"kind": "box", "pos": [0, y, z], "size": [40, high, 0.1]});
+    let fence = json!([board(0.3, 0.1, -3.0), board(0.7, 0.1, -3.0), board(1.1, 0.1, -3.0)]);
+    let ledge_and_wall = json!([board(0.15, 0.3, -3.0), board(2.0, 4.0, -3.1)]);
+    for (name, things) in [("fence", fence), ("ledge", ledge_and_wall)] {
+        for (way, buttons) in WAYS {
+            let up = Alone::among(things.clone()).highest(240, way, buttons);
+            assert!(up < 0.1, "{way:?}, buttons {buttons}: {up} m up a {name}");
+        }
     }
 }
 
@@ -243,12 +273,16 @@ fn a_fall_gets_no_faster_than_45_metres_a_second() {
 
 #[test]
 fn nobody_runs_on_the_spot_against_a_wall() {
-    let mut a = Alone::among(json!([{"kind": "box", "pos": [0, 2, -5], "size": [20, 4, 1]}]));
-    let seen = |a: &Alone| a.body.animation(&Emote::default());
-    a.hold(20, FORWARD, 0.0, RUN_BIT);
-    assert_eq!(seen(&a), 2, "should run");
-    a.hold(160, FORWARD, 0.0, RUN_BIT);
-    assert_eq!(seen(&a), 0, "still runs, at {} m/s", a.body.vel.length());
+    let wall = json!({"kind": "box", "pos": [0, 2, -5], "size": [20, 4, 1]});
+    let ledge = json!({"kind": "box", "pos": [0, 0.15, -4.45], "size": [20, 0.3, 0.1]});
+    for things in [json!([wall]), json!([wall, ledge])] {
+        let mut a = Alone::among(things);
+        let seen = |a: &Alone| a.body.animation(&Emote::default());
+        a.hold(20, FORWARD, 0.0, RUN_BIT);
+        assert_eq!(seen(&a), 2, "should run");
+        a.hold(160, FORWARD, 0.0, RUN_BIT);
+        assert_eq!(seen(&a), 0, "still runs, at {} m/s", a.body.vel.length());
+    }
 }
 
 #[test]
@@ -342,6 +376,8 @@ fn what_stands_in_the_way_stops_people_and_carries_whoever_lands_on_it() {
     for (kind, size, pos, thick, high) in [
         ("box", [4, 3, 2], 1.5, 1.0, 3.0),
         ("cylinder", [1, 4, 1], 2.0, 0.5, 4.0),
+        ("cylinder", [4, 3, 2], 1.5, 1.0, 3.0),
+        ("sphere", [6, 4, 2], 2.0, 1.0, 4.0),
         ("building", [9, 9, 6], 0.0, 3.0, 9.0),
         ("model", [4, 2, 2], 0.0, 1.0, 2.0),
         ("rock", [4, 2, 2], 0.0, 0.75, 0.85),
@@ -365,12 +401,15 @@ fn what_stands_in_the_way_stops_people_and_carries_whoever_lands_on_it() {
 
 #[test]
 fn a_bounce_pad_throws_up_whoever_steps_on_it_and_nobody_who_walks_against_it() {
-    let highest = |height: f32| {
-        let pad = json!({"kind": "bounce", "pos": [0, height / 2.0, -5], "size": [3, height, 3]});
-        Alone::among(json!([pad])).highest(120, FORWARD, 0)
-    };
-    assert!(highest(0.15) > 4.0, "thrown only {} m high", highest(0.15));
-    assert!(highest(3.0) < 0.1, "thrown {} m high by its side", highest(3.0));
+    // A round one, and an oval one.
+    for length in [3, 5] {
+        let highest = |height: f32| {
+            let pad = json!({"kind": "bounce", "pos": [0, height / 2.0, -5], "size": [3, height, length]});
+            Alone::among(json!([pad])).highest(120, FORWARD, 0)
+        };
+        assert!(highest(0.15) > 4.0, "thrown only {} m high", highest(0.15));
+        assert!(highest(3.0) < 0.1, "thrown {} m high by its side", highest(3.0));
+    }
 }
 
 #[test]
