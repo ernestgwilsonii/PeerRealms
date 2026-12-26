@@ -17,7 +17,8 @@ npm ci
 npm run dev
 ```
 
-The game opens at http://localhost:7780. Saving a TypeScript file, a style or a Realm file updates it at once.
+The game opens at http://localhost:7780. Saving a TypeScript file, a style or a Realm file updates it at once. For a second
+copy of the project beside it there is `npm run dev -- --port 7860`.
 
 **Rust** is needed only for the central server (`crates/server`) and to change the rules of the game
 (`crates/core`). Everything else works without it, because the compiled core is in the repository.
@@ -45,7 +46,7 @@ npx playwright install --with-deps chromium   # Linux: also the libraries it nee
 | Command                    | What it checks                                                     | Needs                            |
 | -------------------------- | ------------------------------------------------------------------ | -------------------------------- |
 | `npm run check`            | Style, types and unit tests                                        | nothing else, about half a minute |
-| `npm run test:integration` | Real hosts, relays and visitors talking to each other              | a network connection, but not the internet |
+| `npm run test:integration` | Real hosts, relays and visitors talking to each other, and `tools/shot.mjs` if Playwright is there | a network connection, but not the internet |
 | `npm run test:rust`        | The rules of the game and the server, and the style of the Rust code | Rust                           |
 | `npm run test:e2e`         | Real browsers playing together: cars, peer-to-peer links, a phone  | Rust, Playwright, internet, a graphics card |
 | `npm test`                 | All of the above                                                   | all of the above                 |
@@ -54,17 +55,19 @@ npx playwright install --with-deps chromium   # Linux: also the libraries it nee
 repeats the unit tests as you type, and `npm run test:coverage` shows which lines no unit or integration test
 reaches. Programs that the tests start as processes of their own (`host`, `cli`) count as not reached.
 
-CI runs everything except the browser tests on every pull request, on Linux, Windows and macOS. Please run the
+CI runs everything that needs no browser on every pull request, on Linux, Windows and macOS. Please run the
 browser tests yourself when you change something people see, or anything about connections. They are told as
-stories, in `tests/e2e/stories`, and `npm run test:e2e -- cars` plays a single one.
+stories, in `tests/e2e/stories`, and `npm run test:e2e -- cars` plays a single one. Three of them can do without Rust, on a
+page that is running already: `node tests/e2e/run.mjs http://localhost:7777/ phone journeys computers`.
 
 Two folders need a look before you commit:
 
 - **`web/core`.** If you changed `crates/core`, run `npm run build:core`, which takes some minutes, and commit
   `web/core` with your change. A test fails when the two do not match. If you did not, take it back with
   `git checkout web/core`: another system or version of Rust makes a slightly different file from the same source.
-- **`realms`.** What you build while you try something is saved there. Take it back with `git checkout realms`. CI
-  notices when the examples are not what `node tools/make-realms.mjs` makes.
+- **`realms`.** What you build while you try something is saved there. `git diff --stat realms` names the files. Take
+  back each one by its name, such as `git restore realms/meadow.json`: `git checkout realms` would also throw away what
+  somebody changed on purpose. CI notices when the examples are not what `node tools/make-realms.mjs` makes.
 
 ## Where things are
 
@@ -81,8 +84,9 @@ Two folders need a look before you commit:
 | `realms`            | The Realms that come with the project                                              |
 | `host`              | Opening Realms from a computer, a signalling relay, and test players               |
 | `cli`               | The `realms` command                                                               |
-| `tools`             | Building the core, making the example Realms, preparing models, screenshots        |
+| `tools`             | Building the core, testing the Rust code, making the example Realms, preparing models, pictures of the game |
 | `tests`             | `unit`, `integration` and `e2e`. The tests of the Rust code are in `crates`        |
+| `.claude/skills`    | Guides for coding agents, one for each kind of job                                 |
 
 ## Style
 
@@ -107,9 +111,15 @@ Two folders need a look before you commit:
 
 **Add a kind of object.** Add its name to `KINDS` and its size to `default_size` in `manifest.rs`, and its solid
 shape to `collider_for` in `sim.rs`. Draw it in `web/src/game/objects.ts`: a new form goes into `shapes.ts`, a
-new surface into `materials.ts`. Add it to `palette` in `build.ts` so that people can build it, with
-`colored: true` if they may choose its colour, and to the table of kinds in `docs/realm-files.md`. Tests go
-through `KINDS` and tell you what is still missing.
+new surface into `materials.ts`, with its usual colour in `defaults` there. If it lies flat on the ground, name it in
+`clear` in `grass.ts`, or grass grows through it. Add it to `palette` in `build.ts` so that people can build it, with
+`colored: true` if they may choose its colour, and to the table of kinds in `docs/realm-files.md`. If its `pos` is its
+foot and not its centre, it also needs `base: true` in `palette` and its name in `onFoot` in `cli/lib/realm-check.mjs`.
+If it must not hang in the air, name it in `heavy` there. Tests go through `KINDS` and fail without its solid shape, its
+picture and its row in the table, and when that row says something else about its foot. Nothing reminds you of the rest.
+
+**Add a model, a character or a surface.** [3D models](docs/realm-files.md#3d-models) has the commands, and the skill
+[add-models](.claude/skills/add-models/SKILL.md) every step, with where to find free ones and what goes into `CREDITS.md`.
 
 **Change the streets of the city.** `crates/core/src/city.rs` and `web/src/shared/city-plan.ts` must agree. A
 test compares them.
@@ -121,11 +131,21 @@ want to change one of those.
 **See what you did.** With `npm run dev` running:
 
 ```bash
-node tools/shot.mjs "http://localhost:7780/#realm:meadow" shot.png 6 phone
+node tools/shot.mjs "http://localhost:7780/#realm:meadow" target/shot.png 6 phone
 ```
 
 This opens a Realm for six seconds, saves a picture, and prints the frame rate, the number of draw calls and any
-errors. The last word is `desktop`, `phone` or `webkit`. These can be added to an address, before the `#`:
+errors. It ends with an error if it does not get in, or if something breaks on the page. The last word is `desktop`,
+`phone` or `webkit`. Git ignores `target`, so pictures can stay there. Compare draw calls and triangles rather than frame
+rates: the page draws fewer pixels to hold its frame rate, and other programs disturb it.
+
+The next command shows one Realm several times in one picture: at another hour, in other weather, from above.
+
+```bash
+node tools/sheet.mjs http://localhost:7780/ meadow target/sheet.jpg phone "time=12" "time=18.5 weather=rain" "at=0,1,0 tilt=-40 zoom=60"
+```
+
+The comment at the top of each tool says what else it can do. These can be added to an address, before the `#`:
 
 | Option                               | Effect                                             |
 | ------------------------------------ | -------------------------------------------------- |
@@ -133,13 +153,30 @@ errors. The last word is `desktop`, `phone` or `webkit`. These can be added to a
 | `?webgl`                             | WebGL 2 instead of WebGPU                          |
 | `?bot`                               | Walks around by itself                             |
 | `?name=Ann`                          | Fills in a name                                    |
-| `?relay=ws://localhost:7790`         | Meets through your own relay (`npm run realms -- relay`) |
+| `?relay=ws://localhost:7790`         | Meets through your own relay (`npm run realms -- relay`). Can be given more than once. Links from Invite then have it too |
+
+**Write a skill for coding agents.** A skill is a file `SKILL.md` in a folder of its own in `.claude/skills`. It says how
+one kind of job is done here: the steps, how to see that each one worked, and the traps that somebody has really walked
+into. Facts stay in the documents, and the skill links to them. Its `description` is all that an agent knows before it
+opens the file, so write into it when to use the skill, in words that people really say. Then name it in `README.md` and
+`AGENTS.md`. When you change something that a skill describes, change the skill too: tests notice commands, files and names
+that no longer exist, but not a step that has become wrong.
 
 **Try it with a crowd.** This sends twenty test players to a Realm for ten seconds and reports how they fared:
 
 ```bash
 npm run realms -- bots ws://localhost:7777/ws/meadow 20 10
 ```
+
+**Try hosting without your own key and Realms.** `npm run host` uses the key in your home folder, saves what visitors build
+in `realms`, and meets them through the public relays. Environment variables change that:
+
+| Variable           | Effect                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| `PEERREALMS_HOME`  | Another folder for the key                                                                   |
+| `PEERREALMS_DIR`   | Another folder for the Realm files                                                           |
+| `PEERREALMS_RELAY` | Your own relay, such as `ws://localhost:7790`. The test players use it too                   |
+| `BIND`             | Where your own relay listens. `127.0.0.1` keeps it to this computer                          |
 
 ## Security problems
 

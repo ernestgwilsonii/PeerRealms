@@ -1,7 +1,7 @@
 /** Rules for every file in the repository, whatever it is about. */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { root } from '../../helpers/core.ts'
 
@@ -104,5 +104,54 @@ it.each(documents)('every link in %s to a file or a heading leads somewhere', fi
     if (!existsSync(target)) return true
     return !!heading && target.endsWith('.md') && !headings(readFileSync(target, 'utf8')).includes(heading)
   })
-  expect(broken).toEqual([])
+  // [text][name] needs a line "[name]: address" somewhere.
+  const unnamed = [...text.matchAll(/\]\[([^\]]+)\]/g)].map(m => m[1]).filter(name => !text.includes(`\n[${name}]: `))
+  expect([...broken, ...unnamed]).toEqual([])
+})
+
+describe('what the documents name', () => {
+  /** The code without what programs have written, and the names of all files. */
+  const code = files
+    .filter(file => !/\.(md|lock)$|^package-lock|^web\/core\//.test(file))
+    .flatMap(file => [file, isText(read(file)) ? read(file).toString('utf8') : ''])
+    .join('\n')
+  const { scripts } = JSON.parse(read('package.json').toString('utf8'))
+  /** Belongs to npm, not to this project. */
+  const foreign = ['npm.cmd']
+  const endings = new Set(files.map(extname))
+  /** A file is known by its whole name. Of `session.client.corrections` each part has to be somewhere. */
+  const known = (name: string) =>
+    foreign.includes(name) ||
+    code.includes(name) ||
+    (!endings.has(extname(name)) && name.split('.').every(part => code.includes(part)))
+
+  /** Commands, files, and names from the code that a document speaks of although there is no such thing. */
+  function missing(text: string) {
+    const all = (pattern: RegExp) => [...text.matchAll(pattern)].map(m => m[1])
+    return [
+      ...all(/npm run ([\w:-]+)/g).filter(name => !Object.hasOwn(scripts, name)),
+      ...all(/npm run realms -- (\w+)/g).filter(name => name !== 'help' && !files.includes(`cli/commands/${name}.mjs`)),
+      ...all(/(?<![\w./-])((?:\.claude|\.github|cli|crates|docs|host|tests|tools|web)\/[\w./-]*\w)/g).filter(
+        path => !path.startsWith('web/dist') && !existsSync(join(root, path)),
+      ),
+      ...all(/`([A-Za-z_][\w.]*)(?:\([^`]*\))?`/g).filter(name => !known(name)),
+    ]
+  }
+
+  it('would be missed if it were not there', () => {
+    // Put together here, so that this test is not where the name is found.
+    const nothing = ['no', 'Such', 'Name'].join('')
+    const text = `Run "npm run chekc" or "npm run realms -- fly 3", see web/src/gone.ts, \`${nothing}(1)\`,
+      \`session.${nothing}\` and \`session.${nothing}.ts\`, but \`session.client\` is there.`
+    expect(missing(text)).toEqual([
+      'chekc',
+      'fly',
+      'web/src/gone.ts',
+      nothing,
+      `session.${nothing}`,
+      `session.${nothing}.ts`,
+    ])
+  })
+
+  it.each(documents)('exists: %s', file => expect(missing(read(file).toString('utf8'))).toEqual([]))
 })

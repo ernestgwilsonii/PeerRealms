@@ -4,10 +4,13 @@
 
 [![Checks](https://github.com/ernestgwilsonii/PeerRealms/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ernestgwilsonii/PeerRealms/actions/workflows/ci.yml)
 
+**[Play now in your browser][page]**: no account, nothing to install.
+
 ![Midtown, a Realm with traffic, seen in the browser](docs/images/midtown.jpg)
 
 **[Quick start](#quick-start)** · **[Play and join](#play-and-join)** · **[Open your own Realm](#open-your-own-realm)** ·
-**[Make a Realm](#make-a-realm)** · **[Develop](#develop)** · **[Troubleshooting](#troubleshooting)**
+**[Make a Realm](#make-a-realm)** · **[Ask a coding agent](#ask-a-coding-agent)** · **[Develop](#develop)** ·
+**[Troubleshooting](#troubleshooting)**
 
 ## Overview
 
@@ -16,9 +19,9 @@ PeerRealms is a decentralized, platform-independent network of interconnected vi
 portals called **PeerGates**. Users can explore and travel between worlds regardless of their device, operating system,
 or client platform.
 
-In practice: open a web page, pick a name, and you are walking around in 3D with other people. There is no account, no
-app store and nothing to install. Build things together, drive a car, or walk through a PeerGate into a Realm that runs
-on somebody else's computer. Your own Realm can run in a browser tab.
+In practice: open [a web page][page], pick a name, and you are walking around in 3D with other people. There is no
+account, no app store and nothing to install. Build things together, drive a car, or walk through a PeerGate into a Realm
+that runs on somebody else's computer. Your own Realm can run in a browser tab.
 
 | ![A stone square in a meadow, four PeerGates and mountains](docs/images/meadow.jpg) | ![A street at night with lit windows](docs/images/downtown.jpg) | ![Neon signs above a dark street](docs/images/neon.jpg) | ![A desert with ruins and two sports cars](docs/images/desert.jpg) |
 | :-: | :-: | :-: | :-: |
@@ -64,7 +67,10 @@ Stunt Yard.
 
 ## Quick start
 
-You need [Git](https://git-scm.com) and [Node.js](https://nodejs.org) 22.18 or newer.
+To play, open the [public page][page]. That is all.
+
+With a copy of your own you can make Realms, keep them open for others, and change anything. You need
+[Git](https://git-scm.com) and [Node.js](https://nodejs.org) 22.18 or newer.
 
 ```bash
 git clone https://github.com/ernestgwilsonii/PeerRealms.git
@@ -74,7 +80,7 @@ npm start
 ```
 
 Your browser opens http://localhost:7777. Type a name, choose a character and pick a Realm. Press Ctrl+C in the terminal
-to stop. To get a newer version later: `git pull`, `npm ci`, `npm start`.
+to stop. To get a newer version later, stop it first, then type `git pull`, `npm ci` and `npm start`.
 
 These commands work in Command Prompt, PowerShell and any Mac or Linux terminal. If PowerShell says that running scripts is
 disabled, use Command Prompt, or type `npm.cmd` instead of `npm`. The first start takes longer, because it builds the page.
@@ -85,8 +91,8 @@ what you build in one of the Realms on the list is gone when you leave.
 
 ## Play and join
 
-You need a PeerRealms page: the one behind a link that somebody sent you, or [your own copy](#quick-start). There is no
-public page yet. Its start page lists the Realms that come with it. To reach other people's Realms there is:
+Open the [public page][page] or [your own copy](#quick-start), type a name and pick a Realm. On the public page it opens
+in your tab, as a copy of your own: press **Invite** to bring friends into it. To reach other people's Realms there is:
 
 - **A link** somebody sent you, or a QR code. Open it in any current browser, on a phone or a computer, type a name and
   press **Join this realm**.
@@ -116,7 +122,7 @@ city, the round map in the corner shows the streets, cars, players and PeerGates
 |                                                 | How                                        | Who can come in                                  | Runs                       |
 | ----------------------------------------------- | ------------------------------------------ | ------------------------------------------------ | -------------------------- |
 | [In a browser tab](#from-a-browser-tab)         | **Make your own** on the start page        | Anyone with the link                             | While the tab is open      |
-| [From a computer](#from-a-computer)             | `npm run host -- meadow`                   | Anyone with the address                          | While the command runs     |
+| [From a computer](#from-a-computer)             | `npm run host -- meadow`                   | Anyone with the link                             | While the command runs     |
 | [Central server](#from-a-central-server)        | `npm start`, with `--lan` for your Wi-Fi   | Anyone who can reach the server                  | While the server runs      |
 
 The same Realm file works in all three.
@@ -128,9 +134,8 @@ The same Realm file works in all three.
 3. Keep the tab open while they play. You may go on to other Realms yourself: yours stays open until the last friend has
    left it.
 
-The link starts with the address of the page you are on. A link to `localhost` works only on your own computer, so there
-Invite shows the address of the Realm instead. Friends can paste it into **Visit a friend's realm** on a page of their own.
-To send links, [put the page online](#put-the-page-online).
+The link works for everybody, even when you play on your own copy at `localhost`. Nobody else can open a page there, so
+the link leads your friends to the [public page][page], and from there straight into your tab.
 
 Your Realm is stored in this browser and opens in one tab at a time. **Save file** on the start page gives you a copy. Put
 that into the `realms` folder to edit it, or to host it with `npm run host -- <file name>`.
@@ -143,11 +148,12 @@ This keeps Realms open without a browser, a server or Rust. No port has to be op
 npm run host -- meadow island
 ```
 
-It prints an address for each Realm. Visitors paste it into **Visit a friend's realm**, or you send them the address of a
-page that is online with `#` and the Realm's address behind it:
+It prints an address and a link for each Realm. Send the link to your friends: it opens the Realm in their browser, on
+the [public page][page]. The address is for [PeerGates](docs/realm-files.md#addresses) that lead there.
 
 ```
-https://your-page.example/#p2p:meadow~kQ3...
+[meadow] open at  p2p:meadow~kQ3...
+[meadow] link     https://ernestgwilsonii.github.io/PeerRealms/#p2p:meadow~kQ3...
 ```
 
 The part after the `~` belongs to your computer and stays the same, because the key behind it is kept in
@@ -168,16 +174,19 @@ npm run realms -- share        # a temporary public https link; needs cloudflare
 - `share` uses a free [Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
   and stops when you press Ctrl+C. While it runs, anyone with the link can come in.
 - To run your own server for good, build it with `npm run build` and start
-  `target/release/peerrealms-server --proxy --port 7777` from the project folder, behind a web server on the same computer
-  that adds https and passes WebSockets on. `--help` lists the options.
+  `target/release/peerrealms-server --proxy --port 7777` from the project folder (in Command Prompt with backslashes),
+  behind a web server on the same computer that adds https and passes WebSockets on. nginx needs
+  [extra lines](https://nginx.org/en/docs/http/websocket.html) for that. Give it a host name of its own, because it does not
+  work in a subfolder. `--help` lists the options.
 - **Admin key.** Set the environment variable `PEERREALMS_ADMIN` to a secret of at least 8 characters before you start the
   server. On that server's page, open the browser's console, enter `localStorage.admin = 'your secret'` and reload. You can
   now remove what others built, and build in Realms whose rule is `host`.
 
 ### Put the page online
 
-Browsers allow peer-to-peer links only on a page with https, or on `localhost`. The page is a folder of plain files, so any
-static web host will do:
+The [public page][page] offers the Realms in this repository. A page of your own offers yours, and uses the relays and
+servers that you choose. Browsers allow peer-to-peer links only on a page with https, or on `localhost`. The page is a
+folder of plain files, so any static web host will do:
 
 ```bash
 npm run build:web              # makes the folder web/dist
@@ -186,20 +195,28 @@ npm run build:web              # makes the folder web/dist
 On GitHub it is free. In your fork, open the **Actions** tab and allow workflows. Open **Settings > Pages** and set
 **Source** to **GitHub Actions**. Then open **Actions > Publish to GitHub Pages** and press **Run workflow**.
 
-The page contains the Realms in your `realms` folder. Each visitor who opens one from the list gets a copy of their own, and
-an invite link brings people together in one.
+When your page is online, write its address into `page` in `web/public/network.json`, beginning with `https://`. The links
+that `npm run host` prints, and those from Invite at `localhost`, then lead there. Until then they lead to the public page,
+which has neither your models nor your changes.
+
+The page contains every Realm in your `realms` folder, unfinished ones too. It does not follow what you push: press
+**Run workflow** again to renew it. Each visitor who opens a Realm from the list gets a copy of their own, and an invite
+link brings people together in one.
 
 ### When someone cannot connect
 
 Most devices can connect directly. Some mobile and company networks forbid it, and people there need a TURN relay,
 which passes the traffic on. None is included. Add one to `iceServers` in `web/public/network.json`, as described
-[here](https://developer.mozilla.org/docs/Web/API/RTCIceServer), and build the page again. A Realm on a central server does
-not have this problem.
+[here](https://developer.mozilla.org/docs/Web/API/RTCIceServer), on the side that sits in the closed network. For a visitor
+that is the page they open, which has to be built again. For a host it is the copy that runs `npm run host`. Whoever opens
+the page can read this file, with the password in it. A Realm on a central server does not have this problem.
 
 Peers find each other through public [Nostr](https://nostr.com) relays. You can run your own with
 `npm run realms -- relay` and put its address into `relays` in the same file. A page with https may only use a secure
-address, such as `wss://relay.example.org`, so put the relay behind a web server that adds https. The page and `npm run host`
-must use the same relay. To depend on nobody else, change `iceServers` as well: it names STUN servers of Google and
+address, such as `wss://relay.example.org`, so put the relay behind a web server that adds https. If that runs on the same
+computer, set the environment variable `BIND` to `127.0.0.1`, so that nobody can go around it. The page and
+`npm run host` must use the same relay, so the links name yours. With a `ws://` relay, which such a page could not use, you
+get no link, only the address. To depend on nobody else, change `iceServers` as well: it names STUN servers of Google and
 Cloudflare.
 
 ## Make a Realm
@@ -240,6 +257,7 @@ build into its file. A Realm that you made in the browser is kept there.
 | `npm run host -- <realm> [more]`                 | Opens Realms from this computer, peer to peer                   |
 | `npm run realms -- new "Name" [--biome island]`  | Makes a Realm file                                              |
 | `npm run realms -- list`                         | Lists your Realms                                               |
+| `npm run realms -- check [realm]`                | Says what is wrong in your Realm files                          |
 | `npm run realms -- share`                        | Runs the server on a temporary public link                      |
 | `npm run realms -- relay [port]`                 | Runs your own meeting point for peers                           |
 | `npm run realms -- bots <address> [how many]`    | Sends test players somewhere                                    |
@@ -248,6 +266,31 @@ build into its file. A Realm that you made in the browser is kept there.
 | `npm test`                                       | For developers: runs every test. Needs Rust and a graphics card |
 
 The two dashes matter: they pass what follows on to the command. `npm link` gives you the shorter `realms <command>`.
+
+## Ask a coding agent
+
+This repository comes with skills: guides that show a coding agent how things are done here. With
+[Claude Code](https://claude.com/claude-code), start `claude` in the project folder and say in your own words what you
+want, for example:
+
+- "Start the game and show me Midtown."
+- "Make me a village in the snow with a frozen lake, and a gate to Midtown."
+- "My friend cannot get into my Realm."
+
+It picks the right skill by itself. You can also type a slash and its name.
+
+| Skill                                                          | What it is for                                                       |
+| -------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [`/run-peerrealms`](.claude/skills/run-peerrealms/SKILL.md)    | Starting the game, taking pictures of it, driving it with a script   |
+| [`/host-realms`](.claude/skills/host-realms/SKILL.md)          | Letting other people in, a page of your own, trouble with connecting |
+| [`/make-realm`](.claude/skills/make-realm/SKILL.md)            | Making and changing Realms                                           |
+| [`/add-models`](.claude/skills/add-models/SKILL.md)            | Adding 3D models, characters and photographed surfaces               |
+| [`/change-rules`](.claude/skills/change-rules/SKILL.md)        | Changing how people, cars and traffic move, and what a Realm can do  |
+| [`/change-looks`](.claude/skills/change-looks/SKILL.md)        | Changing light, weather, shapes, buttons and sound                   |
+| [`/verify`](.claude/skills/verify/SKILL.md)                    | Finding out whether a change works, and writing its test             |
+
+A skill is a text to read. Some have small scripts beside them, but no skill runs anything by itself.
+[AGENTS.md](AGENTS.md) leads other agents to them.
 
 ## Develop
 
@@ -273,6 +316,7 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
   somebody who knows a Realm's address and writes a program for it could, too. So do the STUN servers of Google and
   Cloudflare, which tell your device its own public address. You can choose others in `web/public/network.json`.
 - On a page without a central server, a Realm that you pick from the list runs in your own tab. That is opening one, too.
+- The public page is on GitHub Pages. GitHub sees and stores the IP address of whoever opens it.
 - A 3D model from another site tells that site the IP address of everyone who enters the Realm. Only whoever runs a Realm
   can add one.
 - There are no accounts, no tracking and no cookies. Your name, colour and character go to the host of every Realm you
@@ -285,16 +329,19 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
 | What you see                                          | What to do                                                                                                                              |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | PowerShell: "running scripts is disabled"             | Use Command Prompt, or type `npm.cmd` instead of `npm`                                                                                    |
-| `npm start` says that a port is taken                 | Something else uses 7777, perhaps PeerRealms in another window. Close it, or use `npm start -- --port 7800`                               |
+| `npm start` says that PeerRealms is already running   | Open the address in the message, or stop the other one with Ctrl+C in its window                                                          |
+| `npm start` says that a port is taken                 | Another program uses 7777. Close it, or use `npm start -- --port 7800`                                                                    |
 | Rust says that a linker was not found                 | It needs the C tools of your system. Ubuntu and Debian: `sudo apt install build-essential`. Mac: `xcode-select --install`. Windows: the Visual Studio C++ build tools, which the installer of Rust offers |
 | A phone on your Wi-Fi cannot open the page            | Use `npm start -- --lan`, allow the server in your firewall for private networks, and check that the phone is on the same Wi-Fi           |
-| **Create** works, but **Invite** does not on a phone  | The page was opened with http. Peer-to-peer links need https: [put the page online](#put-the-page-online)                                |
-| "That realm is not online"                            | Its host has closed it or lost the connection, or there is a typing mistake in the address                                               |
+| **Create** works, but **Invite** does not on a phone  | The page was opened with http. Peer-to-peer links need https: use the [public page][page], or [put your own online](#put-the-page-online)  |
+| "That realm is not online"                            | Its host has closed it, lost the connection or let the computer sleep, or there is a typing mistake in the address, where capitals count. If others get in, your network may block the relays: try another one. A page and a host of your own need the same `appId` and `relays` in `network.json` |
 | "...the networks blocked a direct connection"         | See [when someone cannot connect](#when-someone-cannot-connect)                                                                          |
 | "...its host did not answer"                          | Try again in a minute. If that does not help, reload the page, and ask the host to install the newest version                            |
 | It runs slowly                                        | Choose Medium or Low under Graphics in the menu. On a laptop, plug in the charger and let the browser use the stronger graphics card     |
 | The picture stays black or flickers                   | Add `?webgl` to the address, before the `#`, to use the older graphics path                                                              |
 | Changes to Rust code have no effect                   | Stop `npm start` with Ctrl+C and start it again. `npm run dev` compiles them by itself                                                   |
+| `git pull` refuses because of a file in `realms`      | Somebody has built in one of the examples. Copy that file to a new name, take the old one back with `git restore` and its path, and pull again |
+| `npm ci` stops with EPERM                             | PeerRealms is still running. Stop it, then type `npm ci` again                                                                            |
 
 Something else? [Open an issue](https://github.com/ernestgwilsonii/PeerRealms/issues) and say which device and browser you use.
 
@@ -307,3 +354,5 @@ Something else? [Open an issue](https://github.com/ernestgwilsonii/PeerRealms/is
 **PeerRealms**: Independent Worlds. Interconnected Experiences.
 
 *Peer to Peer. World to World.*
+
+[page]: https://ernestgwilsonii.github.io/PeerRealms/
