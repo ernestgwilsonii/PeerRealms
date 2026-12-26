@@ -6,7 +6,8 @@ import { Objects } from '../../../web/src/game/objects.ts'
 import { levels, type Quality } from '../../../web/src/game/quality.ts'
 import type { Thing } from '../../../web/src/game/types.ts'
 import { core, kinds } from '../../helpers/core.ts'
-import { arrive, cameraAt, drawn, gameFiles, modelFile, onCard, online, shaded, standIns } from './setup.ts'
+import { fence } from '../../helpers/fence.ts'
+import { arrive, cameraAt, drawn, gameFiles, modelFile, onCard, online, shaded, standIns, used } from './setup.ts'
 
 beforeEach(async () => {
   await standIns()
@@ -45,6 +46,11 @@ function open({ biome = 'meadow', night = 0, quality = levels.low as Quality } =
     pick(from: [number, number, number], to: [number, number, number], max = 40) {
       const start = new THREE.Vector3(...from)
       return objects.pick(start, new THREE.Vector3(...to).sub(start).normalize(), max)
+    },
+    /** How far you get from here to there before the rules say that something is in your way. */
+    bump(from: [number, number, number], to: [number, number, number], max = 40) {
+      const [x, y, z] = to.map((v, i) => v - from[i])
+      return client.ray(...from, x, y, z, max)[0]
     },
   }
 }
@@ -154,6 +160,19 @@ describe('things in a realm', () => {
     expect(colors()).toEqual(['2244ff'])
   })
 
+  test.each([
+    ['white', { color: '#ffffff' }, '#20242e'],
+    ['light grey', { color: '#a0a0a0' }, '#20242e'],
+    ['red', { color: '#ff5a3c' }, '#fff'],
+    ['black', { color: '#111111' }, '#fff'],
+    ['dark, because nobody chose a colour', {}, '#fff'],
+    ['white, because it has a photo and no colour', { material: 'brick' }, '#20242e'],
+  ])('have words that can be read when they are signs. This one is %s', async (_, board, ink) => {
+    await open().add({ id: 'a', kind: 'sign', text: 'Hello', ...board })
+    expect(used('fillText')).toEqual(['Hello'])
+    expect(used('fillStyle')).toEqual([ink])
+  })
+
   test('are made of plaster when nobody knows their material', async () => {
     const realm = open()
     await realm.add({ id: 'a', kind: 'box' })
@@ -215,6 +234,8 @@ describe('models from a file', () => {
     around.applyMatrix4(m)
     return [around.min, around.max].map(v => v.toArray().map(n => Math.round(n * 100) / 100))
   }
+  /** What takes a draw call. */
+  const calls = (realm: ReturnType<typeof open>) => realm.objects.group.children.filter(o => 'isInstancedMesh' in o)
 
   test('stand on their base, at their own height or the one asked for', async () => {
     const own = open()
@@ -233,27 +254,95 @@ describe('models from a file', () => {
     ])
   })
 
+  describe('that hold a part once and repeat it', () => {
+    const load = async (once: boolean) => {
+      const { buffer, byteOffset, byteLength } = await fence({ once })
+      return gltf.parseAsync(buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer, '')
+    }
+    beforeEach(async () => {
+      online({ 'models/once.glb': await load(true), 'models/each.glb': await load(false) })
+    })
+
+    test('look as if every copy were in the file, and take a single call', async () => {
+      const [once, each] = [open(), open()]
+      const pose: Partial<Thing> = { pos: [3, 1, -9], rot: [0, 40, 0], size: [0, 5, 0] }
+      await once.add({ id: 'a', kind: 'model', url: 'models/once.glb', ...pose })
+      await each.add({ id: 'a', kind: 'model', url: 'models/each.glb', ...pose })
+      const places = each.frame()
+      expect(places).toHaveLength(6)
+      expect(once.frame()).toEqual(places)
+      expect(calls(once)).toHaveLength(1)
+      once.objects.remove('a')
+      expect(once.frame()).toEqual([])
+    })
+
+    test('are not taken for many things because of that, or they would lose these parts in the distance', async () => {
+      const realm = open()
+      const add = (i: number) => realm.add({ id: `f${i}`, kind: 'model', url: 'models/once.glb', pos: [i, 0, 0] })
+      for (let i = 0; i < 5; i++) await add(i)
+      expect(realm.frame(500)).toHaveLength(5 * 6)
+      for (let i = 5; i < 30; i++) await add(i)
+      expect(realm.frame(500)).toEqual([])
+      expect(realm.frame()).toHaveLength(30 * 6)
+    })
+  })
+
   test('that do not load leave everything else in place', async () => {
     const warn = vi.spyOn(console, 'warn').mockReturnValue()
     const realm = open()
-    await realm.add({ id: 'a', kind: 'model', url: 'models/gone.glb' })
-    await realm.add({ id: 'b', kind: 'box', pos: [2, 0, 0] })
+    // Without all three numbers people walk through it.
+    await realm.add({ id: 'a', kind: 'model', url: 'models/gone.glb', size: [3, 5, 0] })
+    await realm.add({ id: 'b', kind: 'sphere', pos: [2, 0, 0] })
     expect(realm.frame()).toEqual([[2, 0, 0]])
+    expect(calls(realm)).toHaveLength(1)
     expect(warn).toHaveBeenCalledWith('model did not load:', 'models/gone.glb')
   })
 
-  test('that arrive too late are not put up any more', async () => {
-    let come = (_: unknown) => {}
-    vi.mocked(gltf.loadAsync).mockReturnValue(
-      new Promise(done => {
-        come = done as typeof come
-      }),
-    )
+  test('that do not load, but are solid, are a plain box where you bump into them', async () => {
+    const warn = vi.spyOn(console, 'warn').mockReturnValue()
+    const realm = open()
+    const pose: Partial<Thing> = { pos: [3, 1, -9], rot: [10, 30, 20], size: [6, 3, 4] }
+    await realm.add({ id: 'a', kind: 'model', url: 'models/gone.glb', ...pose })
+    realm.frame()
+    const sides: [number, number, number][] = [
+      [3, 2, 0],
+      [20, 2, -9],
+      [3, 20, -9],
+    ]
+    for (const from of sides) {
+      const way = realm.bump(from, [3, 2, -9])
+      expect(way).toBeGreaterThan(5)
+      expect(realm.pick(from, [3, 2, -9])).toEqual({ id: 'a', distance: expect.closeTo(way, 3) })
+    }
+    expect(warn).toHaveBeenCalledWith('model did not load:', 'models/gone.glb')
+    realm.objects.remove('a')
+    expect(realm.frame()).toEqual([])
+  })
+
+  test('that should be the post of a lamp, but do not load, leave an ordinary lamp where the solid post is', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    const realm = open()
+    const thing: Partial<Thing> = { kind: 'lamp', pos: [0, 0, -9], size: [0.9, 6, 0.5] }
+    await realm.add({ ...thing, id: 'a' })
+    const plain = realm.frame()
+    await realm.add({ ...thing, id: 'a', url: 'models/gone.glb' })
+    expect(realm.frame()).toEqual(plain)
+    // Beside its thin post there is nothing to bump into, and nothing to see.
+    expect(realm.bump([0.3, 2, 0], [0.3, 2, -20], 12)).toBeUndefined()
+    expect(realm.pick([0.3, 2, 0], [0.3, 2, -20], 12)).toBeUndefined()
+  })
+
+  test.each(['arrive', 'fail'])('that %s too late are not put up any more', async end => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    const file = Promise.withResolvers<never>()
+    vi.mocked(gltf.loadAsync).mockReturnValue(file.promise)
+    const slow: Partial<Thing> = { id: 'a', kind: 'model', url: `models/${end}.glb`, size: [2, 2, 2] }
     const [removed, left] = [open(), open()]
-    for (const realm of [removed, left]) await realm.add({ id: 'a', kind: 'model', url: 'models/slow.glb' })
+    for (const realm of [removed, left]) await realm.add(slow)
     removed.objects.remove('a')
     left.objects.dispose()
-    come(modelFile(['slow']))
+    if (end === 'arrive') file.resolve(modelFile(['slow']) as never)
+    else file.reject(new Error('404'))
     await arrive()
     expect(removed.frame()).toEqual([])
     expect(left.frame()).toEqual([])

@@ -25,12 +25,13 @@ test.each(models)('%s can be drawn as many copies, each in its own size and pose
   expect(parts.length).toBeGreaterThan(0)
   const drawn = new THREE.Box3()
   const corner = new THREE.Vector3()
-  for (const { geometry, matrix } of parts) {
+  for (const { geometry, matrices } of parts) {
     // three.js draws copies neither with bones nor with shapes that change: the whole picture would stay black.
     expect(geometry.morphAttributes).toEqual({})
     const { position } = geometry.attributes
-    for (let i = 0; i < position.count; i++)
-      drawn.expandByPoint(corner.fromBufferAttribute(position, i).applyMatrix4(matrix))
+    for (const matrix of matrices)
+      for (let i = 0; i < position.count; i++)
+        drawn.expandByPoint(corner.fromBufferAttribute(position, i).applyMatrix4(matrix))
   }
   const [low, high] = corners(box)
   expect(high[1]).toBeGreaterThan(low[1])

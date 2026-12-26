@@ -153,7 +153,7 @@ function names() {
   const c = document.createElement('canvas')
   c.width = 512
   c.height = 64 * NAMES.length
-  const g = c.getContext('2d')!
+  const g = c.getContext('2d', { willReadFrequently: true })! // see lettering()
   g.fillStyle = '#000'
   g.fillRect(0, 0, c.width, c.height)
   g.fillStyle = '#fff'

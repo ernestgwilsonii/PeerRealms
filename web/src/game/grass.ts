@@ -172,7 +172,7 @@ export class Grass {
         g.fill()
       } else if (['cylinder', 'bounce', 'rock', 'sphere'].includes(t.kind)) {
         g.beginPath()
-        g.ellipse(0, 0, w / 2, (t.kind === 'rock' ? d : w) / 2, 0, 0, 7)
+        g.ellipse(0, 0, w / 2, d / 2, 0, 0, 7)
         g.fill()
       } else g.fillRect(-w / 2, -d / 2, w, d)
     }

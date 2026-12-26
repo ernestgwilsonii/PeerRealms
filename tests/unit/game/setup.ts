@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { cameraPosition, normalWorldGeometry, positionWorld } from 'three/tsl'
 import * as THREE from 'three/webgpu'
 import { vi } from 'vitest'
 import { loadPeople } from '../../../web/src/game/avatars.ts'
@@ -254,23 +255,42 @@ const sums: Record<string, (a: number, b: number, c: number) => number> = {
   '+': (a, b) => a + b,
   '-': (a, b) => a - b,
   '*': (a, b) => a * b,
+  '/': (a, b) => a / b,
   '%': (a, b) => a - b * Math.floor(a / b),
   abs: Math.abs,
+  max: (a, b) => Math.max(a, b),
   step: (edge, v) => (v < edge ? 0 : 1),
+  smoothstep: (from, to, v) => THREE.MathUtils.smoothstep(v, from, to),
+  oneMinus: a => 1 - a,
   mix: (a, b, k) => a + (b - a) * k,
 }
 
 /**
  * The colour that a shader makes of these attributes, as red, green and blue. Works it out one step after the
- * other, and knows only the steps that a test has needed so far.
+ * other, and knows only the steps that a test has needed so far. Every picture it reads is `plain` all over.
+ * `at` is where it is in the Realm. It is level there, and you look from close by.
  */
-export function shade(node: any, attributes: Record<string, number> = {}): number[] {
+export function shade(
+  node: any,
+  attributes: Record<string, number> = {},
+  plain: number[] = [],
+  at = new THREE.Vector3(),
+): number[] {
+  if (node.isTextureNode) return plain
+  if (node === positionWorld || node === cameraPosition) return at.toArray()
+  if (node === normalWorldGeometry) return [0, 1, 0]
+  if (node.type === 'ConvertNode') return shade(node.node, attributes, plain, at)
+  if (node.type === 'SplitNode') {
+    const whole = shade(node.node, attributes, plain, at)
+    return [0, 1, 2].map(i => whole['xyz'.indexOf(node.components[i] ?? node.components[0])])
+  }
   const value = node.type === 'AttributeNode' ? attributes[node.getAttributeName()] : node.value
-  if (value !== undefined) return value.isColor ? value.toArray() : [value, value, value]
+  if (value !== undefined) return value.toArray?.() ?? [value, value, value]
   const step = node.op ?? node.method
+  const parts = [node.aNode, node.bNode, node.cNode].filter(Boolean).map(n => shade(n, attributes, plain, at))
+  if (step === 'length') return Array(3).fill(Math.hypot(...parts[0]))
   const sum = sums[step]
   if (!sum) throw new Error(`shade() does not know the step "${step}" yet`)
-  const parts = [node.aNode, node.bNode, node.cNode].filter(Boolean).map(n => shade(n, attributes))
   return [0, 1, 2].map(i => sum(parts[0][i], parts[1]?.[i], parts[2]?.[i]))
 }
 

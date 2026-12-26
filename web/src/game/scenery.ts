@@ -39,12 +39,13 @@ export class Scenery {
   sun = new THREE.DirectionalLight(0xffffff, 3)
   /** 0 by day, 1 at night. */
   night: number
+  /** How much of the light is lost on each metre. */
+  haze = uniform(0.001)
   private biome: Biome
   private sunDir = new THREE.Vector3()
   private fill = new THREE.HemisphereLight(0xffffff, 0x445533, 0.4)
   private scene: THREE.Scene
   private renderer: THREE.WebGPURenderer
-  private haze = uniform(0.001)
   /** Light of a sky covered in cloud. */
   private grey = uniform(new THREE.Color())
   private base = { sun: 1, fill: 1, env: 1, haze: 0.001, exposure: 0.6 }
@@ -103,8 +104,10 @@ export class Scenery {
       this.sun.intensity = 3.6 - low * 1.1
     }
     this.fill.color.set(this.night > 0.5 ? 0x4a5f9a : 0xcfe4ff)
-    this.fill.groundColor.set(this.biome.tint).multiplyScalar(0.35)
-    this.fill.intensity = this.night > 0.5 ? 2.4 : 0.45 + low * 0.9
+    // The night sky lets you see where you walk, also on dark grass with no lamp near. The ground throws little of it
+    // back, so that walls stay dark around their windows.
+    this.fill.groundColor.set(this.biome.tint).multiplyScalar(this.night > 0.5 ? 0.11 : 0.35)
+    this.fill.intensity = this.night > 0.5 ? 7.5 : 0.45 + low * 0.9
     this.base.sun = this.sun.intensity
     this.base.fill = this.fill.intensity
     // Eyes adjust: a low sun or night is dim, not black.
@@ -198,8 +201,11 @@ export class Scenery {
     ).level(0).rgb
     if (this.biome === biomes.desert) tone = mix(tone, color(0xe8c79a).mul(0.8), 0.35)
     if (realm.sky.tint) tone = mix(tone, color(realm.sky.tint), 0.6)
-    // Towards the sun the sky is far brighter than haze should be.
-    tone = tone.div(tone.r.max(tone.g).max(tone.b).mul(0.9).add(1)).mul(0.95)
+    // Towards the sun the sky is far brighter than haze should be, so all three colours lose as much as the strongest.
+    // Around sunrise and sunset that would leave deep orange where the sky looks pale: there each loses by itself.
+    const strongest = vec3(tone.r.max(tone.g).max(tone.b))
+    const pale = THREE.MathUtils.clamp(1 - (height * 4) ** 2, 0, 1)
+    tone = tone.div(mix(strongest, tone, pale).mul(0.9).add(1)).mul(0.95)
     tone = mix(tone, this.grey, air.cloud).add(air.flash.mul(0.25))
     const f = realm.sky.fog
     this.base.haze = f * 0.0004 + f * f * 0.006

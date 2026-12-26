@@ -5,9 +5,10 @@ import { ground } from '../../../web/src/game/ground.ts'
 import { levels } from '../../../web/src/game/quality.ts'
 import { Scenery } from '../../../web/src/game/scenery.ts'
 import type { Thing } from '../../../web/src/game/types.ts'
+import { water } from '../../../web/src/game/water.ts'
 import { air } from '../../../web/src/game/weather.ts'
 import { core } from '../../helpers/core.ts'
-import { painted, realmOf, renderer, standIns } from './setup.ts'
+import { painted, realmOf, renderer, shade, standIns } from './setup.ts'
 
 beforeEach(standIns)
 afterEach(() => {
@@ -44,6 +45,43 @@ describe('the light', () => {
     expect(sun(12, 'clear')).toBeGreaterThan(sun(0, 'clear'))
     expect(sun(12, 'storm')).toBeLessThan(sun(12, 'clear') / 2)
   })
+
+  test('is weaker at night than at dusk, but strong enough to see where you walk', () => {
+    /** On level ground with no lamp near. The sun and the moon are too low to add much to it. */
+    const onGround = (time: number) => {
+      const { realm, heights } = look({ sky: { time } })
+      const card = renderer()
+      const s = new Scenery(new THREE.Scene(), card, realm, heights, levels.low)
+      s.follow(new THREE.Vector3(), 1 / 60, new THREE.Vector3(), () => false)
+      const fill = s.group.children.find(o => o instanceof THREE.HemisphereLight)!
+      const [red, green, blue] = fill.color.toArray()
+      return (0.21 * red + 0.72 * green + 0.07 * blue) * fill.intensity * card.toneMappingExposure
+    }
+    expect(onGround(22)).toBeLessThan(onGround(17.9))
+    expect(onGround(22)).toBeGreaterThan(onGround(17.9) / 2)
+  })
+})
+
+describe('the haze', () => {
+  /** Its colour in front of a sky that has this colour at the horizon. */
+  const haze = (time: number, sky: number[]) => {
+    const { realm, heights } = look({ sky: { time } })
+    const scene = new THREE.Scene()
+    const me = new THREE.Vector3()
+    new Scenery(scene, renderer(), realm, heights, levels.low).follow(me, 1 / 60, me, () => false)
+    return shade((scene.fogNode as any).rawInputs[0], {}, sky)
+  }
+
+  test('is as blue as the sky at noon', () => {
+    const [red, green, blue] = haze(12, [5, 10, 13])
+    expect(red / blue).toBeCloseTo(5 / 13)
+    expect(green / blue).toBeCloseTo(10 / 13)
+  })
+
+  test('is pale towards the evening sun, where the sky is so bright that the screen shows it nearly white', () => {
+    const [red, , blue] = haze(17.9, [21, 4.4, 1.8])
+    expect(blue).toBeGreaterThan(red / 2)
+  })
 })
 
 test('fog hides what is far away, which you see on a clear day', () => {
@@ -61,6 +99,38 @@ test('fog hides what is far away, which you see on a clear day', () => {
     return found[0]
   }
   expect(thickness('fog')).toBeGreaterThan(thickness('clear') * 10)
+})
+
+describe('in the rain', () => {
+  /** How rough a surface is at this height, from 0, a mirror, to 1. */
+  const roughness = (surface: THREE.Material, y = 0) =>
+    shade((surface as THREE.MeshStandardNodeMaterial).roughnessNode, {}, [1, 1, 1], new THREE.Vector3(0, y, 0))[0]
+  /** The same on a dry day with a clear sky, and in a storm that has lasted for a while. */
+  const dryAndWet = (what: () => number) =>
+    [0, 1].map(value => {
+      air.cloud.value = air.wet.value = value
+      return what()
+    })
+  afterEach(() => {
+    air.cloud.value = air.wet.value = 0
+  })
+
+  test('puddles mirror the sky, but there are none on the bed of a lake', () => {
+    const { realm, heights } = look({ terrain: { water: 1 } })
+    const [land] = ground(realm, heights, levels.low, 0)
+    const at = (y: number) => dryAndWet(() => roughness(land.material as THREE.Material, y))
+    const [dry, wet] = at(2)
+    expect(dry).toBeGreaterThan(0.9)
+    expect(wet).toBeLessThan(0.1)
+    const [, bed] = at(0)
+    expect(bed).toBeGreaterThan(0.5)
+  })
+
+  test('the sea is no mirror, because it can only show the sun of a clear day', () => {
+    const [clear, covered] = dryAndWet(() => roughness(water(realmOf({}), new THREE.Texture(), 0).material))
+    expect(clear).toBeLessThan(0.1)
+    expect(covered).toBeGreaterThan(0.5)
+  })
 })
 
 describe('after a walk of 200 metres', () => {
@@ -155,6 +225,7 @@ describe('grass', () => {
       { ...floor, id: 'floor', pos: [10, 0.2, -20] },
       { ...floor, id: 'bridge', pos: [0, 4, 0] },
       { id: 'gate', kind: 'peergate', pos: [-5, 0, 30], size: [3, 4, 0.4] },
+      { id: 'rug', kind: 'cylinder', pos: [20, 0.1, 5], size: [4, 0.2, 2] },
       { id: 'tree', kind: 'tree', pos: [7, 0, 7] },
     ] as unknown as Thing[]
     painted.length = 0
@@ -166,8 +237,10 @@ describe('grass', () => {
       ...[
         [10, -20],
         [-5, 30],
+        [20, 5],
       ].map(p => p.map(v => 256 + v * 5.12)),
     ])
     expect(painted).toContainEqual(['fillRect', -2, -3, 4, 6])
+    expect(painted).toContainEqual(['ellipse', 0, 0, 2, 1, 0, 0, 7])
   })
 })

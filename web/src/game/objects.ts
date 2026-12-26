@@ -9,7 +9,7 @@ import { Car, Fleet } from './cars.ts'
 import { erase } from './drop.ts'
 import { loadModel } from './gltf.ts'
 import type { Spot } from './horizon.ts'
-import { lettering } from './label.ts'
+import { inkOn, lettering } from './label.ts'
 import { defaults, isPhoto, material, surfaceOf } from './materials.ts'
 import { PeerGate } from './peergate.ts'
 import type { Quality } from './quality.ts'
@@ -119,7 +119,7 @@ export class Objects {
         break
       case 'sign':
         this.put(t.id, 'box', 'plaster', m, tint)
-        if (t.text) this.write(t.id, t.text, at, rot, size)
+        if (t.text) this.write(t.id, lettering(t.text, { color: inkOn(tint) }), at, rot, size)
         break
       case 'peergate': {
         const p = new PeerGate(t)
@@ -169,18 +169,18 @@ export class Objects {
   }
 
   private lamp(t: Thing, at: THREE.Vector3, rot: THREE.Quaternion, height: number, tint: string) {
-    if (t.url) this.model(t, at, rot, height)
-    else {
+    const plain = () => {
       const m = new THREE.Matrix4().compose(at, rot, new THREE.Vector3(height, height, height))
       this.put(t.id, 'pole', 'metal', m, '#3a3d45')
       this.put(t.id, 'bulb', 'glow', m, tint, false)
     }
+    if (t.url) this.model(t, at, rot, height, plain)
+    else plain()
     this.bulbs.set(t.id, new THREE.Vector3(at.x, at.y + height * 0.94, at.z))
   }
 
   /** Words on both sides of a sign. */
-  private write(id: string, text: string, at: THREE.Vector3, rot: THREE.Quaternion, size: THREE.Vector3) {
-    const map = lettering(text)
+  private write(id: string, map: THREE.CanvasTexture, at: THREE.Vector3, rot: THREE.Quaternion, size: THREE.Vector3) {
     const w = Math.min(size.x * 0.92, (size.y * 0.8 * map.image.width) / map.image.height)
     const sheet = new THREE.PlaneGeometry(w, (w * map.image.height) / map.image.width)
     const ink = new THREE.MeshBasicNodeMaterial({ map, transparent: true })
@@ -196,8 +196,11 @@ export class Objects {
     this.group.add(both)
   }
 
-  /** Repeated models are drawn together too, one draw call per part. */
-  private model(t: Thing, at: THREE.Vector3, rot: THREE.Quaternion, height: number) {
+  /**
+   * Repeated models are drawn together too, one draw call per part. If the file does not come, `instead` puts something
+   * else there.
+   */
+  private model(t: Thing, at: THREE.Vector3, rot: THREE.Quaternion, height: number, instead?: () => void) {
     const url = t.url!
     loadModel(url)
       .then(({ parts, box }) => {
@@ -213,12 +216,23 @@ export class Objects {
         const shadow = tall > 1.5 || this.quality.name === 'high'
         const [small, large] = { low: [45, 90], medium: [60, 130], high: [110, 190] }[this.quality.name]
         const reach = tall > 3 ? large : small
-        parts.forEach((p, i) => {
-          const item = { id: t.id, matrix: place.clone().multiply(p.matrix), color: new THREE.Color(1, 1, 1) }
-          this.insert(`${url}|${i}`, item, () => new Batch(this.group, p.geometry, p.material, shadow, reach))
+        parts.forEach(({ geometry, material, matrices }, i) => {
+          const make = () => new Batch(this.group, geometry, material, shadow, reach, matrices.length)
+          for (const m of matrices) {
+            const item = { id: t.id, matrix: place.clone().multiply(m), color: new THREE.Color(1, 1, 1) }
+            this.insert(`${url}|${i}`, item, make)
+          }
         })
       })
-      .catch(() => console.warn('model did not load:', url))
+      .catch(() => {
+        console.warn('model did not load:', url)
+        if (this.things.get(t.id) !== t || this.gone) return
+        if (instead) return instead()
+        // With a full size it is solid all the same, and nobody should bump into something they cannot see.
+        if (!t.size?.every(Boolean)) return
+        const m = new THREE.Matrix4().compose(at, rot, new THREE.Vector3(...t.size))
+        this.put(t.id, 'box', 'plaster', m.multiply(new THREE.Matrix4().makeTranslation(0, 0.5, 0)), defaults.box)
+      })
   }
 
   private put(id: string, geo: ShapeName, mat: string, matrix: THREE.Matrix4, tint: string, shadow = true) {

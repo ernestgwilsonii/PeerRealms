@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { levels } from '../../../web/src/game/quality.ts'
 import { air, forecast, Weather, WeatherSound } from '../../../web/src/game/weather.ts'
 import { newRealm } from '../../../web/src/shared/new-realm.ts'
-import { realmOf, silentAudio } from './setup.ts'
+import { realmOf, shade, silentAudio } from './setup.ts'
 
 /** Seconds on the clock when these tests begin: the start of a spell of weather. */
 const NOON = 1_700_000_100
@@ -149,6 +149,29 @@ describe('in the realm', () => {
     expect(drops('clear').visible).toBe(false)
     expect(drops('rain').visible).toBe(true)
     expect(drops('storm').count).toBeGreaterThan(drops('rain').count)
+  })
+
+  test.each([
+    ['flakes', 'snow', 0.25],
+    ['drops', 'rain', 0.08],
+  ])('%s stand out from the ground, also when hardly any light comes from the sky', (_, weather, least) => {
+    const { group } = new Weather(realm(weather), levels.low, uniform(new THREE.Color(0x232c44)))
+    const { colorNode } = (group.children[0] as THREE.Mesh).material as THREE.MeshBasicNodeMaterial
+    expect(Math.min(...shade(colorNode))).toBeGreaterThan(least)
+  })
+
+  test('the wind carries drops and flakes on, and does not throw them when it changes', () => {
+    for (const kind of ['rain', 'snow']) {
+      const { weather, stay } = visitor(realm(kind))
+      const { positionNode } = (weather.group.children[0] as THREE.Mesh).material as THREE.MeshBasicNodeMaterial
+      const parts = new Set<unknown>()
+      positionNode!.traverse(part => parts.add(part))
+      expect(parts.has(air.blown), kind).toBe(true)
+      const before = air.blown.value
+      stay(10)
+      // As far as this wind comes in ten seconds, whatever the clock says.
+      expect(air.blown.value - before).toBeCloseTo(10 * air.wind.value)
+    }
   })
 
   test('a roof keeps the rain off, and is looked for only a few times a second', () => {

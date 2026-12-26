@@ -30,6 +30,8 @@ export const air = {
   rain: uniform(0),
   snow: uniform(0),
   wind: uniform(0.3),
+  /** How far the wind has carried what falls. Wind times clock would leap whenever the wind changes. */
+  blown: uniform(0),
   /** How wet the ground is, and how white. Both lag behind the sky. */
   wet: uniform(0),
   white: uniform(0),
@@ -133,14 +135,14 @@ export class Weather {
     const id = instanceIndex.toFloat()
     const h = (n: number) => hash(id.add(n * 7919))
     const speed = snow ? h(4).mul(0.6).add(0.9) : h(4).mul(3).add(10)
-    const lean = snow ? vec2(0.5, 0.2).mul(air.wind) : vec2(2.6, 1.1).mul(air.wind)
+    const downwind = snow ? vec2(0.5, 0.2) : vec2(2.6, 1.1)
     const drift = snow
       ? vec2(sin(time.mul(0.9).add(h(5).mul(40))), sin(time.mul(0.7).add(h(6).mul(40)))).mul(0.35)
       : vec2(0)
     const xz: any = mod(
       vec2(h(1), h(2))
         .mul(2 * R)
-        .add(lean.mul(time))
+        .add(downwind.mul(air.blown))
         .add(drift)
         .sub(cameraPosition.xz),
       2 * R,
@@ -158,21 +160,26 @@ export class Weather {
       .smoothstep(0.5, 1.4)
       .mul(far.smoothstep(R * 0.75, R).oneMinus())
       .mul(xz.sub(cameraPosition.xz).length().step(air.shelter.mul(9)))
+    // Both keep some light at night. Without it flakes look like soot in front of the ground, and nobody sees the rain.
     if (snow) {
       const right = away.cross(vec3(0, 1, 0)).normalize(),
         up = right.cross(away).normalize()
       const size = h(7).mul(0.035).add(0.022).mul(show)
       m.positionNode = at.add(right.mul(p.x.mul(size))).add(up.mul(p.y.sub(0.5).mul(size)))
       m.opacityNode = uv().sub(0.5).length().smoothstep(0.2, 0.5).oneMinus().mul(0.9)
-      m.colorNode = light.mul(1.5)
+      m.colorNode = light.mul(1.5).max(vec3(0.3, 0.35, 0.5))
     } else {
+      const lean = downwind.mul(air.wind)
       const fall = vec3(lean.x, speed.negate(), lean.y).normalize()
       const right = away.cross(fall).normalize()
       m.positionNode = at
         .add(right.mul(p.x.mul(far.mul(0.0016).add(0.006)).mul(show)))
         .sub(fall.mul(p.y.mul(0.5).mul(show)))
       m.opacityNode = uv().y.mul(uv().y.oneMinus()).mul(4).mul(float(0.3))
-      m.colorNode = light.mul(1.35).add(0.03)
+      m.colorNode = light
+        .mul(1.35)
+        .add(0.03)
+        .max(vec3(0.1, 0.12, 0.17))
     }
     // Leave the shapes behind alone, or the corner shadows would treat every drop as solid.
     m.mrtNode = mrt({ normal: vec4(0), emissive: vec4(0) })
@@ -197,6 +204,7 @@ export class Weather {
     air.rain.value = s.rain
     air.snow.value = s.snow
     air.wind.value = s.wind
+    air.blown.value += s.wind * dt
     this.fog = s.fog
     this.first = false
 

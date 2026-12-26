@@ -41,7 +41,7 @@ export const defaults: Record<string, string> = {
 /** Surfaces the shader makes up by itself. */
 const painted = ['plaster', 'metal', 'glass', 'glow', 'wood', 'stone', 'leaves', 'crate', 'orb', 'pad', 'ball']
 /** Photo-scanned surfaces: metres per repeat, and how shiny. Files are in textures/. */
-const photos: Record<string, { every: number; metal?: number; lawn?: boolean }> = {
+export const photos: Record<string, { every: number; metal?: number; lawn?: boolean }> = {
   lawn: { every: 5, lawn: true },
   brick: { every: 2.4 },
   concrete: { every: 3 },

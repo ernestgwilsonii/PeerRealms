@@ -7,10 +7,17 @@ interface Style {
   bg?: string
 }
 
+/** The colour of words on such a board: dark on a bright one, white on a dark one. */
+export function inkOn(board: string) {
+  const { r, g, b } = new THREE.Color(board)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? '#20242e' : '#fff'
+}
+
 /** Words as a picture, cut to their length. */
 export function lettering(text: string, { color = '#fff', bg }: Style = {}) {
   const c = document.createElement('canvas')
-  const g = c.getContext('2d')!
+  // This lets the processor draw it. Some graphics chips, such as those of Intel, lose parts of letters.
+  const g = c.getContext('2d', { willReadFrequently: true })!
   const px = 44
   const font = `600 ${px}px system-ui, sans-serif`
   g.font = font

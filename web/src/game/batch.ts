@@ -12,7 +12,7 @@ export interface Item {
 
 const nowhere = new THREE.Matrix4().makeScale(0, 0, 0)
 
-/** So few are always drawn. */
+/** So few things are always drawn. */
 const FEW = 24
 /** After so many metres it looks again at which are near. */
 const LOOK_AGAIN = 10
@@ -30,6 +30,8 @@ export class Batch {
   private shadow: boolean
   /** Small things further off than this are not drawn. */
   private reach: number
+  /** How many copies each thing has of this shape. */
+  private each: number
   private seen = new THREE.Vector3(1e9, 0, 0)
   /** How many of the shown ones are near enough for their shadow to be seen. */
   private near = 0
@@ -40,8 +42,10 @@ export class Batch {
     material: THREE.Material,
     shadow: boolean,
     reach = Infinity,
+    each = 1,
   ) {
     this.reach = reach
+    this.each = each
     this.parent = parent
     this.geometry = geometry
     this.material = material
@@ -59,7 +63,7 @@ export class Batch {
   }
 
   sync(eye: THREE.Vector3) {
-    const many = this.reach < Infinity && this.items.length > FEW
+    const many = this.reach < Infinity && this.items.length > FEW * this.each
     if (many && this.seen.distanceTo(eye) > LOOK_AGAIN) this.dirty = true
     if (!this.dirty) return
     this.dirty = false

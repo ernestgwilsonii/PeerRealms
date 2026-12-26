@@ -112,6 +112,8 @@ function surface(realm: RealmFile, q: Quality, night: number) {
     pool = still.smoothstep(start, start.add(0.32)).mul(flat).mul(air.wet.smoothstep(0, 0.2))
     pool = pool.mul(away.smoothstep(50, 190).mul(0.85).oneMinus())
     if (past) pool = pool.mul(past.oneMinus())
+    // Through shallow water you would see puddles on its bed.
+    if (realm.terrain.water > -50) pool = pool.mul(positionWorld.y.step(realm.terrain.water))
     const dry = float(city ? 0.88 : 0.95)
     m.roughnessNode = mix(mix(dry, float(city ? 0.5 : 0.7), air.wet), float(0.06), pool)
     m.colorNode = mix(
