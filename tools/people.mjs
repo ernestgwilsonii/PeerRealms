@@ -193,6 +193,8 @@ async function person(id, name) {
     0.03,
   )
   const light = prim.clone().setIndices(acc('SCALAR', new Uint16Array(far)))
+  // With one list of bones for both, quantize() would sort it twice, and clothes tear where knees and elbows bend.
+  light.setAttribute('JOINTS_0', prim.getAttribute('JOINTS_0').clone())
   root.addChild(doc.createNode('far').setMesh(doc.createMesh('far').addPrimitive(light)).setSkin(skin))
   await doc.transform(quantize({ quantizePosition: 14, quantizeTexcoord: 14, quantizeNormal: 10 }))
   await save(doc, `${id}.glb`)
