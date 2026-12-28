@@ -173,7 +173,7 @@ export class MouseControl {
       this.stir(dx, dy)
     } else if (drags && drags.round === this.intents.round && e.buttons & 1) {
       const { width, height } = desk.stage()
-      look.drag(e.clientX - drags.x, e.clientY - drags.y, width, height, 'mouse')
+      look.pull(e.clientX - drags.x, e.clientY - drags.y, width, height)
       Object.assign(drags, { x: e.clientX, y: e.clientY })
     }
   }

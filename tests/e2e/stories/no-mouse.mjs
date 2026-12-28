@@ -106,6 +106,8 @@ export default async function noMouse({ check, join, picture }) {
   check('a click places nothing by accident', await things(there))
   await keyboard.press('KeyF')
   check('F places what you build', await things(there + 1))
+  // Nobody can point at it before it is drawn.
+  await wait(200)
   await keyboard.press('KeyX')
   check('and X takes it away', await things(there))
   await keyboard.press('KeyB')

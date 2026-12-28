@@ -10,7 +10,7 @@ import { Interact } from '../../../web/src/app/interact.ts'
 import { Sheet } from '../../../web/src/app/sheet.ts'
 import type { Travel } from '../../../web/src/app/travel.ts'
 import type { Controls } from '../../../web/src/input/controls.ts'
-import { Armoury, type Player } from '../../fixtures/armoury.ts'
+import { Armoury, type Player } from '../../../web/src/practice/armoury.ts'
 import { ground, press, release } from '../input/setup.ts'
 import { controlsOfPage, openPage, walking } from './setup.ts'
 
@@ -77,7 +77,11 @@ describe('what you carry', () => {
   it('is in groups, with how many there are, what is in your hands and which quick slot it has', () => {
     bag.show()
     expect([title(), groups()]).toEqual(['What you carry', ['Weapons', 'Supplies', 'Things', 'Chest']])
-    expect(words()).toEqual([['Pistol', 'Quick slot 1 · In your hands'], ['Rifle', 'Quick slot 2'], ['Bow']])
+    expect(words()).toEqual([
+      ['Pistol', 'Quick slot 1 · In your hands'],
+      ['Rifle', 'Quick slot 2'],
+      ['Bow', 'Quick slot 3'],
+    ])
     expect(marked()).toBe('Pistol')
     sheet.turn(1)
     expect(words()).toEqual([['rounds × 60'], ['apples × 6']])
@@ -216,9 +220,10 @@ describe('what you part with', () => {
 describe('a quick slot', () => {
   it('says what is in it, and takes what you give it', async () => {
     await go('Bow', 'Give it a quick slot')
-    const free = [3, 4, 5, 6, 7, 8, 9, 10].map(n => [`Quick slot ${n}`, 'Empty'])
+    const free = [4, 5, 6, 7, 8, 9, 10].map(n => [`Quick slot ${n}`, 'Empty'])
+    const taken = ['Pistol', 'Rifle', 'Bow'].map((name, i) => [`Quick slot ${i + 1}`, `Now: ${name}`])
     expect(title()).toBe('Bow: which slot?')
-    expect(words()).toEqual([['Quick slot 1', 'Now: Pistol'], ['Quick slot 2', 'Now: Rifle'], ...free])
+    expect(words()).toEqual([...taken, ...free])
     await tap('Quick slot 10')
     expect(asked()).toEqual([{ action: 'assign', id: 'bow', slot: 10 }])
     expect([title(), words()[2]]).toEqual(['What you carry', ['Bow', 'Quick slot 10']])
@@ -295,7 +300,7 @@ describe('a quick slot', () => {
     await tap('2. Rifle')
     bag.slots()
     await tap('1. Pistol')
-    expect([sheet.open, words().map(([, why]) => why)]).toEqual([true, ['One moment', 'One moment']])
+    expect([sheet.open, words().map(([, why]) => why)]).toEqual([true, Array(3).fill('One moment')])
   })
 })
 

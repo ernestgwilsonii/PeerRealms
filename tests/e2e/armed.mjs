@@ -1,13 +1,14 @@
 /**
- * Weapons, a bag, a door and things that lie on top of each other. No Realm has any of this yet, so the page gets the
- * small armoury of the tests in place of one: `realm`, and `hands` for whoever plays in this window.
+ * Weapons, a bag, a door and things that lie on top of each other, all of them within reach of each other. No Realm is
+ * built that way, so the page gets the armoury of the Practice Range without the range: `realm`, and `hands` for whoever
+ * plays in this window. What people see of it is the story `range`.
  */
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { setTimeout as wait } from 'node:timers/promises'
 import { apart } from './player.mjs'
 
-const source = stripTypeScriptTypes(readFileSync(new URL('../fixtures/armoury.ts', import.meta.url), 'utf8'))
+const source = stripTypeScriptTypes(readFileSync(new URL('../../web/src/practice/armoury.ts', import.meta.url), 'utf8'))
 
 export const arm = ({ page, name }) =>
   page.addScriptTag({
@@ -102,6 +103,8 @@ export async function sorts(check, player, hand, picture) {
   await hand.chooses(line('interact take:key Pick up cellar key'))
   await player.sees(() => hands.bag.some(t => t.id === 'key'))
   check('of two things in one place they take the one they mean', (await count('key')) === 1 && !(await count('lamp')))
+  // The page looks ten times a second for what is within reach. Until then it still has the key there.
+  await player.sees(() => peerrealms.play.interact.choice.current?.id === 'take:lamp')
   await hand.does('interact')
   await player.sees(() => hands.bag.some(t => t.id === 'lamp'))
   await looksAt('open:door')

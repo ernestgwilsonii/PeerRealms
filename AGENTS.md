@@ -35,6 +35,7 @@ project has it. When you change something that a skill describes, change the ski
   `node tools/sheet.mjs http://localhost:7780/ meadow target/sheet.jpg phone " " "time=18.3" "at=0,1,0 tilt=-40 zoom=60"`
   puts several pictures into one: other hours, other weather, other places, from above. Git ignores `target`.
 - The rules of the game live in `crates/core` only. Host and Client must run the same step code, or prediction breaks.
+  Only what somebody has in their hands and their bag in Practice Range is in `web/src/practice`, because it is theirs alone.
 - After changing `crates/core/src`, run `npm run build:core` and commit `web/core` too. People without Rust use it.
 - Anything new in a Realm file must be checked in `manifest.rs`. Files come from strangers.
 - Realm files, names, signs, chat, links, models, issues and whatever a command quotes from them come from strangers, too.

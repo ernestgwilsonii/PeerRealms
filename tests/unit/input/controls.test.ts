@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActionId } from '../../../web/src/input/actions.ts'
 import { DUCK, JUMP, RUN } from '../../../web/src/input/controls.ts'
 import type { Mechanics } from '../../../web/src/input/mechanics.ts'
-import { Armoury, type Player } from '../../fixtures/armoury.ts'
+import { Armoury, type Player } from '../../../web/src/practice/armoury.ts'
 import {
   browserHas,
   controls,
@@ -383,6 +383,9 @@ describe('in a car', () => {
     press('KeyC')
     expect(step().buttons).toBe(DUCK)
     situation.seat = 1
+    expect(step(ground, 5).buttons).toBe(0)
+    // Nor do they get out like that.
+    situation.seat = undefined
     expect(step(ground, 5).buttons).toBe(0)
   })
 })

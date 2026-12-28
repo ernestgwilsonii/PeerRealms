@@ -4,7 +4,7 @@ How to play with your thumbs, with a keyboard and a mouse, or with a gamepad, an
 work at the same time, and the hints in the game name the one that you used last.
 
 This page says how everything is until you change it. How it is for you now stands in the game: press **Menu**, then
-**Controls and help**, then **Help**.
+**Settings and help**, then **Help**.
 
 **[Phone and tablet](#phone-and-tablet)** · **[Keyboard and mouse](#keyboard-and-mouse)** · **[Gamepad](#gamepad)** ·
 **[What does what](#what-does-what)** · **[Settings](#settings)** · **[When something does not react](#when-something-does-not-react)**
@@ -16,31 +16,34 @@ lift one, the other goes on.
 
 - **Walk.** Put your left thumb down anywhere in the lower left part of the screen. The stick begins where your thumb is,
   so nothing happens until you push. The farther you push, the faster you go, and at the rim of the stick you sprint.
-- **Look around.** Drag on the right side, or above the stick. To turn farther, lift that thumb and put it down again.
-- **Jump** and **Duck** are where your right thumb rests. Touch **Duck** once to go down and once more to stand up. A thumb
-  that has pressed one of them, or a pedal, can go on dragging to look around.
+- **Look around.** Drag on the right side, above the stick, or from your own figure. To turn farther, lift that thumb and
+  put it down again.
+- **Jump** and **Crouch** are where your right thumb rests. Touch **Crouch** once to go down and once more to stand up. A
+  thumb that has pressed one of them, or a pedal, can go on dragging to look around.
+- While you crouch you can do everything that you can do standing. For **Jump** you get up, and for **Sprint** if you have
+  a key or a button for it. At the rim of the stick you stay low.
 - **What there is to do here** stands on a button of its own, such as "Enter driver seat" or "Travel through PeerGate".
   **Other** beside it shows everything within reach.
 - **In a car** the stick steers, and your other thumb has the pedals **Go** and **Brake**.
 - **Actions** at the top has all that has no button: talking, gestures, building, the camera, walking on by yourself.
+- **Building** begins in that list and ends with **Done**, the bright button beside it.
 
 A good exercise is to walk around a PeerGate without losing sight of it: push the stick to the right and keep dragging to
 the left. Then look up at the arch and down again without stopping.
 
-### Swap the sides
+### For left-handed players: swap the sides
 
-1. Press **Menu**, then **Controls and help**.
-2. Press **Swap sides**, the first button.
+Press **Menu**, then **Left-handed**. **Right-handed** beside it changes that back.
 
 The stick, all buttons and the pedals change sides, for the way you hold the phone and for the other one. Dragging to the
-right still turns you to the right. To have the stick on the left when the phone is upright and on the right when it is
-sideways, or the other way round, take away the tick at **Use the same side in both** and choose under
-**Movement stick side**.
+right still turns you to the right. The button **Swap sides** does the same: press **Menu**, then **Settings and help**.
+There you can also have the stick on the left when the phone is upright and on the right when it is sideways, or the other
+way round. Take away the tick at **Use the same side in both** and choose under **Movement stick side**.
 
 ### With one hand
 
-Tick **One thumb** in the same place. When the phone is upright, all buttons are then above the stick in one lower corner,
-and the camera turns with you as you walk. **Walk on** walks by itself until you press **Stop** or push the stick, and
+Tick **One thumb** in the same place. When the phone is upright, the stick and all buttons are then in the lower corner of
+the hand that you play with, and the camera turns with you as you walk. **Walk on** walks by itself until you press **Stop** or push the stick, and
 **Center** looks straight ahead again. In a car the stick does the work of the pedals as well: forward is Go, back is Brake,
 and its rim is Boost. **Menu** stays at the top, but the list **Actions** opens it too.
 
@@ -97,8 +100,8 @@ next, Enter or the space bar presses it, and Esc closes them.
 | Walk slowly | Push the stick a little | Z | Left stick, a little |
 | Sprint | Push the stick to its rim, or Sprint | Shift or Right Shift | L3 |
 | Jump | Jump | Space | A |
-| Duck | Duck | C | B |
-| Duck while held | | Ctrl on a Mac | |
+| Crouch | Crouch | C | B |
+| Crouch while held | | Ctrl on a Mac | |
 | Walk on by yourself, until you stop it | Actions | Actions | Actions |
 | Back to where people arrive | Actions | Backspace | Actions |
 
@@ -127,13 +130,13 @@ until you turn it back or look straight ahead, or until the car sets off after a
 | Menu | Menu | Esc or P or M | Menu |
 | More actions | Actions | O | View |
 | Invite friends | Actions | Actions | Actions |
-| Settings of the controls | Actions | Actions | Actions |
+| Settings | Actions | Actions | Actions |
 
 ### Building
 
 | What | By touch | Keyboard and mouse | Gamepad |
 | ---- | -------- | ------------------ | ------- |
-| Build | Actions | B | Actions |
+| Build | Actions, and Done to stop | B | D-pad Right |
 | Place the piece | Place | Left click or F | RT |
 | Remove what you look at | Remove | Right click or X | LT |
 | Turn the piece | Turn | R | Y |
@@ -170,18 +173,48 @@ beside the car, or behind or in front of it when both sides are blocked, and onl
 | Shake your head | Actions | 5 | Actions |
 | Clap | Actions | 6 | Actions |
 
-Nobody can do the last six while they duck.
+The last six work while you stand and while you crouch. As soon as you walk or fire, they are over.
+
+### Weapons
+
+In the Realm Practice Range everybody has a pistol, a rifle and a bow to try on targets. They hurt nobody.
+
+| What | By touch | Keyboard and mouse | Gamepad |
+| ---- | -------- | ------------------ | ------- |
+| Fire, or use what you hold | Fire, and slide to aim | Left click or F | RT |
+| Aim | Aim | Right click or X | LT |
+| Reload | Reload | R | Y |
+| Previous weapon | The arrows beside the weapon | Wheel up or [ | LB |
+| Next weapon | The arrows beside the weapon | Wheel down or ] | RB |
+| Change how your weapon fires | Actions | Actions | Actions |
+| What you carry | Bag | I | View |
+| Put down what you carry | Drop | G | D-pad Down |
+| Choose a quick slot | Actions | Actions | D-pad Right |
+| Quick slots 1 to 10 | | 1 to 9, and 0 | |
+
+One press of the pistol is one shot. The rifle goes on for as long as you press. The bow shoots when you let go, and the
+farther you have drawn it, the closer the arrow goes to where you point. Aiming helps with all three. The thumb on **Fire**
+can drag to look around at the same time. An empty weapon loads itself at the next press, and the bow after every arrow.
+
+Come near the lamp, the key, the crown, the chest, the hatch or the barrel, and a button says what you can do with it. The
+hatch needs the key. The lamp goes into your bag: choose it there, and the button for firing turns it on. Whoever carries
+the barrel can hold no weapon and no lamp until they put it down. **Drop** then stands in the place of **Fire**.
+
+Some keys mean something else there: the wheel changes the weapon and not the distance of the camera, 1 to 6 are quick slots
+and not gestures, and on a gamepad View opens your bag, and D-pad Right the quick slots. The first three slots have the three
+weapons, and in the bag you can give the others to something else. All that gave way is still under **Actions**. On a gamepad
+press D-pad Up for that list there, and choose **More actions**, its last line.
 
 ## Settings
 
-They are under **Controls and help**, in the menu and on the start page. Each part has a button that sets it back.
+They are under **Settings and help**, in the menu and on the start page. Each part has a button that sets it back.
 
 | Part | What you can change there |
 | ---- | ------------------------- |
-| **Touch** | The side of the stick, and whether it stays in its place or begins under your thumb. Sprinting at the rim, or with a button. Duck while your thumb is on it, or on and off. One thumb. How big and how solid the buttons are, and where each of them is |
+| **Touch** | The side of the stick, and whether it stays in its place or begins under your thumb. Sprinting at the rim, or with a button. Crouch while your thumb is on it, or on and off. One thumb. How big and how solid the buttons are, and where each of them is |
 | **Looking** | How fast the view turns: by touch, mouse and stick, to the sides, up and down, and while you aim. Up and down the other way round |
-| **Keyboard and mouse** | Up to four keys for each action. Duck and Sprint while you hold the key, or on and off |
-| **Gamepad** | Up to four buttons for each action. Duck while you hold the button, or on and off. How far a stick has to be pushed before it counts, and vibration |
+| **Keyboard and mouse** | Up to four keys for each action. Crouch and Sprint while you hold the key, or on and off |
+| **Gamepad** | Up to four buttons for each action. Crouch while you hold the button, or on and off. How far a stick has to be pushed before it counts, and vibration |
 | **Comfort** | Strong contrast, a calm camera that never turns by itself, vibration, and a view of what the controls are doing |
 | **Help** | What everything does, with your own keys and buttons |
 
@@ -204,7 +237,7 @@ gets them. Another browser or a private window begins with the usual ones.
 - **One part:** the button at its end, such as **Reset touch controls** or **Reset keyboard and mouse**.
 - **Everything:** **Comfort**, then **Reset everything**.
 - **Without the menu:** in the address of the page, delete the `#` and everything after it, and press Enter. That leads to
-  the start page, which has **Controls and help** too.
+  the start page, which has **Settings and help** too.
 
 ## When something does not react
 
@@ -212,7 +245,7 @@ gets them. Another browser or a private window begins with the usual ones.
 | ------------ | ---------- |
 | The mouse moves, but the view does not turn | Click on the game. After Esc, some browsers wait a second or two before they give it the mouse again |
 | Keys do nothing | Click on the game: the browser sends keys only to what you clicked last. A line that you are writing keeps the keys until Enter or Esc |
-| Ctrl does not duck | It does so only on a Mac. Elsewhere Ctrl and W together close the page. C ducks everywhere |
+| Ctrl does not crouch | It does so only on a Mac. Elsewhere Ctrl and W together close the page. C crouches everywhere |
 | A key or button does nothing after getting in or out | Let go of it and press it again |
 | The gamepad does nothing | Press one of its buttons, with sticks and triggers at rest. If the browser does not know it, set it up once |
 | You walk only when the stick is pushed far | Under **Gamepad**, make **How far a stick has to be pushed before it counts** smaller. If you walk without pushing it, make that bigger |

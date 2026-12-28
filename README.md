@@ -27,8 +27,8 @@ that runs on somebody else's computer. Your own Realm can run in a browser tab.
 | :-: | :-: | :-: | :-: |
 | Meadow Crossroads | Rain Street | Neon District | Amber Dunes |
 
-Eight Realms come with it, joined by PeerGates: these four, Midtown in the picture above, Tidepool Island, Frostfall and
-Stunt Yard.
+Nine Realms come with it. PeerGates join these four, Midtown in the picture above, Tidepool Island, Frostfall and Stunt
+Yard. The ninth, Practice Range, is in the list on the start page: there you can try a pistol, a rifle and a bow on targets.
 
 ## Core Architecture
 
@@ -59,9 +59,9 @@ Stunt Yard.
 | Principle            | What works now                                                                                                                                                        | What does not yet                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Decentralized        | A Realm runs in a browser tab or on any computer, and visitors connect straight to it                                                                                 | The page has to be loaded from somewhere, and peers find each other through public relays, or one of your own |
-| Platform independent | One page for Windows, macOS, Linux, iPhone, iPad and Android, with thumbs, keys, mouse or gamepad                                                                     | Played so far on Windows, and on an iPhone before the controls were made anew. [What has been tried](docs/device-tests.md) |
+| Platform independent | One page for Windows, macOS, Linux, iPhone, iPad and Android, with thumbs, keys, mouse or gamepad                                                                     | Played so far on Windows, and once on an iPhone held upright. [What has been tried](docs/device-tests.md) |
 | Interconnected       | PeerGates join Realms in the same place, on different computers and on servers                                                                                        |                                                                                                               |
-| Autonomous           | Every Realm has its own land, weather, rules and builders                                                                                                             | Rules cover building and the number of players, not custom games                                              |
+| Autonomous           | Every Realm has its own land, weather, rules and builders                                                                                                             | Rules cover building, the number of players and weapons for target practice, not custom games                 |
 | Discoverable         | The start page lists the Realms of the place you opened and those you visited before                                                                                  | A directory of the whole network. For now, other Realms are found by link, by address or through a PeerGate   |
 | Extensible           | A Realm is one small text file                                                                                                                                        |                                                                                                               |
 
@@ -106,24 +106,24 @@ its own is under **Actions**, this too. To reach other people's Realms there is:
 | Look around | Mouse, after a click on the picture. Or the arrow keys | Right thumb: drag | Right stick |
 | Sprint | Shift | Push the stick to its rim | L3: press the left stick |
 | Jump | Space | **Jump** | A |
-| Duck, and stand up again | C | **Duck** | B |
+| Crouch, and stand up again | C | **Crouch** | B |
 | Do what a button says | E: get into a car, go through a PeerGate | That button | X |
 | Choose what to do | Q | **Other** | D-pad Up |
 | Drive | W and S go and brake, A and D steer, Space is the handbrake, Shift is faster, H is the horn, E gets out, Q changes seats | The stick steers. **Go**, **Brake**, **Handbrake**, **Boost**, **Horn**, **Get out**, **Seats** | Left stick steers, RT and LT go and brake, A is the handbrake, L3 is faster, Y is the horn, X gets out, D-pad Up changes seats |
 | The list of all actions | O | **Actions** | View |
-| Build | B. Choose a piece and click on the picture to aim. Left click or F places, right click or X removes, R turns | **Actions**, then **Build**. **Place**, **Remove**, **Turn** | **Actions**, then **Build**. RT places, LT removes, Y turns |
+| Build | B, and B again to stop. Choose a piece and click on the picture to aim. Left click or F places, right click or X removes, R turns | **Actions**, then **Build**. **Place**, **Remove**, **Turn**, and **Done** to stop | D-pad Right, and again to stop. RT places, LT removes, Y turns |
 | Camera | Wheel: nearer and farther. N: through your own eyes. V: straight ahead | **Actions** | R3: straight ahead. The rest is in **Actions** |
 | Talk | Enter or T | **Actions** | **Actions** |
 | Wave and more | 1 to 6: wave, dance, cheer, nod, shake your head, clap | **Actions** | **Actions** |
 | Back to the start | Backspace | **Actions** | **Actions** |
 | Menu | Esc, P or M | **Menu** | Menu |
 
-**Rather with the stick under the other thumb?** Press **Menu**, then **Controls and help**, then **Swap sides**. Keys,
-buttons, speeds and sizes can be changed there too, and set back. **[docs/controls.md](docs/controls.md)** has every key and
+**Left-handed?** On a phone or tablet press **Menu**, then **Left-handed**: the stick and the buttons change sides. Keys,
+buttons, speeds and sizes can be changed under **Settings and help**, and set back. **[docs/controls.md](docs/controls.md)** has every key and
 button, playing with one hand, more room on an iPhone, and what to do when something does not react.
 
-The public page is renewed by hand, so for a while it can be older than this text. If a phone shows no button **Actions**
-there, it still has the controls from before. Your own copy has what is described here.
+The public page is renewed by hand, so for a while it can be older than this text: it is, if its list of Realms has no
+**Practice Range**. Your own copy has what is described here.
 
 The menu also has the graphics setting, if the automatic choice does not suit your device, and turns the sound off. In a
 city, the round map in the corner shows the streets, cars, players and PeerGates around you.
@@ -351,8 +351,8 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
 | "...the networks blocked a direct connection"         | See [when someone cannot connect](#when-someone-cannot-connect)                                                                          |
 | "...its host did not answer"                          | Try again in a minute. If that does not help, reload the page, and ask the host to install the newest version                            |
 | The mouse does not turn the view                      | Click on the game first. [More about that](docs/controls.md#when-something-does-not-react)                                                |
-| The stick is under the wrong thumb                    | **Menu**, **Controls and help**, **Swap sides**                                                                                          |
-| A key or button does something odd                    | **Menu**, **Controls and help**, **Comfort**, **Reset everything**                                                                       |
+| The stick is under the wrong thumb                    | **Menu**, then **Left-handed** or **Right-handed**                                                                                       |
+| A key or button does something odd                    | **Menu**, **Settings and help**, **Comfort**, **Reset everything**                                                                       |
 | Safari takes much of an iPhone's screen               | In its **Share** menu press **Add to Home Screen**, and open PeerRealms from there                                                       |
 | It runs slowly                                        | Choose Medium or Low under Graphics in the menu. On a laptop, plug in the charger and let the browser use the stronger graphics card     |
 | The picture stays black or flickers                   | Add `?webgl` to the address, before the `#`, to use the older graphics path                                                              |

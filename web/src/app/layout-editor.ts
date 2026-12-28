@@ -1,5 +1,5 @@
 /** Lets players put the buttons where they want them, on the screen as it will be. */
-import { type Ability, type Context, today } from '../input/actions.ts'
+import { type Ability, type Context, common } from '../input/actions.ts'
 import type { Point } from '../input/axes.ts'
 import type { Controls } from '../input/controls.ts'
 import { Editing, type InTheWay, settled } from '../input/editing.ts'
@@ -157,7 +157,7 @@ export class LayoutEditor {
     this.draw()
   }
 
-  private can = (ability: Ability) => today.includes(ability) || this.controls.intents.can(ability)
+  private can = (ability: Ability) => common.includes(ability) || this.controls.intents.can(ability)
 
   private moment(context: Context): Moment {
     const { oneThumb, edgeSprint } = this.controls.preferences.now
@@ -176,7 +176,8 @@ export class LayoutEditor {
       asks: false,
       piece: 'Piece',
       weapon: this.can('weapons') ? (this.controls.mechanics?.weapon ?? anything) : undefined,
-      carried: this.can('carry') ? 'it' : undefined,
+      // It has the place of Fire.
+      carried: this.can('carry') && !this.can('weapons') ? 'it' : undefined,
     }
   }
 
@@ -192,7 +193,7 @@ export class LayoutEditor {
     const context = this.context.value as Shown
     const slots = this.places(context)
     const texts = buttonsFor(this.moment(context))
-    const { places, region, lane, left } = editing.layout(slots)
+    const { places, clear, lane, left } = editing.layout(slots)
     const zone = (r: Rect, name: string) => {
       const e = el('div', '', { className: `zone ${name}` })
       put(e, r)
@@ -200,7 +201,7 @@ export class LayoutEditor {
     }
     const there = (Object.keys(places) as Slot[]).filter(slot => !settled.has(slot))
     this.area.replaceChildren(
-      zone(region, 'walk'),
+      zone(clear, 'walk'),
       zone(lane, 'free'),
       this.box('stick', 'Stick', editing.where('stick', slots)!),
       ...there.map(slot => this.box(slot, texts[slot]?.text ?? slot, places[slot]!, texts[slot]?.label)),

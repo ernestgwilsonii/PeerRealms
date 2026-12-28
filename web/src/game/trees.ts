@@ -19,6 +19,7 @@ import {
   vec3,
 } from 'three/tsl'
 import * as THREE from 'three/webgpu'
+import { roomFor } from './batch.ts'
 import { drop } from './drop.ts'
 import { gltf } from './gltf.ts'
 import { matte } from './matte.ts'
@@ -192,7 +193,7 @@ export class Trees {
 
   private build(name: Species, k: Kind) {
     this.drop(k)
-    k.room = Math.ceil(k.trees.length * 1.3) + 8
+    k.room = roomFor(k.trees.length)
     const make = (part: string, mat: 'bark' | 'leaf') => {
       const m = new THREE.InstancedMesh(
         this.shapes!.get(`${name}_${part}`)!,

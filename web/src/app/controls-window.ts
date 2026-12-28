@@ -83,7 +83,7 @@ export class ControlsWindow {
     this.capture = new Capture(controls)
     this.editor = new LayoutEditor(controls)
     const head = el('header')
-    head.append(el('h2', 'Controls'), el('button', 'Close', { type: 'button', onclick: () => this.close() }))
+    head.append(el('h2', 'Settings'), el('button', 'Close', { type: 'button', onclick: () => this.close() }))
     this.names.append(...this.tabs.map(name => el('button', name, { type: 'button', onclick: () => this.show(name) })))
     this.window.append(head, this.names, this.note, this.body)
     this.window.addEventListener('close', () => controls.refresh())
@@ -193,10 +193,13 @@ export class ControlsWindow {
       )
     return [
       button('Swap sides', () => preferences.swap(this.controls.held), true),
-      words(
-        () =>
-          `The stick that walks is on the ${preferences.sideOf(this.controls.held)} now. The other side looks around.`,
-      ),
+      words(() => {
+        const { held } = this.controls
+        const [hand, side] = [preferences.handOf(held), preferences.sideOf(held)]
+        // One thumb has them all on its own side.
+        if (hand === side) return `For your ${hand} thumb now: the stick and the buttons are on the ${side}.`
+        return `For ${hand}-handed players now: the stick that walks is on the ${side}, the buttons are on the ${hand}.`
+      }),
       ...both.map(sides),
       check(
         'Use the same side in both',
@@ -222,7 +225,7 @@ export class ControlsWindow {
       check(
         'One thumb, while the phone is upright: the camera follows you, Walk on walks by itself',
         () => this.now.oneThumb,
-        oneThumb => this.change({ oneThumb }),
+        oneThumb => preferences.setOneThumb(oneThumb),
       ),
       slide(
         'Size of the buttons',
@@ -251,14 +254,14 @@ export class ControlsWindow {
   /** One wish for all devices, so it stands with each of them. */
   private duck(hold: string) {
     return choose(
-      'Duck',
+      'Crouch',
       waysToHold(hold, 'on and off'),
       () => this.now.duck,
       duck => this.change({ duck }),
     )
   }
 
-  /** Nothing can be aimed yet in the realms of today. */
+  /** In most realms there is nothing to aim. */
   private aim(key: 'aim' | 'aimByTouch', hold: string): Part[] {
     if (!this.useful('aim')) return []
     return [

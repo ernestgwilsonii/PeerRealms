@@ -19,7 +19,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const ann = { id: 1, name: 'Ann', color: '#ff8800', look: '', score: 0 }
+const ann = { id: 1, name: 'Ann', color: '#ff8800', look: '', score: 0, holds: 'nothing' }
 const welcome = (realm: unknown = {}, more: object = {}) => ({
   t: 'welcome',
   id: 1,
@@ -95,10 +95,16 @@ const odd: unknown[] = [
   {},
   { id: 'constructor', kind: 'box', pos: 'here' },
 ]
-const kinds = ['welcome', 'join', 'leave', 'chat', 'note', 'add', 'del', 'orb', 'pong', 'emote', 'constructor']
+const kinds = [
+  ...['welcome', 'join', 'leave', 'chat', 'note', 'answer', 'horn', 'hold', 'shot', 'add', 'del', 'orb', 'pong'],
+  ...['emote', 'constructor'],
+]
 /** Every message there is, with every field wrong in every way. */
 const nonsense = kinds.flatMap(t =>
-  odd.map(v => ({ t, id: v, p: v, obj: v, text: v, by: v, score: v, up: v, at: v, realm: v, players: v, orbsDown: v })),
+  odd.map(v => ({
+    ...{ t, id: v, p: v, obj: v, text: v, by: v, score: v, up: v, at: v, realm: v, players: v, orbsDown: v },
+    ...{ what: v, car: v, request: v, why: v },
+  })),
 )
 
 describe('joining', () => {
@@ -146,23 +152,26 @@ describe('joining', () => {
 })
 
 describe('in the realm', () => {
-  test('nonsense changes nothing, before and after the realm is drawn', async () => {
-    const early = meet()
-    early.say(welcome({ name: 'Garden', objects: [{ id: 'a', kind: 'box' }] }))
-    await early.session.ready
-    early.fast(snapshot())
-    for (const m of [...rubbish, ...nonsense]) early.say(m)
-    early.visit.enter()
-    for (const m of [...rubbish, ...nonsense]) early.say(m)
-    expect(early.visit.frame()).toBe(true)
-    const { session, visit } = early
-    expect(session.closed).toBe('')
-    expect(session.realm.name).toBe('Garden')
-    expect([...session.objects.things.keys()]).toEqual(['a'])
-    expect([...session.players.values()]).toEqual([ann])
-    early.say({ t: 'chat', id: 1, text: 'Hello' })
-    expect(visit.told.at(-1)).toEqual(['chat', 'Ann', '#ff8800', 'Hello'])
-  })
+  test.each(['none', 'practice'])(
+    'nonsense changes nothing, before and after it is drawn (weapons: %s)',
+    async weapons => {
+      const early = meet()
+      early.say(welcome({ name: 'Garden', objects: [{ id: 'a', kind: 'box' }], rules: { weapons } }))
+      await early.session.ready
+      early.fast(snapshot())
+      for (const m of [...rubbish, ...nonsense]) early.say(m)
+      early.visit.enter()
+      for (const m of [...rubbish, ...nonsense]) early.say(m)
+      expect(early.visit.frame()).toBe(true)
+      const { session, visit } = early
+      expect(session.closed).toBe('')
+      expect(session.realm.name).toBe('Garden')
+      expect([...session.objects.things.keys()]).toEqual(['a'])
+      expect([...session.players.values()]).toEqual([ann])
+      early.say({ t: 'chat', id: 1, text: 'Hello' })
+      expect(visit.told.at(-1)).toEqual(['chat', 'Ann', '#ff8800', 'Hello'])
+    },
+  )
 
   test('something nested without end is dropped', async () => {
     const deep = (n: number) => '{"0":'.repeat(n) + '1' + '}'.repeat(n)

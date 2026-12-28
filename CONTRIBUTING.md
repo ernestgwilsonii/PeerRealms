@@ -82,7 +82,8 @@ Two folders need a look before you commit:
 | `crates/server`     | Rust: the central server                                                           |
 | `web/src/app`       | The page: start screen, travelling, sound, buttons, lists and windows, the frame loop |
 | `web/src/input`     | The controls: fingers, keys, mouse, gamepads, settings, and where the buttons are   |
-| `web/src/game`      | What a Realm looks like: scenery, weather, objects, people, cars, building         |
+| `web/src/game`      | What a Realm looks like: scenery, weather, objects, people, cars, building, weapons |
+| `web/src/practice`  | What people have in their hands and in their bag in Practice Range, and what each weapon does |
 | `web/src/net`       | Connections: WebSocket, WebRTC, and a Realm inside a browser tab                   |
 | `web/src/shared`    | Small pieces that both the page and the commands use                               |
 | `web/core`          | The compiled core. Made by `npm run build:core`; do not edit                       |
@@ -107,7 +108,7 @@ Two folders need a look before you commit:
 ## Things to keep in mind
 
 - **Rules live in `crates/core` and nowhere else.** Host and Client must run identical code, or people jerk back
-  as they walk.
+  as they walk. The one exception is `web/src/practice`: what you have in your bag there concerns nobody else.
 - **Files and messages come from strangers.** Anything new in a Realm file is checked in `manifest.rs`; text
   from others is shown as text, never as HTML.
 - **Phones are the slowest players.** Draw repeated things together. Aim for fewer than about 150 draw calls and

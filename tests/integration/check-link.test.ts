@@ -60,10 +60,12 @@ test('it goes in, and names what a friend would miss there', async () => {
     { kind: 'model', pos: [2, 0, 0], url: 'models/only-here.glb' },
     { kind: 'peergate', pos: [0, 0, -9], text: 'Next door', to: 'realm:there' },
   ]
-  const address = await open({ here: { name: 'Here', rules: { build: 'none' }, objects }, there: { name: 'There' } })
+  const rules = { build: 'none', weapons: 'practice' }
+  const address = await open({ here: { name: 'Here', rules, objects }, there: { name: 'There' } })
   // A link can name relays, and one that answers is enough.
   const { code, said } = await check(`${page}?relay=ws://127.0.0.1:1&relay=${relay}#${address}`)
   expect(said).toContain('ok   "Here" lets this computer in. Visitors cannot build there')
+  expect(said).toContain('note Everybody in there has weapons, to try on targets')
   expect(said).toMatch(/ok {3}The PeerGate "Next door" to p2p:there~\w+ opens/)
   expect(said.match(/^FAIL.*/gm)).toEqual([
     `FAIL Nobody sees the model "models/only-here.glb": ${page}models/only-here.glb is not there`,

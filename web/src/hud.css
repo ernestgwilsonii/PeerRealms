@@ -116,6 +116,8 @@
   font-style: italic;
 }
 #cross {
+  --ticks: hidden;
+  --sign: none;
   position: absolute;
   left: 50%;
   top: 50%;
@@ -125,6 +127,57 @@
   border-radius: 50%;
   background: #fffc;
   box-shadow: 0 0 0 1px #0006;
+}
+/*
+ * With a weapon, four ticks around it, which open with each shot. After a hit, four more between them for a moment. The
+ * dot would hide the hole that you have just made.
+ */
+#cross.armed {
+  --ticks: visible;
+  background: none;
+  box-shadow: none;
+}
+#cross.hit {
+  --sign: hit 0.32s ease-out;
+}
+.tick {
+  --turn: 0deg;
+  position: absolute;
+  left: calc(50% - 1px);
+  top: calc(50% - 4.5px);
+  width: 2px;
+  height: 9px;
+  border-radius: 1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #0007;
+  transform: rotate(var(--turn)) translateY(calc(-1px * var(--open, 12)));
+  visibility: var(--ticks);
+}
+.tick:nth-child(4n + 2) {
+  --turn: 90deg;
+}
+.tick:nth-child(4n + 3) {
+  --turn: 180deg;
+}
+.tick:nth-child(4n) {
+  --turn: 270deg;
+}
+.tick:nth-child(n + 5) {
+  background: #ff5a3c;
+  rotate: 45deg;
+  visibility: hidden;
+  animation: var(--sign);
+}
+@keyframes hit {
+  from,
+  70% {
+    visibility: visible;
+    opacity: 1;
+  }
+  to {
+    visibility: visible;
+    opacity: 0;
+  }
 }
 /* Below it, what you look at and what is special about you. */
 #middle {
@@ -527,12 +580,15 @@
 .contrast #hud #stick i {
   background: #fff;
 }
-.contrast #hud #cross {
+.contrast #hud #cross:not(.armed) {
   width: 10px;
   height: 10px;
   margin: -5px;
   background: #fff;
   box-shadow: 0 0 0 3px #000;
+}
+.contrast .tick {
+  box-shadow: 0 0 0 2px #000;
 }
 @media (prefers-reduced-motion: reduce) {
   #hint {

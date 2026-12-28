@@ -1,4 +1,5 @@
 /** Everything you hear. It is all made from plain waves and noise, so there is nothing to download. */
+import { ArmsSound } from '../game/arms/sounds.ts'
 import { EngineSound } from '../game/engine-sound.ts'
 import type { Session } from '../game/session.ts'
 import { WeatherSound } from '../game/weather.ts'
@@ -13,6 +14,7 @@ export class Sound {
   private audio?: AudioContext
   private outdoors?: WeatherSound
   private motors?: EngineSound
+  private arms?: ArmsSound
 
   constructor() {
     // Browsers only allow sound after a touch or key press.
@@ -25,6 +27,7 @@ export class Sound {
       if (this.audio.state !== 'running') void this.audio.resume()
       this.outdoors ??= new WeatherSound(this.audio)
       this.motors ??= new EngineSound(this.audio)
+      this.arms ??= new ArmsSound(this.audio)
     } catch {
       /* no sound is fine */
     }
@@ -54,6 +57,11 @@ export class Sound {
     const loud = Math.min(1, 6 / Math.max(6, far))
     if (loud < 0.05) return
     for (const hz of [392, 494]) this.tone(hz, 0.5, 0, loud)
+  }
+
+  /** The sounds of weapons, when they can be heard. */
+  get weapons() {
+    return audible() ? this.arms : undefined
   }
 
   thunder(delay: number, loud: number) {

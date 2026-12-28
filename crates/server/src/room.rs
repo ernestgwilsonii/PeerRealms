@@ -195,22 +195,22 @@ impl Room {
     /// Moves the realm on by one step and tells the players about it.
     fn step(&mut self) {
         let send_state = self.host.step();
+        // Where people are and what they do is only about this moment: skip it for anyone falling behind.
+        let keeps_up = |out: &mpsc::Sender<Message>| out.capacity() > 200;
         for o in self.host.drain() {
             let m = Message::text(o.json);
             let to: Vec<u16> = o.to.map_or_else(|| self.players.keys().copied().collect(), |id| vec![id]);
             for id in to {
+                let Some(out) = self.players.get(&id).filter(|out| !o.brief || keeps_up(out)) else { continue };
                 // A full queue means the connection is dead: dropping `out` closes it.
-                if self.players.get(&id).is_some_and(|out| out.try_send(m.clone()).is_err()) {
+                if out.try_send(m.clone()).is_err() {
                     self.players.remove(&id);
                 }
             }
         }
         if send_state {
-            for (id, out) in &self.players {
-                // State is disposable: skip it for anyone falling behind.
-                if out.capacity() > 200 {
-                    let _ = out.try_send(Message::binary(self.host.snapshot(*id)));
-                }
+            for (id, out) in self.players.iter().filter(|(_, out)| keeps_up(out)) {
+                let _ = out.try_send(Message::binary(self.host.snapshot(*id)));
             }
         }
     }
@@ -493,6 +493,28 @@ mod tests {
         say(&mut room, ann, "still there?");
         room.step();
         assert!(heard(&mut inbox).contains("still there?"));
+    }
+
+    #[test]
+    fn whoever_falls_behind_is_not_sent_away_because_others_fire() {
+        let (_dir, mut room) = open(r#"{"rules": {"weapons": "practice"}}"#);
+        let (_, mut stuck) = join(&mut room, "Stuck");
+        let (ann, _inbox) = join(&mut room, "Ann");
+        room.handle(Cmd::Text(ann, r#"{"t":"hold","what":"rifle"}"#.into()));
+        // As fast as a rifle fires. Says how much of it the one with the bad connection gets to know.
+        let mut fires = |n: i32| {
+            for i in 0..n {
+                room.handle(Cmd::Text(ann, format!(r#"{{"t":"shot","at":[{i},1,-5]}}"#)));
+                for _ in 0..6 {
+                    room.step();
+                }
+            }
+            heard(&mut stuck).matches("shot").count()
+        };
+        assert_eq!(fires(5), 5);
+        // More than there is room for, and they take nothing in meanwhile.
+        assert!((10..100).contains(&fires(400)));
+        assert_eq!(fires(5), 5, "they are still there, and see again what happens");
     }
 
     #[test]

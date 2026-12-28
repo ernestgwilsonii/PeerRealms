@@ -27,18 +27,18 @@ export type Ability =
   | 'duck'
   | 'seats'
   | 'horn'
-  // No realm has the rest yet. See mechanics.ts.
+  // Only realms where people practise have these. See mechanics.ts.
   | 'weapons'
   | 'inventory'
   | 'slots'
   | 'carry'
+  // Nothing has this one yet.
   | 'secondary'
 
-/** What a realm and its host may be able to do today. Nothing has the rest yet, so the help says nothing about it. */
-export const today: readonly Ability[] = ['build', 'duck', 'seats', 'horn']
+/** What nearly every realm and its host can do. The help says nothing about the rest, except where there is some of it. */
+export const common: readonly Ability[] = ['build', 'duck', 'seats', 'horn']
 
-export type Group =
-  'Walking' | 'Looking' | 'World' | 'Building' | 'Fighting' | 'Things' | 'Driving' | 'People' | 'Lists'
+export type Group = 'Walking' | 'Looking' | 'World' | 'Building' | 'Weapons' | 'Things' | 'Driving' | 'People' | 'Lists'
 
 export type MouseInput = 'left' | 'right' | 'wheel up' | 'wheel down'
 
@@ -50,8 +50,8 @@ export interface Action {
   kind: 'hold' | 'press'
   in: readonly Context[]
   needs?: Ability
-  /** Where a realm can do this, that gets the keys and buttons which both use. In the list of all actions it stays. */
-  unless?: Ability
+  /** Where a realm can do one of these, that gets the keys and buttons which both use. In the list of all actions it stays. */
+  unless?: Ability | readonly Ability[]
   /** Places on the keyboard, named after the letters of an American one, as `KeyboardEvent.code` does. */
   keys?: readonly string[]
   mouse?: MouseInput
@@ -129,8 +129,8 @@ const list = {
       touch: 'Push the stick to its rim, or Sprint',
     }),
     jump: hold('Jump', { keys: ['Space'], pad: [PAD.south], touch: 'Jump' }),
-    duck: hold('Duck', { needs: 'duck', keys: ['KeyC'], pad: [PAD.east], touch: 'Duck' }),
-    duckWhile: hold('Duck while held', { needs: 'duck', keys: ['ControlLeft'] }),
+    duck: hold('Crouch', { needs: 'duck', keys: ['KeyC'], pad: [PAD.east], touch: 'Crouch' }),
+    duckWhile: hold('Crouch while held', { needs: 'duck', keys: ['ControlLeft'] }),
     auto: press('Walk on by yourself, until you stop it', { touch: LISTED }),
     respawn: press('Back to where people arrive', { in: world, keys: ['Backspace'], touch: LISTED }),
   }),
@@ -155,10 +155,17 @@ const list = {
     menu: press('Menu', { keys: ['Escape', 'KeyP', 'KeyM'], pad: [PAD.menu], touch: 'Menu' }),
     more: press('More actions', { unless: 'inventory', keys: ['KeyO'], pad: [PAD.view], touch: LISTED }),
     invite: press('Invite friends', { touch: LISTED }),
-    settings: press('Settings of the controls', { touch: LISTED }),
+    settings: press('Settings', { touch: LISTED }),
   }),
   ...group('Building', ['build'], {
-    build: press('Build', { in: foot, needs: 'build', unless: 'secondary', keys: ['KeyB'], touch: LISTED }),
+    build: press('Build', {
+      in: foot,
+      needs: 'build',
+      unless: ['secondary', 'slots'],
+      keys: ['KeyB'],
+      pad: [PAD.right],
+      touch: `${LISTED}, and Done to stop`,
+    }),
     place: press('Place the piece', { keys: ['KeyF'], mouse: 'left', pad: [PAD.rightTrigger], touch: 'Place' }),
     remove: press('Remove what you look at', {
       keys: ['KeyX'],
@@ -179,7 +186,7 @@ const list = {
       touch: 'The arrows beside the piece',
     }),
   }),
-  ...group('Fighting', ['foot'], {
+  ...group('Weapons', ['foot'], {
     fire: hold('Fire, or use what you hold', {
       needs: 'weapons',
       keys: ['KeyF'],
@@ -209,9 +216,9 @@ const list = {
   }),
   ...group('Things', foot, {
     inventory: press('What you carry', { needs: 'inventory', keys: ['KeyI'], pad: [PAD.view], touch: 'Bag' }),
-    drop: press('Put down what is in your hands', { needs: 'carry', keys: ['KeyG'], pad: [PAD.down], touch: 'Drop' }),
-    // With a weapon in your hands, a touch on that does it as well.
-    slots: press('Choose a quick slot', { needs: 'slots', pad: [PAD.right], touch: LISTED }),
+    drop: press('Put down what you carry', { needs: 'carry', keys: ['KeyG'], pad: [PAD.down], touch: 'Drop' }),
+    // With a weapon in your hands, a touch on that does it as well. Whoever builds has a piece in them.
+    slots: press('Choose a quick slot', { in: ['foot'], needs: 'slots', pad: [PAD.right], touch: LISTED }),
     ...(Object.fromEntries(Object.entries(quickSlots).map(([id, slot]) => [id, { ...slot, needs: 'slots' }])) as Record<
       Slot,
       Entry
@@ -270,15 +277,18 @@ export function works(id: ActionId, context: Context, can: (ability: Ability) =>
   return where.includes(context) && (!needs || can(needs))
 }
 
-/** Whether there is any use for it in this realm, or in some realm of today. */
+/** Whether there is any use for it in this realm, or in most others. */
 export function useful(id: ActionId, can: (ability: Ability) => boolean) {
   const { needs } = actions[id]
-  return !needs || today.includes(needs) || can(needs)
+  return !needs || common.includes(needs) || can(needs)
 }
+
+/** For what it gives up its keys and buttons. */
+export const givesWay = (id: ActionId) => [actions[id].unless ?? []].flat() as readonly Ability[]
 
 /** Whether there can be a moment when one press would have to choose between these two. */
 export function meet(a: ActionId, b: ActionId) {
   const [p, q] = [actions[a], actions[b]]
-  const never = (p.needs && p.needs === q.unless) || (q.needs && q.needs === p.unless)
+  const never = (p.needs && givesWay(b).includes(p.needs)) || (q.needs && givesWay(a).includes(q.needs))
   return a !== b && !never && p.in.some(context => q.in.includes(context))
 }

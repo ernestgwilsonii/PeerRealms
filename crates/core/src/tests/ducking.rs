@@ -152,16 +152,42 @@ fn nobody_ducks_in_the_water() {
 fn others_see_who_ducks_and_whether_they_move() {
     let still = Body { grounded: true, ducked: true, ..Default::default() };
     let moves = Body { vel: Vector::new(0.0, 0.0, -2.5), ..still };
-    let waves = Emote::new(0);
-    for (body, doing, what) in [
-        (still, 7, "ducks, and does not wave"),
-        (moves, 8, "moves"),
-        (Body { grounded: false, vel: Vector::Y * 3.0, ..still }, 3, "jumps"),
-        (Body { car: Some(0), seat: 1, ..still }, 5, "sits in a car"),
-        (Body { ducked: false, ..still }, 10, "stands and waves"),
+    let jumps = Body { grounded: false, vel: Vector::Y * 3.0, ..still };
+    let sits = Body { car: Some(0), seat: 1, ..still };
+    for (body, doing, gesture, what) in [
+        (still, 7, 20, "ducks"),
+        (moves, 8, 20, "moves"),
+        (jumps, 3, 3, "jumps"),
+        (sits, 5, 5, "sits in a car"),
+        (Body { ducked: false, ..still }, 0, 10, "stands"),
     ] {
-        assert_eq!(body.animation(&waves), doing, "{what}");
+        assert_eq!(body.animation(&Emote::default()), doing, "{what}");
+        for id in 0..6 {
+            let expected = if gesture < 10 { gesture } else { gesture + id };
+            assert_eq!(body.animation(&Emote::new(id)), expected, "{what}, with gesture {id}");
+        }
     }
+}
+
+#[test]
+fn whoever_ducks_can_wave_and_everybody_sees_it() {
+    let mut l = Link::new(&realm(json!([])), 6, 0);
+    let friend = guest(&mut l.host, "b", false);
+    l.run(60, 0.0, 0.0, DUCK_BIT);
+    let doing = |l: &Link| (view(&l.client, l.now()).doing, told(&l.host, friend).people[0].doing);
+    assert_eq!(doing(&l), (7, 7));
+    l.client.emote(0);
+    l.host.on_message(l.id, r#"{"t":"emote","id":0}"#);
+    l.run(100, 0.0, 0.0, DUCK_BIT);
+    assert_eq!(doing(&l), (20, 20), "waves while ducked");
+    l.run(30, 0.0, 0.0, 0);
+    assert_eq!(doing(&l), (10, 10), "got up, and still waves");
+    l.run(60, 0.0, 0.0, DUCK_BIT);
+    assert_eq!(doing(&l), (7, 7), "three seconds are over");
+    l.client.emote(1);
+    l.host.on_message(l.id, r#"{"t":"emote","id":1}"#);
+    l.run(20, 0.0, -1.0, DUCK_BIT);
+    assert_eq!(doing(&l), (8, 8), "walking ends it");
 }
 
 #[test]

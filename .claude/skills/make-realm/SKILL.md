@@ -1,6 +1,6 @@
 ---
 name: make-realm
-description: Creates, changes and checks Realm files, which hold the 3D worlds of PeerRealms, such as landscapes, villages, houses, race tracks, obstacle courses, cities and the PeerGates (portals) between them. Use when somebody describes a world, map, level or place they want, wants to add, move or remove something in one, wants another hour, weather, light or ground there, wants to decide who may build in it or how many people fit, wants a portal, or says that something floats, is buried, is in the way or cannot be reached. Not for finding 3D models (add-models) or for changing how every Realm looks (change-looks).
+description: Creates, changes and checks Realm files, which hold the 3D worlds of PeerRealms, such as landscapes, villages, houses, race tracks, obstacle courses, shooting ranges, cities and the PeerGates (portals) between them. Use when somebody describes a world, map, level or place they want, wants to add, move or remove something in one, wants another hour, weather, light or ground there, wants to decide who may build in it or how many people fit, wants a portal, or says that something floats, is buried, is in the way or cannot be reached. Not for finding 3D models (add-models) or for changing how every Realm looks (change-looks).
 ---
 
 # Make a Realm
@@ -16,7 +16,7 @@ the rest: the order of work, what plays and looks well, and what goes wrong with
    - A Realm that exists may come from a script: `realms/my-realm.mjs` beside it, or `tools/make-realms.mjs` for the
      examples of the project. Then change the script and run it, or its next run undoes your work. First look whether
      the file holds more than the script makes: `git diff --stat realms` names examples that somebody has changed. Copy
-     those to new names before you run `tools/make-realms.mjs`, because it writes all eight anew and keeps nothing.
+     those to new names before you run `tools/make-realms.mjs`, because it writes all of them anew and keeps nothing.
    - One that is not in `realms` may be [kept in a browser](../../../README.md#from-a-browser-tab). Ask for its file.
    - A new one of up to about 20 objects: `npm run realms -- new "My Realm" --biome snow`, then edit the JSON.
    - A larger one: write a script. Copy [scripts/starter.mjs](scripts/starter.mjs), a small village with houses to walk
@@ -67,6 +67,10 @@ the rest: the order of work, what plays and looks well, and what goes wrong with
   the way back to where they came from appears there.
 - **Something to do**: orbs to collect, crates to push, a ball and two goals, a car, a `bounce` below a roof. People
   walk 5 m a second and run 9. Show the way with things, not words: lamps, kerbs in two colours, arrows of `box`es.
+- **Weapons, only where somebody asks for them**: `"weapons": "practice"` in `rules`, and things whose `id`
+  [has a meaning](../../../docs/realm-files.md#weapons-to-practise-with). `targets` and the functions after it in
+  `tools/make-realms.mjs` make the example, `range`. Every target can be seen from where people arrive, and there is
+  something to knock down at 8 to 12 m.
 - **Hills hide the edge.** Let `flat` reach a little beyond all you build, and make `height` 15 to 25. The hills are that
   high from `flat` x 1.6 + 12 m on, so `size` must be well over twice that. Then put trees on them.
 - **An `island` needs room.** It sinks from `size` x 0.24 on, and with `water` 0 its shore is at about `size` x 0.29. So
@@ -84,6 +88,8 @@ the rest: the order of work, what plays and looks well, and what goes wrong with
 | Jumps         | Over 2.5 is easy, 3.5 is the most from a walk, 7 from a run. Up onto 1.3. A `bounce` throws you 6 up |
 | Cars          | Get over kerbs of 0.35 and up slopes of 40 degrees. Park them side by side, 3.8 apart                |
 | Jump for cars | 30 of straight road, a ramp 6.5 wide, 1.8 high and 9 long, a gap of 4.5, the same ramp turned round  |
+| Targets       | 2.6 wide at 12, 3 at 35, 5.4 at 90, or nobody sees them on a phone                                   |
+| Knocked down  | Crates of 0.32, 0.1 apart, on a board 0.36 deep. From 0.36 on, a shot hardly moves the lower ones    |
 | Trees         | 6 to 11 high, half as wide, 0.15 deep in the ground. 6 from ways: the camera is 5.5 behind you       |
 | Lamps         | 10 to 14 apart                                                                                       |
 

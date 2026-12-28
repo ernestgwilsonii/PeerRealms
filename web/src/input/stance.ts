@@ -1,4 +1,4 @@
-/** Jumping, ducking and sprinting: which of them are switched on, which last while held, and which happen once. */
+/** Jumping, crouching and sprinting: which of them are switched on, which last while held, and which happen once. */
 import type { Edge } from './intents.ts'
 
 /** What the simulation says about your body. */
@@ -55,16 +55,20 @@ export class Stance {
       } else this.swimsUp.delete(source)
     } else if (id === 'duck' && ways.duck === 'toggle') {
       if (down) this.low = !this.low
+      // Whoever has just gone down does not want to run any more.
+      if (this.low) this.fast = false
     } else if (id === 'duck' || id === 'duckWhile') {
       // They may have switched to low before they chose to hold the key instead.
       if (id === 'duck') this.low = false
       if (down) this.lowWhile.add(source)
       else this.lowWhile.delete(source)
-    } else if (id === 'sprint' && (device !== 'keys' || ways.sprint === 'toggle')) {
-      if (down) this.fast = !this.fast
     } else if (id === 'sprint') {
-      if (down) this.fastWhile.add(source)
+      if (device !== 'keys' || ways.sprint === 'toggle') {
+        if (down) this.fast = !this.fast
+      } else if (down) this.fastWhile.add(source)
       else this.fastWhile.delete(source)
+      // Nobody sprints crouched. They get up for it, as for a jump.
+      if (down) this.low = false
     }
   }
 

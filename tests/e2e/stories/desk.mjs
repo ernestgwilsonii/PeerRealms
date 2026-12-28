@@ -96,7 +96,7 @@ export default async function desk({ check, join }) {
   const [after] = await view()
   check('the arrow keys look around and walk nowhere', after < before - 0.3 && apart(start, await place()) < 0.02)
   await keyboard.press('KeyC')
-  check('C ducks', await kim.sees(() => peerrealms.session.client.stance() & 2))
+  check('C crouches', await kim.sees(() => peerrealms.session.client.stance() & 2))
   await keyboard.press('KeyC')
   check('and gets up again', await kim.sees(() => !(peerrealms.session.client.stance() & 2)))
 

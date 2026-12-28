@@ -1,7 +1,7 @@
 /** What happens in the game when you press something, whatever it was that you pressed. */
 import { colors, palette } from '../game/build.ts'
 import type { Session } from '../game/session.ts'
-import { type ActionId, actionIds, actions, LISTED, today, works } from '../input/actions.ts'
+import { type ActionId, actionIds, actions, common, LISTED, works } from '../input/actions.ts'
 import { moving, type Situation } from '../input/context.ts'
 import type { Controls } from '../input/controls.ts'
 import type { Device } from '../input/intents.ts'
@@ -39,7 +39,6 @@ const SOON = 400
 const LATER = 1000
 /** How long the first words stay. */
 const READ = 9000
-
 export class Play {
   /** What the simulation last said about your body. */
   body: Body = bodyFrom(1)
@@ -60,6 +59,8 @@ export class Play {
   private blocked = false
   /** The gamepad of which we have last said that the browser does not know it. */
   private strange = ''
+  /** The thing that they had in their hands in the last picture. */
+  private holds?: string
   private lesson?: ReturnType<typeof setTimeout>
 
   constructor(controls: Controls, travel: Travel, home: Home, bar: BuildBar, settings: ControlsWindow) {
@@ -79,7 +80,7 @@ export class Play {
       const s = travel.session
       if (ability === 'build') return !!s?.canBuild
       // Whatever a host says: this page has nothing behind the others.
-      return today.includes(ability) && !!s?.can.has(ability)
+      return common.includes(ability) && !!s?.can.has(ability)
     }
     controls.situation = () => this.situation()
     controls.onAction = (id, device) => {
@@ -95,6 +96,7 @@ export class Play {
     controls.onChange = () => {
       const { device } = controls.using
       if (device !== 'pad') this.byFinger = device === 'touch'
+      home.refresh()
       settings.refresh()
       this.draw()
       if (!this.lesson) this.teach()
@@ -159,11 +161,11 @@ export class Play {
     nextWeapon: () => void this.interact.ask('weapon', { count: 1 }),
     secondary: () => void this.interact.ask('secondary'),
     drop: () => void this.interact.ask('drop carried', { id: this.controls.mechanics?.carried?.id }),
-    ...Object.fromEntries(emotes.map((id, i) => [id, () => this.emote(i)])),
+    ...Object.fromEntries(emotes.map((id, i) => [id, () => this.travel.session?.playEmote(i)])),
     ...Object.fromEntries(
       actionIds
         .filter(id => id.startsWith('slot') && id !== 'slots')
-        .map(id => [id, () => void this.interact.ask('equip', { slot: Number(id.slice(4)) })]),
+        .map(id => [id, () => void this.equip(Number(id.slice(4)))]),
     ),
     dismiss: () => this.back(),
     confirm: () => pressFocused(),
@@ -175,10 +177,9 @@ export class Play {
     nextTab: () => this.turn(1),
   }
 
-  /** Whoever is ducked has their hands on the ground, and the simulation would show the gesture once they stand up. */
-  private emote(i: number) {
-    if (this.body.ducked) this.interact.tell('Stand up first')
-    else this.travel.session?.playEmote(i)
+  /** Whoever chooses something for their hands wants to use it now, also when it was in them before they built. */
+  private async equip(slot: number) {
+    if ((await this.interact.ask('equip', { slot })) && this.bar.on) this.build()
   }
 
   private zoom(by: number) {
@@ -211,11 +212,16 @@ export class Play {
     if (!bar.on) return
     // You need the mouse to choose a piece. The pictures of the pieces are on the screen, unless there are thumbs.
     controls.mouse.release()
-    if (this.onScreen) return
+    if (this.onScreen) {
+      // Their buttons say what they do. Only the first time somebody has to look for them.
+      if (!store.get('knows-build')) hint('Place puts it there, and Done beside Actions ends building.', 6000)
+      store.set('knows-build', '1')
+      return
+    }
     const pad = controls.using.device === 'pad'
-    const [before, after, place, remove] = (['previousPiece', 'nextPiece', 'place', 'remove'] as const).map(id =>
-      pad ? this.hint(id) : this.keyFor(id),
-    )
+    const [before, after, place, remove, stop] = (
+      ['previousPiece', 'nextPiece', 'place', 'remove', 'build'] as const
+    ).map(id => (pad ? this.hint(id) : this.keyFor(id)))
     const ways = [
       before && after && `${before} and ${after} choose a piece`,
       place && `${place} places it`,
@@ -223,9 +229,9 @@ export class Play {
     ]
     const how =
       pad || controls.mouse.state === 'refused'
-        ? ways.filter(Boolean).join(' · ')
-        : 'Choose a piece · click to aim, and again to place · right-click to remove · Esc frees the mouse'
-    hint(how, 6000)
+        ? ways
+        : ['Choose a piece', 'click to aim, and again to place', 'right-click to remove', 'Esc frees the mouse']
+    hint([...how, stop && `${stop} ends building`].filter(Boolean).join(' · '), 6000)
   }
 
   private say() {
@@ -263,6 +269,10 @@ export class Play {
         },
         { passive: true },
       )
+  }
+
+  get builds() {
+    return this.bar.on
   }
 
   /** Whether there are buttons for thumbs. A touch brings them back at any time. */
@@ -303,7 +313,16 @@ export class Play {
   /** For each picture, once everything is in its place. */
   frame(s: Session) {
     this.interact.update(s)
+    this.hands()
     this.draw()
+  }
+
+  /** Whoever takes something else into their hands wants to use that, and not to build any more. */
+  private hands() {
+    const { weapon, tool } = this.controls.mechanics ?? {}
+    const holds = (weapon ?? tool)?.id
+    if (holds && holds !== this.holds && this.bar.on) this.build()
+    this.holds = holds
   }
 
   /** The buttons and words over the game. */
@@ -409,7 +428,7 @@ export class Play {
 
   private readonly first = {
     /** It does nothing before that, and nobody would guess why. */
-    strange: () => 'Your browser does not know this gamepad. Set it up once: Menu, Controls and help, Gamepad.',
+    strange: () => 'Your browser does not know this gamepad. Set it up once: Menu, Settings and help, Gamepad.',
     touch: () => {
       const { side } = this.controls.layout
       const other = side === 'left' ? 'right' : 'left'
@@ -497,14 +516,18 @@ export class Play {
     const { intents, layout } = controls
     // The list lies on top now, but it is about what was there before.
     const context = this.beneath()
-    const shown = buttonsFor({ ...this.moment(), context })
-    const away = this.onScreen ? [...layout.left, ...(layout.oneThumb ? FAR : [])] : []
-    const noButton = away.flatMap(slot => shown[slot]?.does ?? [])
+    const m: Moment = { ...this.moment(), context }
+    const far = (slot: Slot) => !layout.places[slot] || (layout.oneThumb && FAR.includes(slot))
+    const noButton = this.onScreen
+      ? Object.entries(buttonsFor(m)).flatMap(([slot, b]) => (far(slot as Slot) ? b.does : []))
+      : []
+    // Where Drop is otherwise, there is Place now.
+    if (this.onScreen && m.carried && context === 'build') noButton.push('drop')
     const without = (id: ActionId) => !this.onScreen && listed(id) && !this.hint(id)
     const here = (id: ActionId) =>
       id !== 'more' &&
       works(id, context, intents.can) &&
-      (actions[id].touch === LISTED || noButton.includes(id) || without(id))
+      (actions[id].touch?.startsWith(LISTED) || noButton.includes(id) || without(id))
     const ids = [...actionIds.filter(id => !last.includes(id)), ...last].filter(here)
     const { current } = this.interact.choice
     const lines = ids.map((id): Line => {
@@ -533,10 +556,11 @@ export class Play {
 }
 
 /** On a computer, the keys do most. What they would do here is worth a button, and so is what you have in your hands. */
-const desk = ({ interact, choose, exit, seat, item }: Buttons): Buttons => ({
+const desk = ({ interact, choose, exit, seat, item, main }: Buttons): Buttons => ({
   interact,
   choose,
   exit,
   seat,
   ...(item && item.does !== 'pieces' ? { item } : {}),
+  ...(main?.does === 'drop' ? { main } : {}),
 })

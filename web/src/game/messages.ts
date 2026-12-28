@@ -4,6 +4,7 @@
  * Realms and objects stay JSON, for the core to clean with the rules in crates/core/src/manifest.rs.
  */
 import { clean_text } from '../../core/peerrealms_core.js'
+import { type Held, heldFrom } from './arms/held.ts'
 import type { PlayerInfo } from './types.ts'
 
 export type FromHost =
@@ -29,6 +30,9 @@ export type FromHost =
   | { t: 'answer'; request: number; why?: Refusal }
   /** Somebody in this car, by its slot, sounds the horn. */
   | { t: 'horn'; car: number }
+  /** What somebody has in their hands now, and where a shot of theirs has ended. */
+  | { t: 'hold'; id: number; what: Held }
+  | { t: 'shot'; id: number; at: [x: number, y: number, z: number] }
   | { t: 'reload' | 'bye'; text: string }
 
 /** Why a host says no. */
@@ -51,7 +55,7 @@ function written(v: unknown) {
 const words = (v: unknown, most: number) => (typeof v === 'string' ? clean_text(v.slice(0, most * 4), most) : '')
 
 function player(v: unknown): PlayerInfo | undefined {
-  const { id, name, color, look, score } = (v ?? {}) as Record<string, unknown>
+  const { id, name, color, look, score, holds } = (v ?? {}) as Record<string, unknown>
   if (!Number.isInteger(id)) return
   return {
     id: id as number,
@@ -59,6 +63,7 @@ function player(v: unknown): PlayerInfo | undefined {
     color: typeof color === 'string' && /^#[\da-f]{6}$/i.test(color) ? color : '#4f8cff',
     look: words(look, 32),
     score: number(score),
+    holds: heldFrom(holds),
   }
 }
 
@@ -113,6 +118,14 @@ export function read(json: string): FromHost | undefined {
     }
     case 'horn':
       return { t: m.t, car: number(m.car) }
+    case 'hold':
+      return { t: m.t, id: number(m.id), what: heldFrom(m.what) }
+    case 'shot': {
+      const [x, y, z] = list(m.at)
+      return [x, y, z].every(Number.isFinite)
+        ? { t: m.t, id: number(m.id), at: [x, y, z] as [number, number, number] }
+        : undefined
+    }
     case 'reload':
       return { t: m.t, text: words(m.text, 200) || 'This realm was updated' }
     case 'bye':

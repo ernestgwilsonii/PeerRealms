@@ -1,11 +1,12 @@
 /**
- * The place to plug in what no realm has yet: weapons, things to carry, doors and containers.
+ * The place to plug in weapons, things to carry, doors and containers. Realms where people practise have them.
  *
  * Give the controls an object of this kind, and the keys, buttons, gamepad, hints, lists and requests for everything in
  * its `can` are there. Without one, none of that is shown, because a button that does nothing is worse than no button.
  * The page never decides anything: it asks, shows the answer, and draws what `items` and `weapon` say afterwards.
- * tests/fixtures/armoury.ts is a small one, which the tests play with.
+ * practice/armoury.ts is a small one, and the tests play with it too.
  */
+import type { Doing } from '../game/arms/arms.ts'
 import type { Ability } from './actions.ts'
 import type { Target } from './targets.ts'
 import type { Pull } from './trigger.ts'
@@ -77,6 +78,8 @@ export interface Mechanics {
   tool?: Tool
   /** What you hold in front of you in the realm, not in your bag. */
   carried?: { id: string; name: string }
+  /** What people see in your hands. */
+  doing?: Omit<Doing, 'pitch'>
   /** Yours, and those in the container you have opened. */
   items: readonly Item[]
   /** Doors, things to pick up and containers within reach. */

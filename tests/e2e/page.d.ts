@@ -1,6 +1,6 @@
 /** What the browser tests find in the page, on top of what every page has. */
 import type { Inside } from '../../web/src/main.ts'
-import type { Armoury } from '../fixtures/armoury.ts'
+import type { Armoury } from '../../web/src/practice/armoury.ts'
 
 declare global {
   var peerrealms: Inside

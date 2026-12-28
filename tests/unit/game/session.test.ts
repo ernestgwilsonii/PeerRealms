@@ -2,10 +2,12 @@
 import * as THREE from 'three/webgpu'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Avatar } from '../../../web/src/game/avatars.ts'
+import { palette } from '../../../web/src/game/build.ts'
+import { levels } from '../../../web/src/game/quality.ts'
 import { Session } from '../../../web/src/game/session.ts'
 import type { HostRunner } from '../../../web/src/net/host-runner.ts'
 import { pair } from '../../../web/src/net/link.ts'
-import { drawn, openRealm, painted, people, standIns, type Visit } from './setup.ts'
+import { arrive, cameraAt, drawn, openRealm, painted, people, standIns, type Visit } from './setup.ts'
 
 beforeEach(async () => {
   await standIns()
@@ -222,6 +224,197 @@ describe('the way back', () => {
   })
 })
 
+test.each([
+  [{ ok: true }, undefined],
+  [{ ok: true, why: 'far' }, undefined],
+  [{ ok: false, why: 'taken' }, 'taken'],
+  // From a newer host.
+  [{ ok: false, why: 'tired' }, 'gone'],
+  [{ why: 'far' }, 'far'],
+  [{ ok: 'yes' }, 'gone'],
+])('a host has said yes only if it says so, and every no has a reason that the page knows: %j', async (said, why) => {
+  const ann = (await openRealm().join('Ann')).enter()
+  ann.session.link.onText(JSON.stringify({ t: 'answer', request: 7, ...said }))
+  expect(ann.told).toEqual([['answer', 7, why]])
+})
+
+describe('where people have weapons', () => {
+  const range = { spawn: [20, 1, 30], rules: { weapons: 'practice' } }
+
+  /** Two people, and what the first of them says about weapons from here on. */
+  async function two(file: object = range) {
+    const realm = openRealm(file)
+    const [ann, ben] = [(await realm.join('Ann')).enter(), (await realm.join('Ben')).enter()]
+    await realm.pass(0.2)
+    const saying = vi.spyOn(ann.session.link, 'sendText')
+    const said = () =>
+      saying.mock.calls.map(([text]) => JSON.parse(text)).filter(({ t }) => t === 'hold' || t === 'shot')
+    return { realm, ann, ben, said, hear: (m: object) => ben.session.link.onText(JSON.stringify(m)) }
+  }
+  /** What people do with what they hold, as this visitor sees it in the next picture, their own character first. */
+  function doing(v: Visit) {
+    const drawn = vi.spyOn(Avatar.prototype, 'update')
+    v.frame()
+    const all = (drawn.mock.contexts as Avatar[]).map(one => one.doing)
+    drawn.mockRestore()
+    return all
+  }
+
+  test('you tell what you hold once, and again only when it is something else', async () => {
+    const { ann, said } = await two()
+    const pistol = { what: 'pistol', pitch: 0 } as const
+    for (const next of [undefined, pistol, { ...pistol, up: true }, { ...pistol, what: 'bow' } as const, undefined])
+      for (let i = 0; i < 3; i++) ann.session.hands(next)
+    expect(said()).toEqual(['pistol', 'bow', 'nothing'].map(what => ({ t: 'hold', what })))
+  })
+
+  test('nothing is told before you have a figure, or when the host says that you have left', async () => {
+    const ann = await openRealm(range).join('Ann')
+    const said = vi.spyOn(ann.session.link, 'sendText')
+    ann.session.hands({ what: 'pistol', pitch: 0 })
+    ann.enter()
+    ann.session.link.onText(JSON.stringify({ t: 'leave', id: ann.session.id }))
+    ann.session.hands({ what: 'pistol', pitch: 0 })
+    expect(said).not.toHaveBeenCalled()
+  })
+
+  test('you see all you do at once, and the others see what you hold, also whoever comes later', async () => {
+    const { realm, ann, ben } = await two()
+    const aims = { what: 'rifle', pitch: 0.3, up: true } as const
+    ann.session.hands(aims)
+    expect(doing(ann)).toEqual([aims, { what: 'nothing', pitch: 0 }])
+    await realm.pass(0.2)
+    expect(doing(ben)).toEqual([undefined, { what: 'rifle', pitch: 0 }])
+    ben.session.leave()
+    const cleo = (await realm.join('Cleo')).enter()
+    await realm.pass(0.2)
+    expect(doing(cleo)).toEqual([undefined, { what: 'rifle', pitch: 0 }])
+    ann.session.hands()
+    await realm.pass(0.2)
+    expect(doing(cleo)).toEqual([undefined, { what: 'nothing', pitch: 0 }])
+  })
+
+  test('others see what you hold also when your first step gets lost on its way', async () => {
+    const realm = openRealm(range)
+    const [ben, ann] = [(await realm.join('Ben')).enter(), (await realm.join('Ann')).enter()]
+    const { link } = ann.session
+    const pistol = { what: 'pistol', pitch: 0 } as const
+    // Steps go where something may get lost, and what you hold goes where nothing does.
+    const lost = vi.spyOn(link, 'sendFast').mockImplementation(() => {})
+    await realm.pass(0.1)
+    expect(lost).toHaveBeenCalled()
+    ann.session.hands(pistol)
+    await arrive()
+    lost.mockRestore()
+    await realm.pass(1)
+    expect(doing(ben)).toEqual([undefined, pistol])
+  })
+
+  // From the middle of their body to where the shot has ended. Their chin is 60 cm higher.
+  test.each([
+    ['up', [6, 10.6, -8], 45],
+    ['straight ahead', [-1.2, 0.6, 1.6], 0],
+    ['down', [0.6, -0.4, 0.8], -45],
+  ])('others aim where their shot has gone, %s, and lower the weapon after a moment', async (_, way, degrees) => {
+    const { realm, ann, ben } = await two()
+    ann.session.hands({ what: 'pistol', pitch: 0 })
+    await realm.pass(0.2)
+    const at = ann.session.position.toArray().map((v, i) => v + way[i])
+    ann.session.send({ t: 'shot', at })
+    await realm.pass(0.3)
+    const pitch = expect.closeTo((degrees * Math.PI) / 180, 1)
+    expect(doing(ben)[1]).toMatchObject({ what: 'pistol', up: true, pitch })
+    await realm.pass(0.8)
+    expect(doing(ben)[1]).toMatchObject({ up: true, pitch })
+    await realm.pass(1)
+    expect(doing(ben)[1]).toMatchObject({ what: 'pistol', up: false, pitch: expect.closeTo(0), load: 0 })
+  })
+
+  test('nobody turns their head in one picture, however steeply they fire', async () => {
+    const { realm, ann, ben } = await two()
+    ann.session.hands({ what: 'pistol', pitch: 0 })
+    await realm.pass(0.2)
+    const steps = [0]
+    const watch = async (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        await realm.pass(1 / 60)
+        steps.push(doing(ben)[1]!.pitch)
+      }
+    }
+    // Up, down, and level again.
+    for (const y of [20, -1]) {
+      ann.session.send({ t: 'shot', at: [ann.session.position.x + 6, y, ann.session.position.z] })
+      await watch(0.4)
+    }
+    await watch(2)
+    const [up, down] = [Math.max(...steps), Math.min(...steps)]
+    expect(up).toBeGreaterThan(1.1)
+    expect(down).toBeLessThan(-0.2)
+    expect(steps.at(-1)).toBeCloseTo(0)
+    const jump = Math.max(...steps.slice(1).map((pitch, i) => Math.abs(pitch - steps[i])))
+    expect(jump).toBeLessThan((up - down) / 2)
+  })
+
+  test('others have no arrow right after a shot with the bow, and then load the next one', async () => {
+    const { realm, ann, ben } = await two()
+    ann.session.hands({ what: 'bow', pitch: 0 })
+    await realm.pass(0.2)
+    ann.session.send({ t: 'shot', at: [20, 2, 20] })
+    await realm.pass(0.1)
+    expect(doing(ben)[1]).toMatchObject({ what: 'bow', up: true, bare: true, load: 0 })
+    await realm.pass(0.75)
+    expect(doing(ben)[1]).toMatchObject({ up: false, bare: false, load: expect.closeTo(0.5, 1) })
+    await realm.pass(1)
+    expect(doing(ben)[1]).toMatchObject({ up: false, bare: false, load: 0 })
+  })
+
+  test('nobody fires who holds no weapon, or who is not here', async () => {
+    const { ann, ben, hear } = await two()
+    for (const what of ['lamp', 'light', 'barrel', 'nothing']) {
+      hear({ t: 'hold', id: ann.session.id, what })
+      for (const id of [ann.session.id, ben.session.id, 99]) hear({ t: 'shot', id, at: [20, 2, 20] })
+      expect(doing(ben)).toEqual([undefined, { what, pitch: 0 }])
+    }
+    ben.session.shooting!.update(1 / 60, cameraAt(20, 2, 30), 716)
+    expect(ben.told).toEqual([['came', 'Ann']])
+  })
+
+  test('hands look empty when they hold something that only a newer page knows', async () => {
+    const { ann, ben, hear } = await two()
+    for (const what of ['rifle', 'cannon']) hear({ t: 'hold', id: ann.session.id, what })
+    expect(doing(ben)).toEqual([undefined, { what: 'nothing', pitch: 0 }])
+  })
+
+  test('you see your own hands through your eyes only when there is something in them, and not in a car', async () => {
+    const { realm, ann } = await two({ ...range, objects: [{ kind: 'car', pos: [22, 0.1, 30] }] })
+    const holds = vi.spyOn(Avatar.prototype, 'armed', 'get')
+    const seen = (armed: boolean, firstPerson: boolean) => {
+      holds.mockReturnValue(armed)
+      ann.session.update(1 / 60, 1, 1, cameraAt(20, 2, 30), 0, firstPerson, levels.low)
+      return ann.session.self!.group.visible
+    }
+    expect([seen(false, false), seen(false, true), seen(true, true)]).toEqual([true, false, true])
+    ann.session.send({ t: 'use' })
+    await realm.pass(0.5)
+    expect(ann.session.driving).toBeDefined()
+    expect([seen(true, false), seen(true, true)]).toEqual([true, false])
+  })
+
+  test('elsewhere nobody holds or fires anything, whatever the host says', async () => {
+    const { realm, ann, ben, said, hear } = await two({})
+    ann.session.hands({ what: 'pistol', pitch: 0 })
+    await realm.pass(0.2)
+    hear({ t: 'hold', id: ann.session.id, what: 'pistol' })
+    hear({ t: 'shot', id: ann.session.id, at: [0, 2, -9] })
+    expect([ann, ben].map(doing)).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
+    ])
+    expect([ann, ben].map(v => v.session.shooting)).toEqual([undefined, undefined])
+    expect(said()).toEqual([])
+  })
+})
+
 describe('the end of a visit', () => {
   test('leaves nothing running', async () => {
     const before = vi.getTimerCount()
@@ -293,5 +486,83 @@ describe('the end of a visit', () => {
     await realm.pass(0.1)
     expect(ann.told).toEqual([['closed', 'closed', false]])
     expect(vi.getTimerCount()).toBe(before)
+  })
+})
+
+describe('what people may build', () => {
+  const things = ({ session }: Visit) => [...session.objects.things.keys()]
+  /** What is drawn together with others of its kind. */
+  const batches = ({ session }: Visit) => {
+    const all = new Set<THREE.Object3D>()
+    session.objects.group.traverse(o => {
+      if (o instanceof THREE.InstancedMesh) all.add(o)
+    })
+    return all
+  }
+
+  /** Everything there of which something can be seen. */
+  const seen = ({ session }: Visit) => {
+    const all: THREE.Object3D[] = []
+    session.objects.group.traverseVisible(o => all.push(o))
+    return all
+  }
+
+  test('is there once while the shaders are made, and after that the first of its kind needs nothing new', async () => {
+    const realm = openRealm({ spawn: [0, 1, 0], terrain: { height: 0 }, rules: { build: 'own' } })
+    const ann = (await realm.join('Ann')).enter()
+    await realm.pass(0.2)
+    const before = things(ann)
+    const empty = seen(ann)
+    const tidy = ann.session.samples()
+    ann.frame()
+    const kinds = [...ann.session.objects.things.values()].slice(before.length).map(({ kind }) => kind)
+    expect(kinds).toEqual(palette.map(({ kind }) => kind).filter(kind => kind !== 'tree'))
+    expect(seen(ann).length).toBeGreaterThan(empty.length)
+    tidy()
+    ann.frame()
+    expect(things(ann)).toEqual(before)
+    expect(seen(ann)).toEqual(empty)
+    expect([ann.session.objects.gates.size, ann.session.objects.cars.size]).toEqual([0, 0])
+    const ready = batches(ann)
+    for (const mesh of ready) expect(mesh.visible).toBe(false)
+    for (const { kind, size, material } of palette.filter(({ kind }) => kind !== 'tree'))
+      ann.session.send({
+        t: 'place',
+        obj: { kind, size, material, pos: [6, 3, -6], text: 'Hello', to: 'realm:meadow' },
+      })
+    await realm.pass(0.3)
+    expect(things(ann).length).toBe(before.length + palette.length - 1)
+    expect([...batches(ann)].filter(mesh => !ready.has(mesh))).toEqual([])
+  })
+
+  test('goes for good only with the realm, or its shaders would go at once', async () => {
+    const realm = openRealm({ rules: { build: 'own' } })
+    const ann = (await realm.join('Ann')).enter()
+    await realm.pass(0.2)
+    const { gates, group } = ann.session.objects
+    const before = new Set(seen(ann))
+    const tidy = ann.session.samples()
+    const [gate] = [...gates.values()]
+    const gone: string[] = []
+    // A PeerGate and a sign are not drawn together with others.
+    group.traverse(o => {
+      const { material } = o as THREE.Mesh<THREE.BufferGeometry, THREE.Material>
+      if (!material || before.has(o) || o instanceof THREE.InstancedMesh) return
+      const what = gate.group.getObjectById(o.id) ? 'gate' : 'sign'
+      material.addEventListener('dispose', () => gone.push(what))
+    })
+    tidy()
+    expect(gone).toEqual([])
+    ann.session.dispose()
+    expect(new Set(gone)).toEqual(new Set(['gate', 'sign']))
+  })
+
+  test('is not needed where nobody may build', async () => {
+    const realm = openRealm({ rules: { build: 'none' } })
+    const ann = (await realm.join('Ann')).enter()
+    await realm.pass(0.2)
+    const before = things(ann)
+    ann.session.samples()
+    expect(things(ann)).toEqual(before)
   })
 })

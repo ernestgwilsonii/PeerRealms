@@ -15,6 +15,7 @@
 //! | [`car`]      | How a car drives, and how people get in and out                       |
 //! | [`city`]     | Streets, buildings and traffic lights, laid out from a few numbers    |
 //! | [`traffic`]  | The cars that drive about in a city by themselves                     |
+//! | [`weapons`]  | Who holds what, and what happens to things that are hit               |
 //! | [`host`]     | Who is here, who may do what, and what everyone is told               |
 //! | [`client`]   | One player's side: prediction, correction, and what to draw           |
 //! | [`net`]      | The packets for movement, byte by byte                                |
@@ -64,6 +65,7 @@ pub mod manifest;
 pub mod net;
 pub mod sim;
 pub mod traffic;
+pub mod weapons;
 
 #[cfg(test)]
 mod tests;

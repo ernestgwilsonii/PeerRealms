@@ -3,10 +3,12 @@ import { clean_realm } from '../../core/peerrealms_core.js'
 import { loadPeople, person } from '../game/avatars.ts'
 import type { Quality } from '../game/quality.ts'
 import type { Controls } from '../input/controls.ts'
+import type { Hand } from '../input/settings.ts'
 import { linkTo, relaysIn } from '../net/p2p.ts'
 import { type Biome, newRealm, slugify } from '../shared/new-realm.ts'
 import { parseAddress } from './address.ts'
 import { $, complain, el } from './dom.ts'
+import { choose, type Part } from './form.ts'
 import { hint } from './hud.ts'
 import { introduce, type Place, random, savedRealm, savedRealms, saveRealm, store, visited } from './store.ts'
 import type { Travel } from './travel.ts'
@@ -38,10 +40,24 @@ export class Home {
   invited = ''
   private travel: Travel
   private controls: Controls
+  private hand: Part
 
   constructor(travel: Travel, controls: Controls, name: string) {
     this.travel = travel
     this.controls = controls
+    const { preferences } = controls
+    // Nobody should have to look for this one. All other wishes are in a window of their own.
+    this.hand = choose<Hand>(
+      'Buttons on the screen',
+      [
+        { value: 'right', text: 'Right-handed' },
+        { value: 'left', text: 'Left-handed' },
+      ],
+      () => preferences.handOf(controls.held),
+      hand => preferences.setHand(controls.held, hand),
+    )
+    $('hand').append(this.hand.e)
+    preferences.watch(() => this.refresh())
     $<HTMLInputElement>('name').value = name
     $<HTMLInputElement>('color').value = store.get('color')
     $('resume').onclick = () => this.resume()
@@ -62,6 +78,11 @@ export class Home {
 
   get isOpen() {
     return !$('home').hidden
+  }
+
+  /** The phone may be held the other way round now, and have other wishes then. */
+  refresh() {
+    this.hand.sync()
   }
 
   /** `error` says why you are back here, when it was not your own idea. */

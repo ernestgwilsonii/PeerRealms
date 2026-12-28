@@ -102,7 +102,7 @@ describe('whatever is in the way', () => {
     const editing = edit()
     const [jump, duck] = [editing.where('jump', foot)!, editing.where('duck', foot)!]
     editing.begin()
-    // As far down as Duck is, and far out to the side: the button stops at the edge, where Duck is.
+    // As far down as Crouch is, and far out to the side: the button stops at the edge, where Crouch is.
     const { right } = boxOf(upright)
     const edge = moved(duck, right - duck.x - duck.w, 0)
     editing.put('duck', edge)
@@ -165,9 +165,9 @@ describe('the stick', () => {
   it('stays on its side of the screen, so that the other thumb always finds the view', () => {
     const editing = edit()
     editing.put('stick', moved(editing.where('stick', foot)!, 300, -600))
-    const { rest, region } = editing.layout(foot)
-    expect(rest.x).toBeLessThanOrEqual(region.x + region.w)
-    expect(rest.y).toBeGreaterThanOrEqual(region.y)
+    const { rest, clear } = editing.layout(foot)
+    expect(rest.x).toBeLessThanOrEqual(clear.x + clear.w)
+    expect(rest.y).toBeGreaterThanOrEqual(clear.y)
   })
 })
 

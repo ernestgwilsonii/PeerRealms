@@ -11,7 +11,7 @@ import { store } from '../../../web/src/app/store.ts'
 import { type ActionId, PAD } from '../../../web/src/input/actions.ts'
 import { Controls, JUMP } from '../../../web/src/input/controls.ts'
 import { Introduction } from '../../../web/src/input/gamepad.ts'
-import { Armoury } from '../../fixtures/armoury.ts'
+import { Armoury } from '../../../web/src/practice/armoury.ts'
 import { eachWithANewPage, ground, hold, key, pad } from '../input/setup.ts'
 import { openPage, walking } from './setup.ts'
 
@@ -141,12 +141,12 @@ describe('a new key', () => {
     expect(status().textContent).toBe('Ctrl cannot be used here: together with W it closes the page.')
     platform.mockReturnValue('MacIntel')
     key('keydown', 'ControlLeft')
-    expect(await said(answer)).toBe('Ctrl does "Jump" now, and nothing is left for "Duck while held".')
+    expect(await said(answer)).toBe('Ctrl does "Jump" now, and nothing is left for "Crouch while held".')
   })
 
   const worlds = 'nothing is left for "Do what the button says" and "Get out".'
   it.each<[string, ActionId, string, string, Partial<Record<ActionId, string[]>>]>([
-    ['is taken from what has it, and says so', 'jump', 'KeyC', 'nothing is left for "Duck".', { duck: [] }],
+    ['is taken from what has it, and says so', 'jump', 'KeyC', 'nothing is left for "Crouch".', { duck: [] }],
     ['names everything that is left without one', 'respawn', 'KeyE', worlds, { interact: [], exit: [] }],
     ['says nothing of what has another one', 'jump', 'KeyP', '', { menu: ['Escape', 'KeyM'] }],
     ['is shared by two that never meet', 'jump', 'KeyH', '', { horn: ['KeyH'] }],
@@ -166,7 +166,7 @@ describe('a new key', () => {
     controls.mechanics = new Armoury().player()
     const answer = capture.choose('keys', 'jump', 0)
     key('keydown', 'KeyG', { key: 'ü' })
-    expect(await said(answer)).toBe('Ü does "Jump" now, and nothing is left for "Put down what is in your hands".')
+    expect(await said(answer)).toBe('Ü does "Jump" now, and nothing is left for "Put down what you carry".')
   })
 })
 

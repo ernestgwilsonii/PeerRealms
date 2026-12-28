@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { uniform } from 'three/tsl'
 import * as THREE from 'three/webgpu'
-import { afterEach, describe, expect, test, vi } from 'vitest'
-import { needsWebGL, View } from '../../../web/src/app/view.ts'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { needsWebGL, SILENT, View } from '../../../web/src/app/view.ts'
 import { levels, type Quality } from '../../../web/src/game/quality.ts'
 import type { Session } from '../../../web/src/game/session.ts'
 
@@ -58,6 +58,11 @@ test('WebGL 2 anywhere, when the address asks for it', () => {
 })
 
 describe('the picture', () => {
+  // There is no graphics card here.
+  beforeEach(() => {
+    vi.spyOn(THREE.WebGPURenderer.prototype, 'render').mockReturnValue(undefined as never)
+  })
+
   const open = (quality: Quality) => new View(document.createElement('canvas'), { ...quality }, true)
   /** A realm with grass, as far as the view looks at it. */
   const meadow = () =>
@@ -66,6 +71,7 @@ describe('the picture', () => {
       realm: { spawn: [50, 1, 50] },
       objects: { update: () => {} },
       scenery: { haze: uniform(0.001), blades: { count: 1000 } },
+      samples: () => () => {},
     }) as unknown as Session
 
   test('has the size it is told, and shows more above and below when a phone is held upright', () => {
@@ -92,8 +98,61 @@ describe('the picture', () => {
     expect(upright).toBeGreaterThan(sideways)
   })
 
+  test('does not keep a realm that you have left, although something was made there that others need as well', () => {
+    const view = open(levels.low)
+    const { resources } = view.renderer.info
+    const [{ scene }, { camera }] = [meadow(), view]
+    const call = { scene, camera, renderTarget: null, activeCubeFace: 0, activeMipmapLevel: 0 }
+    for (const creator of [[call], [call, call], null]) resources.add({ type: 'textures', name: '', size: 1, creator })
+    view.forget()
+    expect([...resources].map(({ creator }) => creator)).toEqual([null, null, null])
+  })
+
+  test('shows everything larger for whoever aims, and as before when they stop', () => {
+    const view = open(levels.low)
+    const larger = () => view.camera.projectionMatrix.elements[5]
+    view.resize({ width: 390, height: 844 })
+    const upright = larger()
+    const anew = vi.spyOn(view.camera, 'updateProjectionMatrix')
+    view.enlarge(1)
+    expect(anew, 'for most pictures there is nothing to work out').not.toHaveBeenCalled()
+    view.enlarge(1.7)
+    expect(larger() / upright).toBeCloseTo(1.7)
+    // The phone is turned while they aim.
+    view.resize({ width: 844, height: 390 })
+    expect(view.height).toBe(390)
+    const sideways = larger()
+    view.enlarge(1.7)
+    expect(larger() / sideways).toBeCloseTo(1.7)
+    view.enlarge(1)
+    expect(larger()).toBeCloseTo(sideways)
+  })
+
+  test.each([true, false])(
+    'is ready for what people may build, and nothing of that stays (it works: %s)',
+    async works => {
+      const compile = vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync')
+      const s = meadow()
+      const samples: string[] = []
+      s.samples = () => {
+        samples.push('a block')
+        return () => void samples.pop()
+      }
+      const there: number[] = []
+      compile.mockImplementation(async () => void there.push(samples.length))
+      s.objects.update = () => {
+        if (!works) throw new Error('broken')
+      }
+      await open(levels.low)
+        .prepare(s)
+        .catch(() => {})
+      expect(there).toEqual(works ? [1, 1] : [])
+      expect(samples).toEqual([])
+    },
+  )
+
   test('has effects at high quality only, and they stop when it is lowered', async () => {
-    const plain = vi.spyOn(THREE.WebGPURenderer.prototype, 'render').mockReturnValue()
+    const plain = vi.mocked(THREE.WebGPURenderer.prototype.render)
     const effects = vi.spyOn(THREE.RenderPipeline.prototype, 'render').mockReturnValue()
     const compile = vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync')
     /** Where the pictures go for which it compiles. `null` is the screen. */
@@ -109,6 +168,7 @@ describe('the picture', () => {
     // Everything is made ready before you see it, for the picture that the effects are laid over.
     expect(compile).toHaveBeenLastCalledWith(s.scene, view.camera)
     expect(drawnOn.at(-1)).toBeInstanceOf(THREE.RenderTarget)
+    effects.mockClear()
     view.render(s.scene)
     expect(effects).toHaveBeenCalledTimes(1)
     expect(plain).not.toHaveBeenCalled()
@@ -128,11 +188,114 @@ describe('the picture', () => {
     const s = meadow()
     const view = open(levels.high)
     await view.prepare(s)
-    view.render(s.scene)
     const parts: unknown[] = []
     const { outputNode } = effects.mock.contexts[0] as THREE.RenderPipeline
     outputNode.traverse((part: unknown) => parts.push(part))
     expect(parts).toContain(s.scenery.haze)
+  })
+
+  /** Something in a realm, and whether it could be seen each time that the library was asked to get ready. */
+  const watch = (s: Session, shown: boolean, thing: THREE.Object3D = new THREE.Mesh()) => {
+    thing.visible = shown
+    s.scene.add(new THREE.Group().add(thing))
+    const told: string[] = []
+    const note = (what: string) => {
+      const { visible, frustumCulled } = thing
+      told.push(`${what}: ${visible ? 'there' : 'hidden'}${frustumCulled ? ', if it is in view' : ''}`)
+    }
+    vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync').mockImplementation(async () => note('compiled'))
+    vi.mocked(THREE.WebGPURenderer.prototype.render).mockImplementation(() => note('drawn'))
+    return { thing, told }
+  }
+
+  test.each([true, false])('is ready for what is behind you, or not shown for now (shown: %s)', async shown => {
+    const s = meadow()
+    const { thing, told } = watch(s, shown)
+    await open(levels.low).prepare(s)
+    // The library itself leaves both out, and then stops for a moment when you turn round. It never makes shadows
+    // ready ahead of time. Only a picture does.
+    expect(told).toEqual(['compiled: there', 'compiled: there', 'drawn: there'])
+    expect([thing.visible, thing.frustumCulled]).toEqual([shown, true])
+  })
+
+  test('has as many lights as before: with another number, all that was made ready would be of no use', async () => {
+    const s = meadow()
+    const { told } = watch(s, false, new THREE.PointLight())
+    await open(levels.low).prepare(s)
+    expect(told.every(what => what.includes('hidden'))).toBe(true)
+  })
+
+  test('waits for your own figure and for models, and not for ever', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync').mockResolvedValue()
+    const drawn = vi.mocked(THREE.WebGPURenderer.prototype.render)
+    let dress = () => {}
+    const s = meadow()
+    s.dressed = new Promise(r => {
+      dress = r
+    })
+    const view = open(levels.low)
+    void view.prepare(s)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(drawn).not.toHaveBeenCalled()
+    dress()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(drawn).toHaveBeenCalledTimes(1)
+    // This one never comes.
+    THREE.DefaultLoadingManager.itemStart('trees.glb')
+    void view.prepare(meadow())
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(drawn).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(drawn).toHaveBeenCalledTimes(2)
+    THREE.DefaultLoadingManager.itemEnd('trees.glb')
+    vi.useRealTimers()
+  })
+
+  test.each([
+    ['is patient with a slow graphics card that still answers', true, 60_000, false],
+    ['gives up a graphics card that has fallen silent', false, 9000, true],
+    ['does not mistake one late answer for silence', 'after 5 s', 20_000, false],
+  ])('%s, by WebGPU and by WebGL', async (_, answers, time, silent) => {
+    vi.useFakeTimers()
+    // It never ends, also not on the silent one.
+    vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync').mockReturnValue(new Promise(() => {}))
+    const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+    const answer = vi.fn(async (first: boolean) => {
+      if (!answers) await new Promise(() => {})
+      if (answers !== true && first) await wait(5000)
+    })
+    let asked = 0
+    const device = { queue: { onSubmittedWorkDone: () => answer(!asked++) } }
+    const gl = {
+      SIGNALED: 1,
+      flush: vi.fn(),
+      deleteSync: () => {},
+      fenceSync: () => {
+        const fence = { done: 0 }
+        void answer(!asked++).then(() => {
+          fence.done = 1
+        })
+        return fence
+      },
+      getSyncParameter: (fence: { done: number }) => fence.done,
+    }
+    for (const card of [{ device }, { gl }]) {
+      asked = 0
+      const view = open(levels.low)
+      Object.assign(view.renderer.backend, card)
+      const told = vi.fn()
+      view.onSilence = told
+      const failed = vi.fn()
+      view.prepare(meadow()).catch(e => failed(e.message))
+      await vi.advanceTimersByTimeAsync(time)
+      expect(asked).toBeGreaterThan(0)
+      expect(told).toHaveBeenCalledTimes(silent ? 1 : 0)
+      expect(failed.mock.calls).toEqual(silent ? [[SILENT]] : [])
+    }
+    // Without that a browser may keep the question to itself for ever.
+    expect(gl.flush).toHaveBeenCalled()
+    vi.useRealTimers()
   })
 
   test('is also ready for a car that arrives while the rest compiles', async () => {

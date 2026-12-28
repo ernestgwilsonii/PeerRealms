@@ -243,6 +243,30 @@ export class Player {
     )
   }
 
+  /** How much of a picture is not as it was, from 0 to 1. Both come from `page.screenshot`. */
+  changed(before, after) {
+    return this.page.evaluate(
+      async files => {
+        const [a, b] = await Promise.all(
+          files.map(async file => {
+            const bytes = Uint8Array.from(atob(file), c => c.charCodeAt(0))
+            const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+            const paper = new OffscreenCanvas(image.width, image.height).getContext('2d')
+            paper.drawImage(image, 0, 0)
+            return paper.getImageData(0, 0, image.width, image.height).data
+          }),
+        )
+        let changed = 0
+        for (let i = 0; i < a.length; i += 4) {
+          const by = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])
+          if (by > 90) changed++
+        }
+        return (4 * changed) / a.length
+      },
+      [before, after].map(file => file.toString('base64')),
+    )
+  }
+
   /** Real keys, on the real keyboard path. */
   async hold(keys, ms) {
     for (const key of keys) await this.page.keyboard.down(key)

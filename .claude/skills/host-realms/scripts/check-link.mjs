@@ -173,11 +173,12 @@ async function check(link) {
 
   const realm = await enter(address, network)
   if (!realm) return
-  const { build, max_players } = realm.rules
+  const { build, max_players, weapons } = realm.rules
   const builds = ['everyone', 'own'].includes(build) ? 'can' : 'cannot'
   good(
     `${quoted(realm.name)} lets this computer in. Visitors ${builds} build there, and it holds ${max_players} people`,
   )
+  if (weapons === 'practice') note('Everybody in there has weapons, to try on targets. Nobody can be hurt')
 
   if (p2p) {
     await checkTurn(address, network, 'the page')

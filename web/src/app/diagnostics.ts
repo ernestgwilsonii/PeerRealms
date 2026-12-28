@@ -116,7 +116,7 @@ export class Diagnostics {
           `finger ${f.id}: ${f.role}${f.control ? ` ${f.control.id}` : ''}${f.looks ? ' looks' : ''} ${at(f.from)} > ${at(f.at)}${f.round === intents.round ? '' : ' (old)'}`,
       ),
       `move ${n(move.value.x)} ${n(move.value.y)} by ${move.device ?? 'nobody'}${intents.rim ? ', rim' : ''} (${pace(way, (told.buttons & RUN) > 0)}), turn ${n(turn.value.x)} ${n(turn.value.y)}`,
-      `look yaw ${n(-look.yaw * DEGREES, 1)} (${n(turned.yaw, 1)}), pitch ${n(look.pitch * DEGREES, 1)} (${n(turned.pitch, 1)})`,
+      `look yaw ${n(-look.yaw * DEGREES, 1)} (${n(turned.yaw, 1)}), pitch ${n(look.pitch * DEGREES, 1)} (${n(turned.pitch, 1)}), ${look.late.toFixed(0)} ms after a finger`,
       `held ${holds.join(', ') || 'nothing'}, last ${last ? `${last.id} by ${last.device}, ${((now - last.at) / 1000).toFixed(1)} s ago` : 'none'}`,
       `target ${current ? `${current.id} ${current.distance.toFixed(1)} m` : 'none'}, asked ${play.interact.requests.asked?.what ?? 'nothing'}`,
       `sent x ${n(told.x)} z ${n(told.z)} buttons ${told.buttons}, step ${told.step}`,
@@ -128,6 +128,7 @@ export class Diagnostics {
 
   private mark(marks: HTMLElement) {
     const { layout, touch, viewport, enabled, intents } = this.controls
+    const figure = this.controls.figure()
     const { width, height, safe } = viewport.stage
     const zone = (r: Rect, name: string) => {
       const e = el('div', '', { className: `zone ${name}` })
@@ -144,6 +145,7 @@ export class Diagnostics {
         ? [
             ...(moving(intents.context) ? [zone(layout.region, 'walk')] : []),
             zone(layout.lane, 'free'),
+            ...(figure ? [zone(figure, 'free')] : []),
             ...Object.values(layout.places).map(r => zone(r, 'button')),
           ]
         : []),

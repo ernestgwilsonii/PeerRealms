@@ -2,6 +2,7 @@
 
 import { attribute, mix, uniform, uv, vec3 } from 'three/tsl'
 import * as THREE from 'three/webgpu'
+import { roomFor } from './batch.ts'
 import { drop } from './drop.ts'
 import { gltf } from './gltf.ts'
 import { SHADOW_REACH, shadowOfFirst } from './shadows.ts'
@@ -157,6 +158,12 @@ const load = () =>
       throw e
     }))
 
+/** All that is ever drawn of a car of this style. */
+const shapesFor = (style: string) =>
+  style === 'sport'
+    ? ['body', 'wheel', 'bodyFar', 'wheelFar', 'glass']
+    : [style, 'wheel', 'wheelFar', `${style} inside`]
+
 interface Part {
   mesh: THREE.InstancedMesh
   coat: THREE.InstancedBufferAttribute
@@ -213,7 +220,7 @@ export class Fleet {
       this.shapes.set(shape, g)
     }
     if (p) this.drop(shape)
-    const count = Math.ceil(room * 1.4) + 4
+    const count = roomFor(room)
     const own = g.clone()
     const coat = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4)
     coat.setUsage(THREE.DynamicDrawUsage)
@@ -245,6 +252,9 @@ export class Fleet {
     }
     // The nearest first: only those throw a shadow.
     all.sort((a, b) => away.get(a)! - away.get(b)!)
+    // Also what nobody sees yet, so that it is ready when you turn round, or get in.
+    for (const style of new Set(all.map(c => c.style)))
+      for (const shape of shapesFor(style)) this.part(shape, shape.startsWith('wheel') ? all.length * 4 : all.length)
     for (const p of this.parts.values()) p.n = p.near = 0
     const ball = new THREE.Sphere(new THREE.Vector3(), 9) // room for its shadow
     const put = (shape: string, matrix: THREE.Matrix4, c: Car, room: number) => {

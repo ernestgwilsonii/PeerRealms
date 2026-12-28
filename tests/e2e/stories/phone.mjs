@@ -146,7 +146,7 @@ export default async function plays({ check, join, picture }) {
 
   // Below the slab there is only room for somebody who ducks.
   await fingers.tap('#duck')
-  check('Duck ducks, and then says how to get up again', await pia.says('duck', 'Stand'))
+  check('Crouch does so, and then says how to get up again', await pia.says('duck', 'Stand'))
   await fingers.walk(-7, 0)
   await fingers.walk(-12, 0)
   const under = await place()
@@ -156,7 +156,7 @@ export default async function plays({ check, join, picture }) {
   check('nor does the ceiling let you through', (await place())[1] < 1.2, await place())
   await picture(pia, 'phone-ceiling')
   await fingers.walk(-7, 0)
-  check('beside it you stand again', await pia.says('duck', 'Duck'))
+  check('beside it you stand again', await pia.says('duck', 'Crouch'))
 
   // In a car.
   await fingers.walk(9, 3.2, 0.9)

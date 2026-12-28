@@ -57,20 +57,15 @@ export async function waitFor(urls, ms = 60_000) {
   throw new Problem(`${urls[0]} does not answer.`)
 }
 
-/**
- * Runs the central server beside this command. With `proxy`, others reach it through a program on this computer. `web` is
- * the folder of another page than the usual one.
- */
+/** Runs the central server beside this command. With `proxy`, others reach it through a program on this computer. */
 export async function startServer({
   port,
   bind = '127.0.0.1',
   proxy = false,
   realms = realmsDir,
-  web = '',
   program = serverFile,
 }) {
-  const more = [...(web ? ['--web', web] : []), ...(proxy ? ['--proxy'] : [])]
-  const options = ['--bind', bind, '--port', String(port), '--realms', realms, ...more]
+  const options = ['--bind', bind, '--port', String(port), '--realms', realms, ...(proxy ? ['--proxy'] : [])]
   const server = start(program, options)
   await waitFor([`http://127.0.0.1:${port}/api/realms`])
   return server

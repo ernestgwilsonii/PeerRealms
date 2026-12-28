@@ -151,7 +151,7 @@ export class Town {
     // One newcomer per frame, so nobody notices the work.
     const fresh = this.near.find(x => !this.walkers.some(w => w.n === x.n))
     if (fresh) {
-      const who = new Avatar({ id: 0, name: '', color: '#fff', score: 0, look: crowd(fresh.n) })
+      const who = new Avatar({ id: 0, name: '', color: '#fff', score: 0, look: crowd(fresh.n), holds: 'nothing' })
       this.walkers.push({ who, n: fresh.n, away: new THREE.Vector3() })
       this.group.add(who.group)
     }

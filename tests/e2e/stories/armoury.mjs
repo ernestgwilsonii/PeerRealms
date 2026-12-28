@@ -1,7 +1,6 @@
 /**
  * Weapons, a bag, a door and things that lie on top of each other, played with thumbs, with a gamepad and at a
- * computer. It is the small armoury of the tests, so this shows that the controls are ready for such things, and not
- * that a Realm is.
+ * computer. This is about the controls: nothing of it stands in the realm. The story `range` is about what people see.
  */
 import { setTimeout as wait } from 'node:timers/promises'
 import { arm } from '../armed.mjs'
@@ -68,16 +67,20 @@ export default async function armoury({ check, join, picture }) {
   check('and the same thumb aims while the other one walks', went > 2.5 && turned > 0.4, [went, turned])
   await holds('rifle')
   const { ammo } = await weapon()
-  let pressed = 0
+  const at = []
   const many = await fired(async () => {
+    at.push(await steps())
     await fingers.put(LOOK, fire)
-    pressed = -(await steps())
+    at.push(await steps())
     await fingers.drag(LOOK, 60, 0, 700)
-    pressed += await steps()
+    at.push(await steps())
     await fingers.lift(LOOK)
+    at.push(await steps())
   })
-  // One shot in six steps of the simulation, however many pictures your screen shows.
-  check('a rifle fires for as long as you press', Math.abs(many - pressed / 6) < 2, [many, pressed])
+  const [first, down, up, last] = at
+  // One shot in six steps, until it is empty. You pressed at least from `down` to `up`, and at most from `first` to `last`.
+  const [least, most] = [Math.min(ammo, (up - down) / 6 - 1), (last - first) / 6 + 1]
+  check('a rifle fires for as long as you press', many >= least && many <= most, [many, least, most])
   check('and each shot takes one round', (await weapon()).ammo === ammo - many, [ammo, many, await weapon()])
   await fingers.lift(STICK)
 
@@ -331,8 +334,8 @@ export default async function armoury({ check, join, picture }) {
   await looksAt('carry:barrel')
   await fay.says('use', 'Carry barrel')
   await fingers.tap('#use')
-  check('what you carry can be put down', await fay.says('drop', 'Drop'))
-  await fingers.tap('#drop')
+  check('what you carry can be put down', await fay.says('main', 'Drop'))
+  await fingers.tap('#main')
   check('and lies there again', await fay.says('use', 'Carry barrel'))
 
   // A gamepad that is unplugged in the middle of it.

@@ -123,7 +123,6 @@ const onFoot: Tables['more'] = {
   carry: 'drop KeyG Down',
   inventory: 'inventory KeyI View',
   slots: `
-    slots         Right
     slot1         Digit1
     slot2         Digit2
     slot3         Digit3
@@ -136,6 +135,9 @@ const onFoot: Tables['more'] = {
     slot10        Digit0`,
 }
 const inYourHands: Tables['more'] = {
+  // Whoever builds has a piece in their hands. There the same button ends building.
+  slots: `${onFoot.slots}
+    slots         Right`,
   weapons: `
     fire            KeyF left-click RT
     aim             KeyX right-click LT
@@ -183,6 +185,19 @@ describe('the usual keys and buttons', () => {
     // The same key begins and ends it.
     for (const context of ['foot', 'build'] as const) expect(having().key('KeyB', context, can)).toBe('build')
     expect(having().key('KeyB', 'foot', realm())).toBeUndefined()
+  })
+
+  it('ends building with B and with the right of the cross in every realm, also where they begin something else', () => {
+    const all = realm(...abilities)
+    const does = (context: Context, can = all) => [
+      having().key('KeyB', context, can),
+      having().button(button('Right'), context, can),
+    ]
+    expect([does('foot'), does('build')]).toEqual([
+      ['secondary', 'slots'],
+      ['build', 'build'],
+    ])
+    expect(does('foot', realm('build'))).toEqual(['build', 'build'])
   })
 
   it('still opens the list of all actions with View in a car, where View is not needed for your bag', () => {

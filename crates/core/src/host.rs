@@ -5,6 +5,7 @@ use crate::manifest::{MAX_DYNAMIC, MAX_FLAT, MAX_OBJECTS, Manifest, Object, fing
 use crate::net::{SNAPSHOT, Writer, read_inputs};
 use crate::sim::{Body, DT, Emote, Input, STAND, World, built_at, pack_angle};
 use crate::traffic::Traffic;
+use crate::weapons::{Held, RANGE};
 use rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,6 +15,10 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 const SNAPSHOT_EVERY: u32 = 3;
 /// Seconds before an abandoned car goes back to where it was parked.
 const CAR_RETURNS: u32 = 60;
+/// Where people practise, what they have knocked over stands up again when all of it has been still for so many seconds.
+const STANDS_UP: u32 = 8;
+/// What is less than this away from its place has not fallen, in metres. What moves less than this a second is still.
+const NUDGED: f32 = 0.2;
 const ORB_RESPAWN: u32 = 60 * 8;
 /// An orb belongs to the first who comes this near, in metres.
 const ORB_REACH: f32 = 1.3;
@@ -73,6 +78,7 @@ struct Player {
     /// Ticks since the last step came.
     idle: u32,
     emote: Emote,
+    holds: Held,
     score: u32,
     /// Allowance for reliable messages; stops floods.
     chatter: f32,
@@ -102,6 +108,8 @@ pub struct Outgoing {
     pub to: Option<u16>,
     /// What to send them, as text.
     pub json: String,
+    /// It is only about this moment, like a snapshot. Whoever has fallen behind can do without it.
+    pub brief: bool,
 }
 
 /// A running realm. Whoever owns it calls [`Host::step`] sixty times a second,
@@ -118,6 +126,12 @@ pub struct Host {
     orbs: HashMap<String, u32>,
     /// Cars that are not where they were parked, and for how many seconds nobody has been near them.
     strays: HashMap<u16, u32>,
+    /// For how many seconds nothing has moved, while something lies about that was knocked over.
+    still: u32,
+    /// Where each crate and ball came to rest after it was last put in its place.
+    rests: HashMap<RigidBodyHandle, Vector>,
+    /// Whether a shot has moved something since then.
+    knocked: bool,
     /// When each car last sounded its horn.
     horns: HashMap<u16, u32>,
     outbox: Vec<Outgoing>,
@@ -155,6 +169,14 @@ enum FromClient {
         request: u32,
     },
     Horn,
+    /// This is in my hands now.
+    Hold {
+        what: Held,
+    },
+    /// I have fired, and this is where it went.
+    Shot {
+        at: [f32; 3],
+    },
 }
 
 impl Host {
@@ -170,6 +192,9 @@ impl Host {
             next_object: 1,
             orbs: HashMap::new(),
             strays: HashMap::new(),
+            still: 0,
+            rests: HashMap::new(),
+            knocked: false,
             horns: HashMap::new(),
             outbox: vec![],
             dirty: false,
@@ -215,6 +240,7 @@ impl Host {
                 budget: 10.0,
                 idle: 0,
                 emote: Emote::default(),
+                holds: Held::Nothing,
                 score: 0,
                 chatter: 20.0,
                 answered: VecDeque::new(),
@@ -255,12 +281,12 @@ impl Host {
     }
 
     fn send(&mut self, to: Option<u16>, msg: Value) {
-        self.outbox.push(Outgoing { to, json: msg.to_string() });
+        self.outbox.push(Outgoing { to, json: msg.to_string(), brief: is_brief(&msg) });
     }
     fn send_except(&mut self, id: u16, msg: Value) {
-        let json = msg.to_string();
+        let (json, brief) = (msg.to_string(), is_brief(&msg));
         for to in self.players.keys().filter(|k| **k != id) {
-            self.outbox.push(Outgoing { to: Some(*to), json: json.clone() });
+            self.outbox.push(Outgoing { to: Some(*to), json: json.clone(), brief });
         }
     }
 
@@ -293,11 +319,15 @@ impl Host {
             return;
         }
         let Some(p) = self.players.get_mut(&id) else { return };
-        if !p.here || p.chatter < 1.0 {
+        if p.chatter < 1.0 {
             return;
         }
         p.chatter -= 1.0;
         let Ok(msg) = serde_json::from_str::<FromClient>(json) else { return };
+        // What they hold is said only once, and from peer to peer that can overtake their first step.
+        if !p.here && !matches!(msg, FromClient::Hold { .. }) {
+            return;
+        }
         match msg {
             FromClient::Chat { text: t } => {
                 let t = text(&t, 200);
@@ -315,6 +345,8 @@ impl Host {
             FromClient::Sit { car, seat, request } => self.answer(id, request, |h| h.sit(id, car, seat)),
             FromClient::Out { car, request } => self.answer(id, request, |h| h.get_out(id, car)),
             FromClient::Horn => self.horn(id),
+            FromClient::Hold { what } => self.hold(id, what),
+            FromClient::Shot { at } => self.shot(id, at.into()),
             FromClient::Place { obj } => self.place(id, *obj),
             FromClient::Remove { id: oid } => self.remove(id, &oid),
         }
@@ -431,6 +463,33 @@ impl Host {
         }
         self.horns.insert(car, self.tick);
         self.send(None, json!({"t": "horn", "car": car}));
+    }
+
+    fn hold(&mut self, id: u16, what: Held) {
+        let p = self.players.get_mut(&id).unwrap();
+        if self.world.manifest.rules.weapons == "none" || p.holds == what {
+            return;
+        }
+        p.holds = what;
+        // Nobody knows them before their first step. Then `join` says it.
+        if p.here {
+            self.send_except(id, json!({"t": "hold", "id": id, "what": what}));
+        }
+    }
+
+    /// Others see it, and what was hit moves. How many shots they have left is their own affair, as long as the weapons
+    /// harm nobody.
+    fn shot(&mut self, id: u16, at: Vector) {
+        let p = &self.players[&id];
+        let from = p.body.eyes();
+        // A little farther than it goes, because they may be somewhere else already.
+        let near = (at - from).length() < RANGE + 10.0;
+        if !p.holds.fires() || p.body.car.is_some() || !near {
+            return;
+        }
+        self.players.get_mut(&id).unwrap().emote = Emote::default();
+        self.knocked |= self.world.hit(from, at);
+        self.send_except(id, json!({"t": "shot", "id": id, "at": at.to_array()}));
     }
 
     /// A car whose driver goes away stays where it is, wheels on the ground.
@@ -615,6 +674,7 @@ impl Host {
         if self.tick.is_multiple_of(60) {
             self.return_cars();
             self.rescue_objects();
+            self.stand_up();
         }
         self.tick.is_multiple_of(SNAPSHOT_EVERY)
     }
@@ -687,11 +747,51 @@ impl Host {
             if b.translation().y < self.world.bottom - 30.0
                 && let Some(o) = self.world.manifest.objects.iter().find(|o| o.id == *id)
             {
-                b.set_position(built_at(o), true);
-                b.set_linvel(Vector::ZERO, true);
-                b.set_angvel(Vector::ZERO, true);
+                put_back(b, built_at(o));
             }
         }
+    }
+
+    /// Where people practise, crates and balls go back to their places, all at once: one may stand on another. What
+    /// cannot stay in its place, because it was built in the air or a car stands there now, is left where it lies until
+    /// somebody moves it.
+    fn stand_up(&mut self) {
+        if self.world.manifest.rules.weapons == "none" {
+            return;
+        }
+        let apart = |a: Vector, b: Vector| (a - b).length() > NUDGED;
+        let (mut fallen, mut busy, mut homes) = (false, false, vec![]);
+        for (id, h) in self.world.slots.iter().flatten() {
+            let mut loose = self.world.manifest.objects.iter().filter(|o| o.kind != "car");
+            let Some(o) = loose.find(|o| o.id == *id) else { continue };
+            let (b, home) = (&self.world.physics.bodies[*h], Vector::from(o.pos));
+            let at = b.translation();
+            busy |= b.linvel().length() > NUDGED;
+            let near = self.players.values().any(|p| p.here && (p.body.pos - home).length() < 1.5);
+            if near || b.is_sleeping() {
+                // Whatever falls before it has come to rest may have been knocked over, too.
+                self.rests.entry(*h).or_insert(if near || self.knocked { home } else { at });
+            }
+            if self.rests.get(h).is_some_and(|rest| apart(*rest, home) && !apart(*rest, at)) {
+                continue;
+            }
+            fallen |= apart(at, home);
+            // Nobody may stand where something appears.
+            busy |= near;
+            homes.push((*h, built_at(o)));
+        }
+        self.still = if fallen && !busy { self.still + 1 } else { 0 };
+        if self.still < STANDS_UP {
+            return;
+        }
+        self.still = 0;
+        self.knocked = false;
+        let bodies = &mut self.world.physics.bodies;
+        for (h, home) in homes {
+            self.rests.remove(&h);
+            put_back(&mut bodies[h], home);
+        }
+        self.rests.retain(|h, _| bodies.contains(*h));
     }
 
     /// The state one player needs. Everyone sees the same realm, but gets their own
@@ -755,6 +855,18 @@ impl Host {
     }
 }
 
+/// Whether this means nothing any more a moment later.
+fn is_brief(msg: &Value) -> bool {
+    msg["t"] == "shot" || msg["t"] == "horn"
+}
+
+/// To this place, and at rest there.
+fn put_back(b: &mut RigidBody, home: Pose) {
+    b.set_position(home, true);
+    b.set_linvel(Vector::ZERO, true);
+    b.set_angvel(Vector::ZERO, true);
+}
+
 impl Player {
     /// The latest step that we have from them.
     fn latest(&self) -> Input {
@@ -772,6 +884,7 @@ impl Player {
     }
 
     fn info(&self, id: u16) -> Value {
-        json!({"id": id, "name": self.name, "color": self.color, "look": self.look, "score": self.score})
+        let Self { name, color, look, score, holds, .. } = self;
+        json!({"id": id, "name": name, "color": color, "look": look, "score": score, "holds": holds})
     }
 }

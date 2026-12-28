@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three/webgpu'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { roomFor } from '../../../web/src/game/batch.ts'
 import { gltf } from '../../../web/src/game/gltf.ts'
 import { Objects } from '../../../web/src/game/objects.ts'
 import { levels, type Quality } from '../../../web/src/game/quality.ts'
@@ -183,6 +184,18 @@ describe('things in a realm', () => {
   })
 })
 
+test('there is room for more things in few sizes, because each size is another shader', () => {
+  const sizes = new Set<number>()
+  for (let copies = 1; copies <= 1000; copies++) {
+    expect(roomFor(copies)).toBeGreaterThan(copies)
+    expect(roomFor(copies)).toBeLessThan(copies * 2.7 + 64)
+    sizes.add(roomFor(copies))
+  }
+  expect(sizes.size).toBeLessThan(7)
+  // Whoever builds a house of blocks gets no other shader for it.
+  expect(roomFor(40)).toBe(roomFor(1))
+})
+
 describe('trees', () => {
   const heights = (realm: ReturnType<typeof open>) => {
     const found = new Set<number>()
@@ -362,6 +375,18 @@ describe('models from a file', () => {
     expect(realm.frame()).toEqual(all)
   })
 
+  test('have all they need before you come near, because to make it then would stop the picture for a moment', async () => {
+    const realm = open()
+    for (let i = 0; i < 40; i++)
+      await realm.add({ id: `p${i}`, kind: 'model', url: 'models/cube.glb', pos: [300 + i, 0, 0] })
+    const calls = () => realm.objects.group.children.filter(o => (o as THREE.InstancedMesh).isInstancedMesh)
+    expect(realm.frame()).toEqual([])
+    const before = calls()
+    expect(before).toHaveLength(1)
+    expect(realm.frame(310)).toHaveLength(40)
+    expect(calls()).toEqual(before)
+  })
+
   test('are left out when they are small, many and far away', async () => {
     const realm = open()
     for (let i = 0; i < 40; i++)
@@ -464,6 +489,47 @@ describe('pointing at something', () => {
     await realm.add({ id: 'behind', kind: 'box', pos: [0, 0, -30], size: [20, 20, 1] })
     realm.frame()
     expect(realm.pick([0, 0.1, 0], [0, 0.1, -10])?.id).toBe('a')
+  })
+})
+
+describe('what is hidden', () => {
+  test.each(kinds)('is known from what is shown (%s)', async kind => {
+    const { add, objects } = open()
+    expect(objects.shows('a')).toBe(false)
+    await add({ id: 'a', kind, text: 'Hi', url: 'models/cube.glb' })
+    expect(objects.shows('a')).toBe(true)
+    objects.remove('a')
+    expect(objects.shows('a')).toBe(false)
+  })
+
+  test('is all of a thing, also of one that is drawn in two parts, until it is shown again', async () => {
+    const realm = open({ biome: 'neon' }) // trees have a trunk and a glowing crown there
+    await realm.add({ id: 'a', kind: 'tree', pos: [1, 0, 0] })
+    await realm.add({ id: 'b', kind: 'tree', pos: [9, 0, 0] })
+    const both = realm.frame()
+    expect(both.map(([x]) => x)).toEqual([1, 9, 1, 9])
+    realm.objects.hide('a', true)
+    expect(realm.frame().map(([x]) => x)).toEqual([9, 9])
+    expect(['a', 'b'].map(id => realm.objects.shows(id))).toEqual([false, true])
+    realm.objects.hide('a', false)
+    expect(realm.frame()).toEqual(both)
+    expect(realm.objects.shows('a')).toBe(true)
+  })
+
+  test('is on a list until it is shown again or taken away, and only what is there can be on it', async () => {
+    const { add, objects } = open()
+    await add({ id: 'a', kind: 'box' })
+    await add({ id: 'b', kind: 'crate', net: 3 })
+    const hidden = () => [...objects.hidden]
+    for (const id of ['a', 'b', 'no such thing']) objects.hide(id, true)
+    expect(hidden()).toEqual(['a', 'b'])
+    objects.hide('a', false)
+    expect(hidden()).toEqual(['b'])
+    objects.remove('b')
+    expect(hidden()).toEqual([])
+    // Another one with the same name is there to be seen.
+    await add({ id: 'b', kind: 'crate', net: 3 })
+    expect(objects.shows('b')).toBe(true)
   })
 })
 

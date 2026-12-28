@@ -15,6 +15,7 @@ import {
   vec4,
 } from 'three/tsl'
 import * as THREE from 'three/webgpu'
+import { loaded } from '../game/loading.ts'
 import { levels, type Quality, Resolution } from '../game/quality.ts'
 import type { Session } from '../game/session.ts'
 import { store } from './store.ts'
@@ -32,8 +33,72 @@ export function needsWebGL(browser: Pick<Navigator, 'userAgent' | 'platform' | '
 
 const below = { high: 'medium', medium: 'low', low: undefined } as const
 
+/** How long we wait for models that are slow to come, in milliseconds. After that they appear while you play. */
+const PATIENCE = 4000
+/** A graphics card that has not answered for this long, twice in a row, never will, in milliseconds. */
+const SILENCE = 4000
+
+const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
+
+export const SILENT = 'The graphics driver is not responding. Try restarting the browser.'
+
+/** The two ways to the graphics card. Neither is there before it has answered for the first time. */
+interface Card {
+  device?: Pick<GPUDevice, 'queue'>
+  gl?: WebGL2RenderingContext
+}
+
+/** Comes true as soon as the graphics card has done what it was asked for before. */
+async function sign({ device, gl }: Card) {
+  if (device) await device.queue.onSubmittedWorkDone()
+  else if (gl) {
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!
+    gl.flush()
+    while (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) await wait(100)
+    gl.deleteSync(fence)
+  }
+  return true
+}
+
+/**
+ * Comes true with the work. Ends with an error when the graphics card falls silent before that: some do when much is
+ * asked of them at once, and neither the browser nor three.js says so. A long wait alone is no sign of it on a slow phone.
+ */
+async function answered(work: Promise<unknown>, card: Card) {
+  let over = false
+  const end = work.then(() => {
+    over = true
+  })
+  for (let silent = 0; !over; ) {
+    const said = await Promise.race([sign(card), end, wait(SILENCE)])
+    silent = said || over ? 0 : silent + 1
+    if (silent > 1) throw new Error(SILENT)
+    if (said) await Promise.race([end, wait(SILENCE)])
+  }
+}
+
+/**
+ * Shows everything, also what is behind you or hidden for now, and returns how to undo that. Lights stay as they are:
+ * another number of them would be another shader.
+ */
+function reveal(scene: THREE.Object3D) {
+  const changed: [THREE.Object3D, Pick<THREE.Object3D, 'visible' | 'frustumCulled'>][] = []
+  scene.traverse(o => {
+    const { visible, frustumCulled } = o
+    if ((visible && !frustumCulled) || (o as THREE.Light).isLight) return
+    changed.push([o, { visible, frustumCulled }])
+    o.visible = true
+    o.frustumCulled = false
+  })
+  return () => {
+    for (const [o, before] of changed) Object.assign(o, before)
+  }
+}
+
 export class View {
   camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 2500)
+  /** How much you see from top to bottom, in degrees, when you do not aim. */
+  private wide = 68
   private size = { width: innerWidth, height: innerHeight }
   renderer: THREE.WebGPURenderer
   /** Shared by everything that draws, so it is changed in place and never replaced. */
@@ -42,6 +107,8 @@ export class View {
   resolution?: Resolution
   /** Even a lower resolution does not hold the frame rate. */
   onTooSlow: () => void = () => {}
+  /** The graphics card does not answer any more, so there is no picture. */
+  onSilence: () => void = () => {}
   private pipeline?: THREE.RenderPipeline
   /** What the effects draw on. Freed by us: the pipeline does not. */
   private passes: { dispose(): void }[] = []
@@ -71,24 +138,69 @@ export class View {
     if (width < 1 || height < 1) return
     this.size = { width, height }
     this.camera.aspect = width / height
-    this.camera.fov = width < height ? 78 : 68
+    this.camera.fov = this.wide = width < height ? 78 : 68
     this.camera.updateProjectionMatrix()
     // Before the graphics card has answered, there is nothing to change yet.
     if (this.resolution) this.renderer.setSize(width, height, false)
   }
 
-  /** Compiles everything a realm needs while the screen is still covered: no stutter on arrival. */
+  /** How high the picture is, in points. */
+  get height() {
+    return this.size.height
+  }
+
+  /** Shows everything so many times larger, for whoever aims. */
+  enlarge(times: number) {
+    const half = (this.wide / 360) * Math.PI
+    const fov = (Math.atan(Math.tan(half) / times) * 360) / Math.PI
+    if (Math.abs(fov - this.camera.fov) < 0.01) return
+    this.camera.fov = fov
+    this.camera.updateProjectionMatrix()
+  }
+
+  /**
+   * Compiles everything a realm needs while the screen is still covered: no stutter on arrival, and none when you turn
+   * round for the first time. three.js itself leaves out whatever the camera does not see at that moment.
+   */
   async prepare(s: Session) {
+    const tidy = s.samples()
+    try {
+      await this.compile(s)
+    } finally {
+      tidy()
+    }
+  }
+
+  private async compile(s: Session) {
     const picture = this.effects(s)
     const [x, y, z] = s.realm.spawn
     this.camera.position.set(x, y + 3, z + 6)
     this.camera.lookAt(x, y, z - 10)
-    // Twice, because trees, cars and people often arrive while the rest compiles.
-    for (let i = 0; i < 2; i++) {
+    // Twice, because trees, cars and people arrive while the rest compiles.
+    for (const again of [false, true]) {
+      if (again) await loaded(PATIENCE, s.dressed)
       s.objects.update(0, this.camera.position, 0, this.camera)
+      const hide = reveal(s.scene)
       const done = picture?.compileAsync(this.renderer) ?? this.renderer.compileAsync(s.scene, this.camera)
-      await done.catch(() => {})
+      await answered(
+        done.catch(() => {}),
+        this.renderer.backend as Card,
+      ).catch(e => {
+        this.onSilence()
+        throw e
+      })
+      // That leaves out the shadows. A first picture, which nobody sees, makes them ready as well.
+      if (again) this.render(s.scene)
+      hide()
     }
+  }
+
+  /**
+   * Lets go of the realms that you have left. three.js notes for whatever it makes in which scene that was, and what all
+   * realms have in common would keep the first one for ever.
+   */
+  forget() {
+    for (const made of this.renderer.info.resources) made.creator = null
   }
 
   render(scene: THREE.Scene) {

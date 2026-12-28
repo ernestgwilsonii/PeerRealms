@@ -58,7 +58,8 @@ Players asked for this: bright and easy to read, a distance they can believe, sm
 | Haze, the distance | `base.haze` and `thin` in `sky()`, same file; for each weather `kinds` in `game/weather.ts` | Compare `"fog=0.1" "fog=0.3" "fog=0.6" "weather=fog"` first: perhaps only that Realm has too little. Look at `"time=17.9 turn=38"` too, straight into the evening sun, where haze has to be as pale as the sky behind it |
 | Hills past the edge | `beyond()` in `game/horizon.ts`, colours in `game/ground.ts` | The far land and the ground under your feet are one material: look at both |
 | Rain, snow, wind | `game/weather.ts` | Everything else reads the shared numbers in `air`: wet and white ground, clouds, light, sound. Look at 22 too: flakes and drops have to stay lighter than the ground |
-| Sound | `app/sound.ts`, `WeatherSound` in `game/weather.ts`, `game/engine-sound.ts` | No files, only waves and noise. You cannot hear it, so compare `loudness` in the sheet, then ask the person to listen |
+| What people hold, shots and their marks | `game/arms`: `models.ts`, `hold.ts` for the arms, `effects.ts` for flash, dust and marks | Look at them in `range`, from your own eyes and as somebody who stands beside you. A mark has to be seen on a target 90 m away |
+| Sound | `app/sound.ts`, `WeatherSound` in `game/weather.ts`, `game/engine-sound.ts`, `game/arms/sounds.ts` | No files, only waves and noise. You cannot hear it, so compare `loudness` in the sheet, then ask the person to listen |
 
 ## An effect that repeats (fireflies, leaves, sparks)
 
@@ -115,7 +116,9 @@ top of `web/src/style.css`. What stands on a button comes from `web/src/app/butt
    two is noise. For an older state, with nothing uncommitted: `git switch --detach <commit>`, and `git switch -` back.
 2. Calls, triangles and the line `most` hardly vary (a few cars in `city`). They name the part that grew. A new pair of
    shape and surface costs two calls, one of them for its shadow, however many copies there are.
-3. `new shaders` above 0 is a stutter while people play: the number of lights changed, or a new surface came.
+3. `new shaders` above 0 is a stutter while people play: the number of lights changed, or a new surface came. Something that
+   comes only later has to be in the scene when `prepare` in `app/view.ts` makes the shaders, even if nobody sees it: `reveal`
+   there and `samples` in `game/objects.ts` show how.
 4. Only then `gpu` and `cpu`: on a busy computer they can double between two equal pictures. More `gpu` with the same
    triangles comes from the shader of a surface, more `cpu` from work that is done for every picture.
 5. Do not judge by `fps`. The page holds it by drawing fewer pixels, so a slower picture first becomes a blurred one.
@@ -130,6 +133,8 @@ top of `web/src/style.css`. What stands on a button comes from `web/src/app/butt
   still grow.
 - **Shapes and surfaces are made once and shared by all Realms you visit.** With the hour or landscape of one Realm
   built in, they are wrong in the next one.
+- **three.js remembers in which scene it made what is shared**, and so would keep that Realm in memory for ever. `forget` in
+  `app/view.ts` ends that after each journey. The story `journeys` counts the Realms that are left over.
 - **Hiding a lamp, or a group with a lamp in it, makes all shaders anew.** Set its `intensity` to 0.
 - **Only `high` has glow and soft corners.** Phones get `medium` or `low`: judge what shines at `medium`.
 - **`meadow` and `city` have changing weather.** Two pictures of `tools/shot.mjs` differ by themselves after minutes.

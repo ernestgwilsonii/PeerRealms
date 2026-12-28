@@ -55,6 +55,34 @@ describe('rain and engines', () => {
   })
 })
 
+test('weapons are heard after your first touch, and rest when the rain does', () => {
+  speakers()
+  $('home').hidden = true
+  const sound = new Sound()
+  expect(sound.weapons).toBeUndefined()
+  dispatchEvent(new Event('pointerup'))
+  expect(sound.weapons).toBeDefined()
+  box().checked = false
+  expect(sound.weapons).toBeUndefined()
+})
+
+test('a horn is two notes, softer from afar, and not heard from very far', () => {
+  speakers()
+  const sound = new Sound()
+  const tone = vi.spyOn(sound, 'tone')
+  const heard = (far: number) => {
+    tone.mockClear()
+    sound.horn(far)
+    return tone.mock.calls.map(([hz, , , loud]) => [hz, loud])
+  }
+  expect(heard(2)).toEqual([
+    [392, 1],
+    [494, 1],
+  ])
+  expect(heard(24).map(([, loud]) => loud)).toEqual([0.25, 0.25])
+  expect(heard(150)).toEqual([])
+})
+
 describe('notes', () => {
   test('play when sound is on, and not when it is off', () => {
     const { notes } = speakers()

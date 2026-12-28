@@ -33,6 +33,14 @@ const DRAGS = 8
 const SLACK = 14
 /** How long a click after a touch is taken for the same press, in milliseconds. */
 const ECHO = 700
+/** Some people tap everything twice. This soon after a tap, another one there still means the same button. */
+const TWICE = 400
+
+/** When this happened to the finger itself, which is a little before we hear of it. Some old browsers count otherwise. */
+function timeOf({ timeStamp }: Event) {
+  const now = performance.now()
+  return Math.abs(now - timeStamp) < 100 ? Math.min(now, timeStamp) : now
+}
 
 /** Our name for a finger that has no pointer events. */
 const byTouch = ({ identifier }: Touch) => `touch ${identifier}`
@@ -43,6 +51,8 @@ export interface Surface {
   /** The page is zoomed in, and has to be zoomed out again. */
   zoomed(): boolean
   layout(): Layout
+  /** Where your own figure is. Nowhere, when you see through its eyes. */
+  figure(): Rect | undefined
   stage(): Stage
   settings(): Settings
   /** Where the stick is, or that nobody holds it. For drawing. */
@@ -62,6 +72,8 @@ export class TouchInput {
   private echoes = new WeakMap<HTMLElement, number>()
   /** When the last finger went that had come down while nothing was to be pressed. */
   private ignored = Number.NEGATIVE_INFINITY
+  /** The buttons that were let go of a moment ago, and when. */
+  private taps: { id: ActionId; rect: Rect; at: number }[] = []
   /** Where the game begins in the window. A phone can have pushed the page away, and then that is not 0, 0. */
   private origin: Point = { x: 0, y: 0 }
 
@@ -108,13 +120,13 @@ export class TouchInput {
     })
     root.addEventListener('pointermove', e => {
       const finger = fingers.get(e.pointerId)
-      if (finger) this.moved(finger, at(e))
+      if (finger) this.moved(finger, at(e), timeOf(e))
       // iPhones can leave out the beginning of a touch when another finger is lifted at that very moment.
       else if (e.pointerType === 'touch' && e.buttons && !this.followed() && this.down(e.pointerId, at(e), e.target))
         this.capture(e.pointerId)
     })
     // Also beside the game, where they come when the browser has not given us the finger.
-    addEventListener('pointerup', e => this.up(e.pointerId, false, at(e)))
+    addEventListener('pointerup', e => this.up(e.pointerId, false, at(e), timeOf(e)))
     addEventListener('pointercancel', e => this.up(e.pointerId, true))
     root.addEventListener('lostpointercapture', e => {
       const finger = fingers.get(e.pointerId)
@@ -129,12 +141,12 @@ export class TouchInput {
     const compare = (e: TouchEvent) => this.compare(e.touches)
     root.addEventListener('touchend', e => {
       // Those that we follow by their touches have no other event that ends them.
-      for (const t of e.changedTouches) this.up(byTouch(t), false, this.place(t))
+      for (const t of e.changedTouches) this.up(byTouch(t), false, this.place(t), timeOf(e))
       compare(e)
     })
     root.addEventListener('touchcancel', compare, { passive: true })
     const follow = (e: TouchEvent) => {
-      this.follow(e.touches)
+      this.follow(e.touches, timeOf(e))
       if (e.touches.length !== fingers.count) this.compare(e.touches)
     }
     root.addEventListener('touchmove', follow, { passive: true })
@@ -163,12 +175,12 @@ export class TouchInput {
       missing(e)
       for (const t of e.changedTouches) {
         const finger = fingers.get(t.identifier)
-        if (finger) this.moved(finger, at(t))
+        if (finger) this.moved(finger, at(t), timeOf(e))
       }
     })
     for (const type of ['touchend', 'touchcancel'] as const)
       root.addEventListener(type, e => {
-        for (const t of e.changedTouches) this.up(t.identifier, type === 'touchcancel', at(t))
+        for (const t of e.changedTouches) this.up(t.identifier, type === 'touchcancel', at(t), timeOf(e))
         missing(e)
       })
   }
@@ -211,6 +223,10 @@ export class TouchInput {
       fingers.begin(id, at, 'browser', intents.round, undefined, listed)
       return false
     }
+    if (el && this.again(el, at)) {
+      fingers.begin(id, at, 'none', -1, undefined, listed)
+      return false
+    }
     if (el) this.pressed(fingers.begin(id, at, 'control', intents.round, this.what(el), listed))
     else {
       const finger = fingers.begin(id, at, this.roleAt(at), intents.round, undefined, listed)
@@ -219,11 +235,18 @@ export class TouchInput {
     return true
   }
 
+  /** The second half of a double tap, but by now something else is there, such as Fire where Drop was. */
+  private again({ dataset }: HTMLElement, at: Point) {
+    const now = performance.now()
+    this.taps = this.taps.filter(tap => now - tap.at < TWICE)
+    return this.taps.some(({ id, rect }) => id !== dataset.do && inside(at, rect))
+  }
+
   /** What a finger that comes down beside all buttons is for. */
   private roleAt(at: Point): Role {
     const { fingers, intents, surface } = this
     const fixed = surface.settings().stick === 'fixed'
-    if (moving(intents.context) && walksAt(at, surface.layout(), fixed))
+    if (moving(intents.context) && walksAt(at, surface.layout(), fixed, surface.figure()))
       return fingers.with('stick', intents.round) || !(fixed || hasRoom(at, surface.stage())) ? 'none' : 'stick'
     const other = fingers.looking(intents.round)
     // Whoever comes to look around has the view before a thumb that rests on a pedal.
@@ -253,7 +276,7 @@ export class TouchInput {
     return actions[id].kind === 'hold' || el.dataset.now !== undefined
   }
 
-  private moved(finger: Finger<Pressed>, to: Point) {
+  private moved(finger: Finger<Pressed>, to: Point, time: number) {
     const { intents, look, fingers, surface } = this
     const { x, y } = fingers.move(finger, to)
     const { role, control } = finger
@@ -265,7 +288,7 @@ export class TouchInput {
     }
     if (role === 'stick') return this.stick(finger)
     const { width, height } = surface.stage()
-    if (finger.looks) look.drag(x, y, width, height)
+    if (finger.looks) look.drag(x, y, width, height, time)
     if (!control) return
     const now = this.instant(control)
     control.el.classList.toggle('down', now || inside(to, control.rect, SLACK))
@@ -281,7 +304,7 @@ export class TouchInput {
     if (far <= DRAGS) return
     finger.looks = true
     const rest = 1 - DRAGS / far
-    look.drag(dx * rest, dy * rest, width, height)
+    look.drag(dx * rest, dy * rest, width, height, time)
   }
 
   /** Where the stick is, as far as the simulation is concerned and as far as you see it. */
@@ -310,11 +333,11 @@ export class TouchInput {
     surface.onStick({ zero, knob })
   }
 
-  private up(id: FingerId, cancelled: boolean, at?: Point) {
+  private up(id: FingerId, cancelled: boolean, at?: Point, time = performance.now()) {
     const { fingers, intents } = this
     const finger = fingers.get(id)
     if (!finger) return
-    if (at) this.moved(finger, at)
+    if (at) this.moved(finger, at, time)
     fingers.end(id)
     const { role, control } = finger
     if (role === 'stick' && finger.round === intents.round) this.letGo()
@@ -322,6 +345,7 @@ export class TouchInput {
     if (!control) return
     const { el, said, rect } = control
     this.echoes.set(el, performance.now())
+    this.taps.push({ id: control.id, rect, at: performance.now() })
     el.classList.remove('down')
     const source = `finger ${id}`
     if (this.instant(control)) return intents.lift(control.id, source, cancelled)
@@ -393,10 +417,10 @@ export class TouchInput {
       finger.looks = true
   }
 
-  private follow(touches: TouchList) {
+  private follow(touches: TouchList, time: number) {
     for (const t of touches) {
       const finger = this.fingers.get(byTouch(t))
-      if (finger) this.moved(finger, this.place(t))
+      if (finger) this.moved(finger, this.place(t), time)
     }
   }
 

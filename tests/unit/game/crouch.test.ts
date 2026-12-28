@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
-/** Ducking, with the real characters and their real moves: how low they get, and that nothing else changes. */
+/** Crouching, with the real characters and their real moves: how low they get, and that nothing else changes. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as THREE from 'three/webgpu'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import { Avatar, type Person } from '../../../web/src/game/avatars.ts'
 import type { Car } from '../../../web/src/game/cars.ts'
-import { bendLeg } from '../../../web/src/game/crouch.ts'
 import { gltf } from '../../../web/src/game/gltf.ts'
+import { bendLimb } from '../../../web/src/game/skeleton.ts'
 import { core, root } from '../../helpers/core.ts'
 import { standIns } from './setup.ts'
 
@@ -27,6 +27,8 @@ beforeAll(async () => {
 
 /** The numbers that the core has for what people do. */
 const [stand, walk, run, jump, duck, sneak, wave] = [0, 1, 2, 3, 7, 8, 10]
+/** Gestures: wave, dance, cheer, yes, no, clap. While somebody crouches their numbers are higher by ten. */
+const gestures = [10, 11, 12, 13, 14, 15]
 
 /** Somebody on their way south. You keep beside them, so many metres away. */
 class Someone {
@@ -35,7 +37,7 @@ class Someone {
   private z = 0
 
   constructor(look: string, away: number) {
-    this.avatar = new Avatar({ id: 1, name: 'Ann', color: '#ff8800', look, score: 0 })
+    this.avatar = new Avatar({ id: 1, name: 'Ann', color: '#ff8800', look, score: 0, holds: 'nothing' })
     this.away = away
   }
 
@@ -148,6 +150,70 @@ describe.each(people.map(p => [p.name, p.id]))('%s', (_, id) => {
     expect(knee).toBeGreaterThan(0.12)
     expect(ahead).toBeGreaterThan(0.1)
   })
+})
+
+describe('gestures while crouched', () => {
+  test.each([
+    ['a woman', woman],
+    ['a man', man],
+  ])('of %s stay low, and their arms and head do the same as when they stand', async (_, look) => {
+    for (const gesture of gestures) {
+      const [who, twin] = await twins(look)
+      let [high, low] = [0, 9]
+      for (let i = 0; i < 180; i++) {
+        who.step(gesture + 10)
+        twin.step(gesture)
+        if (i < 15) continue
+        for (const arm of ['_L_UpperArm', '_L_Forearm', '_L_Hand', '_R_UpperArm', '_R_Forearm', '_R_Hand', '_Head'])
+          expect(turned(arm, who, twin)).toBeLessThan(0.001)
+        high = Math.max(high, who.at('').y)
+        low = Math.min(low, who.at('_Head').y)
+      }
+      expect(high).toBeLessThan(0.6)
+      expect(low).toBeGreaterThan(0.7)
+    }
+  })
+
+  test('begin and end without a jump, and leave nothing behind', async () => {
+    const [who, twin] = await twins()
+    who.does(duck, 1)
+    const hands = [who.at('_R_Hand')]
+    for (let i = 0; i < 120; i++) {
+      who.step(i < 60 ? wave + 10 : duck)
+      hands.push(who.at('_R_Hand'))
+    }
+    expect(Math.max(...hands.map((p, i) => p.distanceTo(hands[i - 1] ?? p)))).toBeLessThan(0.12)
+    who.does(stand, 1)
+    twin.does(stand, 1)
+    twin.does(stand, 2)
+    expect(who.at('').y).toBeCloseTo(twin.at('').y, 1)
+  })
+
+  test('show the hand of somebody who waves above their head', async () => {
+    for (const look of [woman, man]) {
+      const [who] = await twins(look)
+      let above = -9
+      for (let i = 0; i < 90; i++) {
+        who.step(wave + 10)
+        above = Math.max(above, ...['_L_Hand', '_R_Hand'].map(hand => who.at(hand).y - who.at('_Head').y))
+      }
+      expect(above).toBeGreaterThan(0.1)
+    }
+  })
+})
+
+test('the hands of people who crouch turn a little, and are not wrung', async () => {
+  for (const look of [woman, man])
+    for (const [low, upright, speed] of [
+      [duck, stand, 0],
+      [sneak, walk, 1.5],
+    ]) {
+      const [who, twin] = await twins(look)
+      who.does(low, 1, speed)
+      twin.does(upright, 1, speed)
+      for (const hand of ['_L_Hand', '_R_Hand'])
+        expect(who.bone(hand).quaternion.angleTo(twin.bone(hand).quaternion)).toBeCloseTo(0.4, 1)
+    }
 })
 
 test('people go down and up in a fifth of a second, and never jump, even when they change their mind', async () => {
@@ -290,7 +356,7 @@ describe('a leg', () => {
   function bent(ankle: THREE.Vector3, out = 0) {
     const turn = new THREE.Quaternion()
     const axis = new THREE.Vector3(-Math.cos(out), 0, Math.sin(out))
-    const bend = bendLeg(hip, ankle, axis, thigh, calf, turn)
+    const bend = bendLimb(hip, ankle, axis, thigh, calf, turn)
     const knee = new THREE.Vector3(thigh, 0, 0).applyQuaternion(turn).add(hip)
     turn.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -bend))
     return { bend, knee, ankle: new THREE.Vector3(calf, 0, 0).applyQuaternion(turn).add(knee) }

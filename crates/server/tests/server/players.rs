@@ -21,9 +21,10 @@ async fn a_visitor_is_welcomed_with_the_realm() {
     assert_eq!(welcome["realm"]["name"], "Plaza");
     assert_eq!(welcome["realm"]["objects"][0]["text"], "Hello");
     assert_eq!(welcome["canBuild"], true);
+    let id = &welcome["id"];
     assert_eq!(
         welcome["players"],
-        json!([{"id": welcome["id"], "name": "Ann", "color": "#ff0000", "look": "Female_Adult_05", "score": 0}])
+        json!([{"id": id, "name": "Ann", "color": "#ff0000", "look": "Female_Adult_05", "score": 0, "holds": "nothing"}])
     );
 }
 

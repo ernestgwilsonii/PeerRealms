@@ -77,7 +77,7 @@ export default async function gamepad({ check, join, picture }) {
   check('and once only, while you hold it', !(await jumped()))
   await pad.up(A)
   await pad.press(B)
-  check('B ducks', await max.sees(() => peerrealms.session.client.stance() & 2))
+  check('B crouches', await max.sees(() => peerrealms.session.client.stance() & 2))
   await pad.press(B)
 
   // Driving.

@@ -14,6 +14,8 @@ import { moveTo, Net, openPage, siteFiles, speakers, standIns } from './setup.ts
 
 // Models never load here, so say that yours has arrived. Everyone else's may stay on their way.
 vi.mock(import('../../../web/src/game/avatars.ts'), async original => ({ ...(await original()), person: vi.fn() }))
+// Nor does anybody wait for them. The tests of the view are about that.
+vi.mock(import('../../../web/src/game/loading.ts'), () => ({ loaded: async () => {} }))
 
 /** What the browser tests and tools/shot.mjs hold on to. */
 interface Handle {
@@ -160,7 +162,8 @@ async function touch(says: string) {
   if (!b) throw new Error(`There is no button that says "${says}"`)
   finger('down', 9, 0, 0, b)
   finger('up', 9, 0, 0, b)
-  await play(100)
+  // Without a style sheet they are all at one place, and two quick taps on that would count as one.
+  await play(420)
 }
 /** So long takes the walk to where visitors may build, a few steps from the entrance. */
 const AWAY = 1500
@@ -179,7 +182,7 @@ describe('opening the page', () => {
     expect($('realm-name').textContent).toBe('Garden')
     expect($('hint').textContent).toBe('Mind the roses')
     expect($('fade').classList.contains('on')).toBe(false)
-    expect($('stats').textContent).toMatch(/^\d+ fps · \d+ ms · 1 player$/)
+    expect($('stats').textContent).toMatch(/^1 player · \d+ fps · \d+ ms$/)
   })
 
   test('is left as it is once the graphics driver has answered', async () => {
@@ -373,6 +376,19 @@ describe('opening the page', () => {
   })
 })
 
+test('a graphics card that falls silent on the way into a realm is asked in another way, in the same realm', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  localStorage.setItem('name', 'Ann')
+  await visit(`/?quality=low#${GARDEN}`)
+  vi.spyOn(THREE.WebGPURenderer.prototype, 'compileAsync').mockReturnValue(new Promise(() => {}))
+  const queue = { onSubmittedWorkDone: () => new Promise(() => {}) }
+  Object.assign(game().renderer.backend, { device: { queue } })
+  await play(5000, 1)
+  expect(location.search).toBe('?quality=low')
+  await play(6000, 1)
+  expect(location.search + location.hash).toBe(`?quality=low&webgl=1#${GARDEN}`)
+})
+
 describe('tools that wait for the page hear', () => {
   /** Asks the page again and again, as Playwright does. */
   const outside = {
@@ -436,7 +452,7 @@ describe('playing', () => {
   })
 
   test('your own figure is in the picture, but never in front of your eyes', async () => {
-    const seen = () => Reflect.get(game().session!, 'self').group.visible
+    const seen = () => game().session!.self!.group.visible
     const each = [seen()]
     for (let i = 0; i < 2; i++) {
       press('KeyN')
@@ -457,7 +473,7 @@ describe('playing', () => {
 
   test('the corner says how many pictures there are in a second, and is written twice in it', async () => {
     await play(3000)
-    expect($('stats').textContent).toMatch(/^(59|60|61) fps · \d+ ms · 1 player$/)
+    expect($('stats').textContent).toMatch(/^1 player · (59|60|61) fps · \d+ ms$/)
     let written = 0
     const watch = new MutationObserver(changes => {
       written += changes.filter(({ addedNodes }) => addedNodes.length).length
@@ -678,6 +694,33 @@ describe('playing', () => {
     await play(1500)
     expect($('realm-name').textContent).toBe('Plaza')
     expect(shown('palette')).toBe(false)
+  })
+})
+
+describe('in a realm with weapons', () => {
+  const armed = { ...flat, rules: { weapons: 'practice' } }
+  const go = async (address: string) => {
+    void game().enter(address)
+    await play(1500)
+    return [$('realm-name').textContent, game().controls.mechanics] as const
+  }
+
+  test('you keep what you carry when you choose the one in which you are once more', async () => {
+    localStorage.setItem('name', 'Ann')
+    await visit('/?quality=low#realm:range', {
+      'realms/range.json': { name: 'Range', ...armed },
+      'realms/yard.json': { name: 'Yard', ...armed },
+    })
+    await play(1500)
+    const mine = game().controls.mechanics!
+    mine.ask({ request: 1, revision: mine.revision, action: 'equip', id: 'rifle' })
+    press('KeyM')
+    const [name, again] = await go('realm:range')
+    expect([name, again === mine, again?.weapon?.name, shown('home')]).toEqual(['Range', true, 'Rifle', false])
+    // In another one, and where there are none, that is different.
+    const [yard, others] = await go('realm:yard')
+    expect([yard, others === mine, others?.weapon?.name]).toEqual(['Yard', false, 'Pistol'])
+    expect(await go(GARDEN)).toEqual(['Garden', undefined])
   })
 })
 

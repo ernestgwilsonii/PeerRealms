@@ -1,3 +1,5 @@
+import type { Held } from './arms/held.ts'
+
 export interface Thing {
   id: string
   kind: string
@@ -29,7 +31,8 @@ export interface RealmFile {
   terrain: { size: number; height: number; seed: number; biome: string; water: number; flat: number }
   city?: City
   spawn: [number, number, number]
-  rules: { build: string; max_players: number }
+  /** `weapons` is "practice" where people can try some on targets, and "none" everywhere else. */
+  rules: { build: string; max_players: number; weapons: string }
   objects: Thing[]
 }
 
@@ -39,4 +42,5 @@ export interface PlayerInfo {
   color: string
   look?: string
   score: number
+  holds: Held
 }

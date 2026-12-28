@@ -83,7 +83,7 @@ test('someone who joins is told about the realm and who they are', async () => {
   const visitor = await open({ name: 'Ann Land' }).join(ann)
   const { id, realm, players } = visitor.told('welcome')
   expect(realm.name).toBe('Ann Land')
-  expect(players).toEqual([{ id, name: 'Ann', color: '#ff8800', look: 'Female_Adult_01', score: 0 }])
+  expect(players).toEqual([{ id, name: 'Ann', color: '#ff8800', look: 'Female_Adult_01', score: 0, holds: 'nothing' }])
 })
 
 test('a full realm says so, then hangs up', async () => {
@@ -254,7 +254,7 @@ test.each([
 ])('a stranger whose hello holds %s is an ordinary guest', async (_, hello) => {
   const visitor = await open().join(hello as Hello, 'stranger')
   const { id, players } = visitor.told('welcome')
-  expect(players).toEqual([{ id, name: `Guest ${id}`, color: '#4f8cff', look: '', score: 0 }])
+  expect(players).toEqual([{ id, name: `Guest ${id}`, color: '#4f8cff', look: '', score: 0, holds: 'nothing' }])
 })
 
 test('a hello with huge fields is cut short before it reaches the core', async () => {
@@ -264,6 +264,8 @@ test('a hello with huge fields is cut short before it reaches the core', async (
   const before = memory.buffer.byteLength
   const visitor = await open().join({ name: huge, color: huge, look: huge, key: huge }, 'stranger')
   const { id, players } = visitor.told('welcome')
-  expect(players).toEqual([{ id, name: 'x'.repeat(20), color: '#4f8cff', look: 'x'.repeat(32), score: 0 }])
+  expect(players).toEqual([
+    { id, name: 'x'.repeat(20), color: '#4f8cff', look: 'x'.repeat(32), score: 0, holds: 'nothing' },
+  ])
   expect(memory.buffer.byteLength - before).toBeLessThan(1_000_000)
 })

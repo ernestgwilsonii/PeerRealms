@@ -1,5 +1,6 @@
 /** Looking around: how far a drag, the mouse, a stick or a key turns you. */
 import { clamp, type Point, perPoint, STEEPEST } from './axes.ts'
+import { Glide } from './glide.ts'
 
 /** What the player has set. 1 is the usual speed. */
 export interface Feel {
@@ -34,6 +35,7 @@ export class Look {
   looked = Number.NEGATIVE_INFINITY
   private right = 0
   private up = 0
+  private glide = new Glide()
   /** How far you have turned since then, in radians, where to and fro is nothing. */
   private sway: Point = { x: 0, y: 0 }
   private dragged = Number.NEGATIVE_INFINITY
@@ -43,9 +45,23 @@ export class Look {
     this.feel = feel
   }
 
-  /** Something was dragged by so many points on a screen of this size. Dragging right turns right, up looks up. */
-  drag(dx: number, dy: number, width: number, height: number, by: 'touch' | 'mouse' = 'touch') {
-    this.add(dx, dy, perPoint(width, height) * this.feel()[by])
+  /**
+   * A finger was dragged by so many points on a screen of this size, and was there at this time. Dragging right turns
+   * right, up looks up.
+   */
+  drag(dx: number, dy: number, width: number, height: number, at: number) {
+    const k = perPoint(width, height) * this.feel().touch
+    this.glide.add(dx * k, -dy * k, at)
+  }
+
+  /** So long after a finger the view shows its way, in milliseconds. */
+  get late() {
+    return this.glide.late
+  }
+
+  /** The same with the mouse. The browser tells how far that went just before each picture, so there it is even. */
+  pull(dx: number, dy: number, width: number, height: number) {
+    this.add(dx, dy, perPoint(width, height) * this.feel().mouse)
   }
 
   mouse(dx: number, dy: number) {
@@ -58,16 +74,19 @@ export class Look {
   }
 
   /**
-   * Once for each picture, after `dt` seconds. A drag is a distance and is used up here, whatever the frame rate is.
+   * Once for each picture, after `dt` seconds. `now` is the time of the picture itself, and not when we get round to
+   * working on it. A drag is a distance and is used up here, whatever the frame rate is.
    * A stick or a key has a speed. While you drag, they wait, so that nothing turns you twice.
    */
   update(dt: number, turn: Point, aims: boolean, now: number) {
     const { horizontal, vertical, aimed, stick, invertY } = this.feel()
-    if (this.right || this.up) this.dragged = now
+    const way = this.glide.take(now)
+    const dragged = { x: this.right + way.x, y: this.up + way.y }
+    this.right = this.up = 0
+    if (dragged.x || dragged.y) this.dragged = now
     const rate = now - this.dragged < DRAGS ? 0 : dt * stick
-    const right = this.right + turn.x * TURN * rate
-    const up = this.up + turn.y * TILT * rate
-    this.forget()
+    const right = dragged.x + turn.x * TURN * rate
+    const up = dragged.y + turn.y * TILT * rate
     if (!right && !up) return
     const k = aims ? aimed : 1
     const [across, along] = [right * horizontal * k, up * vertical * k * (invertY ? -1 : 1)]
@@ -81,8 +100,8 @@ export class Look {
 
   /** What was dragged and not used yet belongs to the past. */
   forget() {
-    this.right = 0
-    this.up = 0
+    this.right = this.up = 0
+    this.glide.forget()
   }
 
   /** Straight ahead, or where a car is heading. */

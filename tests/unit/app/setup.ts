@@ -202,6 +202,8 @@ export function standIns(net: Net, files = siteFiles()) {
   vi.stubGlobal('fetch', files)
   vi.stubGlobal('WebSocket', net.socket())
   vi.stubGlobal('Worker', StandInWorker)
+  // Before it goes to the next page, happy-dom would wait for the end of these, by the real clock.
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => new AbortController().signal)
   // Signs and name tags are painted on a canvas.
   const paint = new Proxy(
     {},
@@ -215,7 +217,7 @@ export function standIns(net: Net, files = siteFiles()) {
   vi.spyOn(prototype, 'render').mockReturnValue(undefined as never)
 }
 
-/** Speakers that remember the notes they were given. Engines and rain have no end, and are not notes. */
+/** Speakers that remember the notes they were given. Engines and rain have no end, and weapons are made of noise. */
 export function speakers() {
   const notes: { hz: number; from: number; to: number }[] = []
   const resume = vi.fn()
@@ -239,7 +241,7 @@ export function speakers() {
       start: (at: number) => {
         from = at
       },
-      stop: (to: number) => connected && notes.push({ hz: frequency.value, from, to }),
+      stop: (to: number) => connected && frequency.value && notes.push({ hz: frequency.value, from, to }),
     })
   }
   vi.stubGlobal(

@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 /**
- * Weapons, a bag, a door and a chest, played with keys, a thumb and a gamepad. No realm has them yet, so the armoury of
- * these tests stands in. The scenarios are those of the brief for the controls: T05, T06, T07 and T14.
+ * Weapons, a bag, a door and a chest, played with keys, a thumb and a gamepad. It is the armoury of the Practice Range,
+ * without the range. The scenarios are those of the brief for the controls: T05, T06, T07 and T14.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { ActionId } from '../../../web/src/input/actions.ts'
 import type { Ask } from '../../../web/src/input/mechanics.ts'
-import { Armoury, type Player } from '../../fixtures/armoury.ts'
+import { Armoury, type Player } from '../../../web/src/practice/armoury.ts'
 import {
   controls,
   done,
@@ -244,7 +244,7 @@ describe('T06: every way to fire', () => {
     expect(ann.shots.map(shot => shot.aimed)).toEqual([true, false, true])
   })
 
-  it('F and X belong to the weapon here, and what a realm of today does with them is not asked for', () => {
+  it('F and X belong to the weapon here, and what most realms do with them is not asked for', () => {
     press('KeyR', 'BracketRight', 'KeyI', 'Digit2')
     step()
     expect(done).toEqual<ActionId[]>(['reload', 'nextWeapon', 'inventory', 'slot2'])

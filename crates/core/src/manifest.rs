@@ -88,6 +88,8 @@ pub struct Rules {
     pub build: String,
     /// How many people fit.
     pub max_players: u32,
+    /// practice = everybody has a pistol, a rifle and a bow, which harm nobody; none = nobody has any.
+    pub weapons: String,
 }
 
 /// One thing in a realm.
@@ -167,7 +169,7 @@ impl Default for Terrain {
 }
 impl Default for Rules {
     fn default() -> Self {
-        Self { build: "own".into(), max_players: 32 }
+        Self { build: "own".into(), max_players: 32, weapons: "none".into() }
     }
 }
 
@@ -360,6 +362,9 @@ impl Manifest {
         self.rules.max_players = self.rules.max_players.clamp(1, 200);
         if !["everyone", "own", "host", "none"].contains(&self.rules.build.as_str()) {
             self.rules.build = "own".into();
+        }
+        if self.rules.weapons != "practice" {
+            self.rules.weapons = "none".into();
         }
         let mut seen = std::collections::HashSet::new();
         let (mut dynamic, mut flat, mut auto) = (0usize, 0usize, 0usize);

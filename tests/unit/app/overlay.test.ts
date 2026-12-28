@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Buttons, placesFor, type Shown } from '../../../web/src/app/buttons.ts'
 import { $, el } from '../../../web/src/app/dom.ts'
 import { Overlay } from '../../../web/src/app/overlay.ts'
-import { today } from '../../../web/src/input/actions.ts'
+import { common } from '../../../web/src/input/actions.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
 import { overlap, type Rect, type Side, type Slot } from '../../../web/src/input/layout.ts'
 import { eachWithANewPage, screen } from '../input/setup.ts'
@@ -289,7 +289,7 @@ describe('the words and the map', () => {
           for (const context of ['foot', 'build', 'driver', 'passenger'] as const) {
             turn(width, height, covered)
             wish(side, oneThumb)
-            draw({}, placesFor({ context, can: a => today.includes(a), oneThumb, edgeSprint: true }))
+            draw({}, placesFor({ context, can: a => common.includes(a), oneThumb, edgeSprint: true }))
             const { layout } = controls
             const words = ['log', 'where', 'map'].filter(id => !$(id).classList.contains('left-out'))
             const all: Record<string, Rect> = {

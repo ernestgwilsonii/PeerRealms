@@ -67,6 +67,11 @@ export class Resolution {
   private times: number[] = []
   private wait = 0
   private slow = 0
+  /** For so many groups of frames in a row it has been too slow by now. */
+  private late = 0
+  /** How long it waits after a step down, in groups of frames. Longer each time that a step up was too much. */
+  private patience = 8
+  private raised = false
   /** Even a reduced resolution cannot hold 40 fps. */
   onTooSlow: () => void = () => {}
   private max: number
@@ -95,10 +100,16 @@ export class Resolution {
       this.onTooSlow()
     }
     const old = this.scale
-    if (median > 19.5) {
+    // Each change can be seen and takes a moment itself. So not for something that is over soon, such as arriving.
+    this.late = median > 19.5 ? this.late + 1 : 0
+    if (this.late > 1) {
+      // A device at its limit should not go up and down all the time.
+      if (this.raised) this.patience = Math.min(64, this.patience * 2)
+      this.raised = false
       this.scale = Math.max(0.5, this.scale * 0.88)
-      this.wait = 8
+      this.wait = this.patience
     } else if (median < 17.2 && this.scale < 1 && --this.wait < 0) {
+      this.raised = true
       this.scale = Math.min(1, this.scale * 1.08)
       this.wait = 4
     }

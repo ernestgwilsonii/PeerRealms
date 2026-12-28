@@ -7,7 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActionId, Context } from '../../../web/src/input/actions.ts'
 import type { Point } from '../../../web/src/input/axes.ts'
 import { Intents } from '../../../web/src/input/intents.ts'
-import { arrange, inside, type Layout, type Rect, type Side, type Stage } from '../../../web/src/input/layout.ts'
+import {
+  arrange,
+  inside,
+  type Layout,
+  type Rect,
+  type Side,
+  type Stage,
+  walksAt,
+} from '../../../web/src/input/layout.ts'
 import { Look } from '../../../web/src/input/look.ts'
 import { type Settings, settingsFrom } from '../../../web/src/input/settings.ts'
 import { bodyFrom, Stance } from '../../../web/src/input/stance.ts'
@@ -49,6 +57,8 @@ let root: HTMLElement
 let view: HTMLElement
 /** Everything on the page that a finger can find, and where it is. */
 const places = new Map<HTMLElement, Rect>()
+/** Where the player sees themselves. */
+let figure: Rect | undefined
 /** How far the phone has pushed the page away. */
 let pushed: Point
 /** Nothing lies over the game. */
@@ -76,6 +86,7 @@ function open({ side = 'left', context = 'foot', buttons = onFoot, oneThumb, ...
   stage = wish.stage ?? upright
   layout = arrange(stage, { side, slots: buttons.map(id => slots[id]), oneThumb })
   settings = settingsFrom(wish.settings)
+  figure = undefined
   pushed = { x: 0, y: 0 }
   plays = true
   zoomed = false
@@ -103,6 +114,7 @@ function open({ side = 'left', context = 'foot', buttons = onFoot, oneThumb, ...
     plays: () => plays,
     zoomed: () => zoomed,
     layout: () => layout,
+    figure: () => figure,
     stage: () => stage,
     settings: () => settings,
     onStick: at => {
@@ -264,7 +276,8 @@ const right = { x: 1, y: 0 }
 /** How many degrees the view has turned since the last time you asked, to the right and up. */
 function turned() {
   const { yaw, pitch } = look
-  look.update(0, still, false, 0)
+  // By then everything that the fingers did has reached the view.
+  look.update(0, still, false, performance.now() + 100)
   return [yaw - look.yaw, look.pitch - pitch].map(v => even((v * 180) / Math.PI))
 }
 /** What a drag is worth: a quarter turn for half of the shorter side of the screen. */
@@ -347,6 +360,26 @@ describe.each(browsers)('with %s', kind => {
       walk.lift()
       eye.drag(-30, 0)
       expect([walks(), turned()]).toEqual([still, worth(-30, 0)])
+    })
+
+    it('looks around with a finger on your own figure, also when that stands where you walk otherwise', () => {
+      // As on a phone, with a pistol in your hands: from head to foot, and the feet are on the stick.
+      const it = { x: 87, y: 460, w: 96, h: 320 }
+      const hips = { x: 135, y: 600 }
+      expect(walksAt(hips, layout, false)).toBe(true)
+      figure = it
+      const eye = land(hips).drag(30, 0)
+      expect([walks(), turned()]).toEqual([still, worth(30, 0)])
+      // At the same time the other thumb can walk, and it does so on the stick and close to it.
+      for (const at of [layout.rest, { x: 135, y: layout.rest.y }, { x: 135, y: layout.rest.y - 70 }]) {
+        const walk = land(at).drag(0, -layout.radius)
+        expect(walks(), `${at.x}, ${at.y}`).toEqual(ahead)
+        walk.lift()
+      }
+      eye.lift()
+      // Beside the figure it is as always.
+      land({ x: 80, y: 600 }).drag(0, -layout.radius)
+      expect(walks()).toEqual(ahead)
     })
 
     it('has one stick: a second finger there does nothing until it comes down again', () => {
@@ -471,6 +504,44 @@ describe.each(browsers)('with %s', kind => {
       thumb.lift()
       click('interact')
       expect(done).toEqual(['interact'])
+    })
+
+    it('takes two quick taps for one when the button does something else by the second one', () => {
+      const thing = button('interact')
+      vi.advanceTimersByTime(5000)
+      land('interact').lift()
+      expect(done).toEqual(['interact'])
+      // As when it was Drop, and is Fire now.
+      thing.dataset.do = 'fire'
+      vi.advanceTimersByTime(250)
+      const second = land('interact')
+      // That is no reason to keep other fingers waiting.
+      const third = land('jump')
+      expect(edges()).toEqual(['jump down'])
+      third.lift()
+      second.lift()
+      click('fire')
+      expect([done, edges()]).toEqual([['interact'], ['jump up']])
+      vi.advanceTimersByTime(400)
+      land('interact').lift()
+      expect(edges()).toEqual(['fire down', 'fire up'])
+      // Whoever fires goes on firing, however fast.
+      land('interact').lift()
+      expect(edges()).toEqual(['fire down', 'fire up'])
+    })
+
+    it('knows that also when another button stands there by the second tap, as the bag where Done was', () => {
+      const [thing, at] = [button('interact'), layout.places.interact!]
+      land('interact').lift()
+      thing.hidden = true
+      const bag = add('duck', at)
+      bag.dataset.do = 'inventory'
+      land('interact').lift()
+      vi.advanceTimersByTime(399)
+      expect(done).toEqual(['interact'])
+      vi.advanceTimersByTime(1)
+      land('interact').lift()
+      expect(done).toEqual(['interact', 'inventory'])
     })
 
     it('does nothing when the finger slides off, farther than a finger slips', () => {
@@ -998,6 +1069,29 @@ describe('the stick', () => {
     plays = false
     walk.to(layout.rest).drag(0, -layout.radius)
     expect([walks(), drawn]).toEqual([still, undefined])
+  })
+})
+
+describe.each(browsers)('when a finger was there, with %s', kind => {
+  beforeEach(() => {
+    browser = kind
+    open()
+  })
+
+  it.each([
+    ['a little before the page hears of it', (now: number) => now - 7, (now: number) => now - 7],
+    ['never after that', (now: number) => now + 4, (now: number) => now],
+    // The years since 1970, or nothing at all.
+    ['is unknown where the browser counts otherwise', () => 1.7e12, (now: number) => now],
+    ['is unknown where it does not count', () => 0, (now: number) => now],
+  ])('%s', (_, says, counts) => {
+    const now = 50_000
+    vi.spyOn(performance, 'now').mockReturnValue(now)
+    vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(says(now))
+    const drag = vi.spyOn(look, 'drag')
+    land(free()).drag(30, 0).lift()
+    const times = drag.mock.calls.map(([, , , , at]) => at)
+    expect(new Set(times)).toEqual(new Set([counts(now)]))
   })
 })
 

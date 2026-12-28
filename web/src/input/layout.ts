@@ -25,6 +25,7 @@ export type Slot =
   | 'menu'
   | 'more'
   | 'bag'
+  | 'done'
   | 'previous'
   | 'item'
   | 'next'
@@ -36,7 +37,6 @@ export type Slot =
   | 'interact'
   | 'choose'
   | 'sprint'
-  | 'drop'
   | 'auto'
   | 'recenter'
   | 'gas'
@@ -76,6 +76,8 @@ export interface Layout {
   side: Side
   /** A finger that comes down here walks. */
   region: Rect
+  /** The same and what is between that and the middle of the screen. No control comes in here. */
+  clear: Rect
   /** Where the stick rests, and how far it can be pushed. */
   rest: Point
   radius: number
@@ -97,6 +99,10 @@ export const SMALLEST = 48
 export const APART = 8
 /** So near to an edge a thumb cannot push the stick that way, and a phone may take the finger for itself. */
 const EDGE = 46
+/** Your own figure stands in the middle, as wide as this to each side with some room for a finger that aims badly. */
+const FIGURE = 40
+/** So far beside the stick that you see it still takes a thumb that does not look. */
+const ROOM = 28
 
 export const overlap = (a: Rect, b: Rect, apart = 0) =>
   a.x < b.x + b.w + apart && b.x < a.x + a.w + apart && a.y < b.y + b.h + apart && b.y < a.y + a.h + apart
@@ -127,6 +133,7 @@ function above(upright: boolean, wide: number, high: number, grown: number): Par
     menu: ['top walk', 0, 0, 64, 48] as Place,
     more: ['top act', 0, 0, 76, 48] as Place,
     bag: ['top act', 84, 0, 60, 48] as Place,
+    done: ['top act', 84, 0, 60, 48] as Place,
   }
   if (upright) {
     // Beside the second row, or below it where that is too long.
@@ -178,9 +185,7 @@ function around(upright: boolean, wide: number, high: number): Partial<Record<Sl
     handbrake: ['act', 56, 136, 52, 52],
     horn: ['act', 0, 88, 48, 48],
     boost: ['act', pedal + 8, 74, 60, 52],
-    ...(upright
-      ? { sprint: ['act', 0, 198, 60, 48], drop: ['act', 68, 198, 60, 48] }
-      : { sprint: ['act', 180, 0, 60, 48], drop: ['act', 248, 0, 60, 48] }),
+    sprint: upright ? ['act', 0, 198, 60, 48] : ['act', 180, 0, 60, 48],
   }
 }
 
@@ -207,13 +212,13 @@ function stacked(from: number, wide: number, rows: number, below: number): Parti
       ? {
           more: ['walk', 0, row(3), 76, 52],
           bag: ['walk', 84, row(3), 60, 52],
+          done: ['walk', 84, row(3), 60, 52],
           map: ['top act', 0, below, 104, 104],
         }
       : {}),
     main: ['walk', 0, hands, 60, 52],
     second: ['walk', 68, hands, 52, 52],
     third: ['walk', 128, hands, 52, 52],
-    drop: ['walk', 0, hands + ROW, 60, 52],
     gas: ['walk', 0, row(0), pedal, 52],
     brake: ['walk', pedal + 8, row(0), pedal, 52],
     horn: ['walk', 0, row(1), 52, 52],
@@ -229,6 +234,7 @@ function stacked(from: number, wide: number, rows: number, below: number): Parti
 const NEEDED = new Set<Slot>([
   'menu',
   'more',
+  'done',
   'jump',
   'duck',
   'interact',
@@ -265,13 +271,15 @@ function measure(stage: Stage, wishes: Ground) {
   const share = oneThumb ? 0.32 : upright ? 0.45 : 0.65
   const top = safe.top + seen * (1 - share)
   const outer = Math.max(EDGE, (leftHanded ? safe.left : safe.right) + APART)
-  const inner = oneThumb ? width * 0.66 : width / 2 - APART
-  const region = {
+  const lower = (inner: number): Rect => ({
     x: leftHanded ? outer : width - inner,
     y: top,
     w: inner - outer,
     h: height - Math.max(EDGE, safe.bottom + 12) - top,
-  }
+  })
+  const clear = lower(oneThumb ? width * 0.66 : width / 2 - APART)
+  // Whoever puts a finger on the figure wants to look around. With one thumb that is above, and walking below.
+  const region = oneThumb ? clear : lower(width / 2 - FIGURE)
   const radius = Math.min(width, height) < 340 ? 48 : 56
 
   // The view stays free in the middle, and from there to the buttons.
@@ -331,7 +339,7 @@ function measure(stage: Stage, wishes: Ground) {
     return put(corner, at * k, v * (slot === 'map' ? 1 : k), w * k, h * k)
   }
 
-  return { upright, oneThumb, leftHanded, box, region, radius, lane, grown, table, usual, own }
+  return { upright, oneThumb, leftHanded, box, region, clear, radius, lane, grown, table, usual, own }
 }
 
 /** The sizes that a player can give a control, compared with the usual one. */
@@ -341,12 +349,12 @@ const STICK_SIZES = [0.75, 1.5] as const
 export function arrange(stage: Stage, wishes: Wishes): Layout {
   const { width, height, safe } = stage
   const { side, slots, custom = {} } = wishes
-  const { upright, oneThumb, leftHanded, box, region, radius, lane, grown, usual, own } = measure(stage, wishes)
+  const { upright, oneThumb, leftHanded, box, region, clear, radius, lane, grown, usual, own } = measure(stage, wishes)
 
   const free = (r: Rect, taken: Iterable<Rect>) => {
     if (r.x < box.left - 0.5 || r.x + r.w > box.right + 0.5 || r.y < box.top - 0.5 || r.y + r.h > box.bottom + 0.5)
       return false
-    return !overlap(r, region) && !overlap(r, lane) && ![...taken].some(other => overlap(r, other, APART - 0.5))
+    return !overlap(r, clear) && !overlap(r, lane) && ![...taken].some(other => overlap(r, other, APART - 0.5))
   }
 
   // One after the other, the most important first: where the player wants it, or else where it usually is.
@@ -362,11 +370,23 @@ export function arrange(stage: Stage, wishes: Wishes): Layout {
     }
     return { places, left }
   }
-  let { places, left } = lay(custom)
-  // Made for another screen, a wish can be in the way here. Then everything is where it usually is.
-  if (left.some(slot => NEEDED.has(slot))) {
-    const plain = lay({})
-    if (left.some(slot => NEEDED.has(slot) && plain.places[slot])) ({ places, left } = plain)
+  let wished = custom
+  let { places, left } = lay(wished)
+  // Made for another screen, or before there was some button, a wish can be in the way here. Then that control goes
+  // back to where it usually is, and so does whatever stands there. In the worst case, that is everything.
+  const must = new Set<string>(NEEDED)
+  const plain = left.some(slot => must.has(slot)) ? lay({}).places : {}
+  for (;;) {
+    const wanted = left.filter(slot => must.has(slot) && plain[slot]).map(slot => usual(slot)!)
+    if (!wanted.length) break
+    const blocks = (slot: string) => {
+      const r = places[slot as Slot]
+      return !!r && wanted.some(w => overlap(w, r, APART - 0.5))
+    }
+    const [others, inTheWay] = [false, true].map(is => Object.entries(wished).filter(([slot]) => blocks(slot) === is))
+    for (const [slot] of inTheWay) must.add(slot)
+    wished = inTheWay.length ? Object.fromEntries(others) : {}
+    ;({ places, left } = lay(wished))
   }
   // Moved, and then the sides were swapped: previous still comes before next.
   const { previous, next } = places
@@ -377,10 +397,10 @@ export function arrange(stage: Stage, wishes: Wishes): Layout {
   const reach = radius * clamp(corner.size, ...STICK_SIZES)
   const fromSide = (leftHanded ? safe.left : safe.right) + corner.u
   // Where a thumb can push it all the way to every side.
-  const [right, bottom] = [Math.min(region.x + region.w, width - reach - 4), height - reach - 4]
+  const [right, bottom] = [Math.min(clear.x + clear.w, width - reach - 4), height - reach - 4]
   const rest = {
-    x: clamp(leftHanded ? fromSide : width - fromSide, Math.max(region.x, reach + 4), right),
-    y: clamp(height - safe.bottom - corner.v, region.y, Math.max(region.y, Math.min(region.y + region.h, bottom))),
+    x: clamp(leftHanded ? fromSide : width - fromSide, Math.max(clear.x, reach + 4), right),
+    y: clamp(height - safe.bottom - corner.v, clear.y, Math.max(clear.y, Math.min(clear.y + clear.h, bottom))),
   }
   const status = text(places, box, side, upright ? grown : 1)
   const below = status.y + status.h + APART
@@ -393,7 +413,7 @@ export function arrange(stage: Stage, wishes: Wishes): Layout {
     h: (upright ? lane.y : rest.y - reach) - below - APART,
   }
   const log = largest({ ...whole, h: Math.min(160, whole.h) }, [...Object.values(places), view])
-  return { upright, oneThumb, side, region, rest, radius: reach, places, left, lane, status, log, grown }
+  return { upright, oneThumb, side, region, clear, rest, radius: reach, places, left, lane, status, log, grown }
 }
 
 /** The lines of a chat need this much at least, and make no use of more than that. */
@@ -463,11 +483,19 @@ function text(places: Layout['places'], { left, right, top }: Sides, side: Side,
   return rows.find(row => row.w > 119.9) ?? widest(rows)
 }
 
-/** Whether a finger that comes down here walks. Below and beside the region too: nothing else is there. */
-export function walksAt({ x, y }: Point, { region, side, rest, radius, lane }: Layout, fixed: boolean) {
-  // A stick that stays in its place is only where you see it, with some room for a thumb that does not look.
-  if (fixed) return Math.hypot(x - rest.x, y - rest.y) <= radius + 28 && !inside({ x, y }, lane)
-  return y >= region.y && (side === 'left' ? x <= region.x + region.w : x >= region.x)
+/**
+ * Whether a finger that comes down here walks. Below and beside the region too: nothing else is there. With something in
+ * your hands you look past your shoulder, and then your own `figure` stands where you walk otherwise.
+ */
+export function walksAt({ x, y }: Point, layout: Layout, fixed: boolean, figure?: Rect) {
+  const { region, clear, side, rest, radius, lane, oneThumb } = layout
+  const away = Math.hypot(x - rest.x, y - rest.y)
+  // A stick that stays in its place is only where you see it.
+  if (fixed) return away <= radius + ROOM && !inside({ x, y }, lane)
+  if (figure && !oneThumb && away > radius + ROOM && inside({ x, y }, figure)) return false
+  const within = (r: Rect) => y >= r.y && (side === 'left' ? x <= r.x + r.w : x >= r.x)
+  // Nearer to the middle only on the stick itself, as you see it. On a small screen it reaches that far.
+  return within(region) || (within(clear) && away <= radius)
 }
 
 /** Nearer to the edge of the glass than this, a thumb could not push a stick that way any more. */
@@ -483,13 +511,13 @@ export function reachFrom({ x, y }: Point, { width, height }: Stage, radius: num
 }
 
 /** What controls would cover if they were moved like this. */
-export function problems({ places, region, lane }: Layout, moved: Partial<Record<Slot, Rect>>) {
+export function problems({ places, clear, lane }: Layout, moved: Partial<Record<Slot, Rect>>) {
   const found: { slot: Slot; with: Slot | 'stick' | 'view' }[] = []
   const all = { ...places, ...moved }
   for (const [slot, r] of Object.entries(moved) as [Slot, Rect][]) {
     for (const [other, q] of Object.entries(all) as [Slot, Rect][])
       if (other !== slot && overlap(r, q, APART - 0.5)) found.push({ slot, with: other })
-    if (overlap(r, region)) found.push({ slot, with: 'stick' })
+    if (overlap(r, clear)) found.push({ slot, with: 'stick' })
     if (overlap(r, lane)) found.push({ slot, with: 'view' })
   }
   return found

@@ -8,11 +8,11 @@ import { placesFor } from '../../../web/src/app/buttons.ts'
 import { ControlsWindow, preview } from '../../../web/src/app/controls-window.ts'
 import { $ } from '../../../web/src/app/dom.ts'
 import { store } from '../../../web/src/app/store.ts'
-import { type ActionId, actionIds, actions, PAD, today } from '../../../web/src/input/actions.ts'
+import { type ActionId, actionIds, actions, common, PAD } from '../../../web/src/input/actions.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
 import type { Side } from '../../../web/src/input/layout.ts'
 import { type Held, type Learned, type Settings, usual } from '../../../web/src/input/settings.ts'
-import { Armoury } from '../../fixtures/armoury.ts'
+import { Armoury } from '../../../web/src/practice/armoury.ts'
 import { eachWithANewPage, hold, key, pad, press, screen } from '../input/setup.ts'
 import { openPage, walking } from './setup.ts'
 
@@ -39,7 +39,7 @@ function visit() {
     previousTab: () => settings.turn(-1),
     nextTab: () => settings.turn(1),
   }
-  controls.can = ability => today.includes(ability)
+  controls.can = ability => common.includes(ability)
   controls.situation = () => ({ ...walking, menu: settings.isOpen || question().open })
   controls.onChange = () => settings.refresh()
   controls.onAction = id => does[id]?.()
@@ -171,7 +171,7 @@ describe('the settings', () => {
     ['Looking', 'Up and down', s => s.feel.vertical, 0.75],
     ['Looking', 'While you aim', s => s.feel.aimed, 0.3],
     ['Looking', 'Up and down the other way round', s => s.feel.invertY],
-    ['Keyboard and mouse', 'Duck: while the key is held', s => s.duck === 'hold'],
+    ['Keyboard and mouse', 'Crouch: while the key is held', s => s.duck === 'hold'],
     ['Keyboard and mouse', 'Sprint: on and off', s => s.sprint === 'toggle'],
     ['Gamepad', 'How far a stick has to be pushed before it counts', s => s.dead, 0.3],
     ['Gamepad', 'Vibration', s => s.vibration],
@@ -292,7 +292,8 @@ describe('the settings', () => {
 
 describe('the side of the stick', () => {
   const lefts = () => ['upright', 'sideways'].map(held => says(`Movement stick side, phone ${held}: Left`))
-  const walks = (side: string) => `The stick that walks is on the ${side} now. The other side looks around.`
+  const walks = (side: string, hand = side === 'left' ? 'right' : 'left') =>
+    `For ${hand}-handed players now: the stick that walks is on the ${side}, the buttons are on the ${hand}.`
   beforeEach(() => settings.open('Touch'))
 
   it('is swapped with one press, for both ways of holding the phone', () => {
@@ -320,6 +321,19 @@ describe('the side of the stick', () => {
     expect(lefts()).toEqual([true, false])
     // Both get the side that is in use.
     change(field('Use the same side in both'))
+    expect(lefts()).toEqual([false, false])
+  })
+
+  it('is that of the thumb, when there is only one, and that of the same hand as before', () => {
+    const tick = () => change(field('One thumb, while the phone is upright'))
+    tick()
+    expect(sentence()).toBe('For your right thumb now: the stick and the buttons are on the right.')
+    button('Swap sides').click()
+    expect(sentence()).toBe('For your left thumb now: the stick and the buttons are on the left.')
+    // Sideways it is played with two.
+    turnPhone()
+    expect(sentence()).toBe(walks('right'))
+    tick()
     expect(lefts()).toEqual([false, false])
   })
 
@@ -376,7 +390,7 @@ describe('keys and buttons', () => {
     settings.open(tab)
     const possible = actionIds.filter(id => {
       const { group, needs } = actions[id]
-      return group !== 'Lists' && (!needs || today.includes(needs)) && can(id)
+      return group !== 'Lists' && (!needs || common.includes(needs)) && can(id)
     })
     const missing = possible.map(id => actions[id].label).filter(label => !row(label).length)
     expect([missing, lines().length]).toEqual([[], possible.length])
@@ -451,12 +465,12 @@ describe('keys and buttons', () => {
   it('are missed where they were taken away, and the window says so until you go on', async () => {
     settings.open(keyboard)
     await ask('Jump', 0, () => press('KeyC'))
-    expect([names('Jump'), names('Duck')]).toEqual([['C', '+'], ['+']])
-    expect(note()).toBe('C does "Jump" now, and nothing is left for "Duck".')
-    await ask('Duck', 0, () => press('KeyK'))
+    expect([names('Jump'), names('Crouch')]).toEqual([['C', '+'], ['+']])
+    expect(note()).toBe('C does "Jump" now, and nothing is left for "Crouch".')
+    await ask('Crouch', 0, () => press('KeyK'))
     expect(note()).toBe('')
-    await ask('Duck', 0, () => press('KeyC'))
-    expect(note()).toBe('C does "Duck" now, and nothing is left for "Jump".')
+    await ask('Crouch', 0, () => press('KeyC'))
+    expect(note()).toBe('C does "Crouch" now, and nothing is left for "Jump".')
     settings.turn(1)
     expect(note()).toBe('')
   })
@@ -467,7 +481,7 @@ describe('keys and buttons', () => {
   ])('are not Ctrl where that closes the page: %s', (platform, warns, duck) => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
     settings.open(keyboard)
-    expect([sentence(), names('Duck while held')]).toEqual([warns, duck])
+    expect([sentence(), names('Crouch while held')]).toEqual([warns, duck])
   })
 
   it.each<[string, Tab, string, string, () => void]>([
@@ -545,7 +559,7 @@ describe('the help', () => {
     Object.fromEntries(
       [...body().querySelectorAll('dt')].map(dt => [dt.textContent, dt.nextElementSibling!.textContent]),
     )
-  const never = actionIds.map(id => actions[id]).filter(({ needs }) => needs && !today.includes(needs))
+  const never = actionIds.map(id => actions[id]).filter(({ needs }) => needs && !common.includes(needs))
 
   it.each([
     ['Touch', { Forwards: 'Stick up', Jump: 'Jump', 'Look left': 'Drag', Wave: 'Actions' }, 'Fire, and slide to aim'],

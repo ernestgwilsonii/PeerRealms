@@ -4,7 +4,7 @@
 use crate::car::SEATS;
 use crate::manifest::{MAX_DYNAMIC, MAX_FLAT, MAX_OBJECTS, Manifest, Object};
 use crate::net::{Reader, SNAPSHOT, write_inputs};
-use crate::sim::{Body, DUCK_BIT, Emote, Input, STAND, World, unpack_angle};
+use crate::sim::{Body, DUCK_BIT, Emote, Input, STAND, World, height_at, unpack_angle};
 use rapier3d::prelude::*;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -88,6 +88,11 @@ impl Client {
     /// Starts a gesture. You see it at once, the others when the host has been told as well.
     pub fn emote(&mut self, id: u8) {
         self.emote = Emote::new(id);
+    }
+
+    /// You have fired, and need your hands for that.
+    pub fn end_emote(&mut self) {
+        self.emote = Emote::default();
     }
 
     /// Takes in what the host sent. False when it was late, repeated or broken.
@@ -199,16 +204,46 @@ impl Client {
         }
     }
 
-    /// Distance to the first solid thing, for the camera and the build cursor.
+    /// Distance to the first solid thing, for the camera and the build cursor, and which way its surface faces.
     pub fn ray(&self, from: Vector, dir: Vector, max: f32) -> Option<(f32, Vector)> {
-        let ray = Ray::new(from, dir.normalize_or_zero());
+        self.cast(from, dir, max, &[]).map(|(_, far, normal)| (far, normal))
+    }
+
+    /// The same for a shot, which goes on through the things in `past`: their player has taken or opened them. It says what
+    /// it has hit, too. The ground has no id. Beyond the edge of the realm there is nothing to hit.
+    pub fn strike(&self, from: Vector, dir: Vector, max: f32, past: &[String]) -> Option<(f32, Vector, &str)> {
+        let World { placed, edge, .. } = &self.world;
+        let past: Vec<_> = past.iter().filter_map(|id| placed.get(id)).map(|(_, c)| *c).chain(*edge).collect();
+        let (hit, far, normal) = self.cast(from, dir, max, &past)?;
+        let id = placed.iter().find(|(_, (_, c))| *c == hit).map_or("", |(id, _)| id);
+        Some((far, normal, id))
+    }
+
+    fn cast(
+        &self,
+        from: Vector,
+        dir: Vector,
+        max: f32,
+        past: &[ColliderHandle],
+    ) -> Option<(ColliderHandle, f32, Vector)> {
+        let dir = dir.normalize_or_zero();
+        let there = |c, _: &Collider| !past.contains(&c);
+        let mut filter = QueryFilter::default().predicate(&there);
         // Never your own car: the camera looks past it.
-        let mut filter = QueryFilter::default();
         if let Some(h) = self.body.car.and_then(|c| self.world.car_body(c)) {
             filter = filter.exclude_rigid_body(h)
         }
         let q = self.world.physics.query_pipeline_with_filter(filter);
-        q.cast_ray_and_get_normal(&ray, max, true).map(|(_, hit)| (hit.time_of_impact, hit.normal))
+        let cast = |from: Vector| {
+            let (what, hit) = q.cast_ray_and_get_normal(&Ray::new(from, dir), max, true)?;
+            Some((what, hit.time_of_impact, hit.normal))
+        };
+        let hit = cast(from);
+        // A ray right along the grid of the ground can slip through, and people do look that way: they arrive at 0, 0
+        // and look straight on. When it ends below the ground, one beside it finds what it has missed.
+        let end = from + dir * hit.map_or(max, |(_, far, _)| far);
+        let slipped = end.y < height_at(&self.world.manifest.terrain, end.x, end.z) - 0.05;
+        if slipped { cast(from + Vector::new(0.003, 0.0, 0.001)).or(hit) } else { hit }
     }
 
     /// Flat array for the renderer: [spawned, x, y, z, anim, nPlayers,

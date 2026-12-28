@@ -18,6 +18,8 @@ pub const DUCKED_HALF_HEIGHT: f32 = 0.15;
 pub const RADIUS: f32 = 0.35;
 /// Character centre above the ground when standing.
 pub const STAND: f32 = HALF_HEIGHT + RADIUS;
+/// The eyes above that centre: of somebody who stands, and of somebody who ducks.
+pub const EYES: [f32; 2] = [0.72, 0.02];
 /// How far people are kept off everything solid. Without it they would get stuck on edges.
 pub const GAP: f32 = 0.02;
 
@@ -113,6 +115,11 @@ pub struct Body {
 }
 
 impl Body {
+    /// Where they see from.
+    pub fn eyes(&self) -> Vector {
+        self.pos + Vector::Y * EYES[self.ducked as usize]
+    }
+
     /// What counts of a step of theirs. For every step that they have made themselves.
     pub fn heed(&mut self, i: &Input) -> Input {
         self.stale &= i.held();
@@ -122,16 +129,17 @@ impl Body {
 
     /// What there is to see of it, as the number of an animation: 0 stands, 1 walks,
     /// 2 runs, 3 is in the air, 4 to 6 sits in that seat of a car, 7 is ducked and still,
-    /// 8 is ducked and moves, and from 10 on a gesture.
+    /// 8 is ducked and moves, from 10 on a gesture, and from 20 on the same while ducked.
     pub fn animation(&self, emote: &Emote) -> u8 {
         let speed = self.vel.x.hypot(self.vel.z);
         let flies = !self.grounded && self.vel.y.abs() > 2.5;
+        let low = self.ducked && !flies;
         if self.car.is_some() {
             4 + self.seat
-        } else if self.ducked && !flies {
+        } else if emote.left > 0 && (low || !self.ducked) {
+            emote.id + if low { 20 } else { 10 }
+        } else if low {
             7 + (speed > 0.6) as u8
-        } else if emote.left > 0 && !self.ducked {
-            10 + emote.id
         } else if flies {
             3
         } else if speed > 6.5 {
@@ -144,7 +152,7 @@ impl Body {
     }
 }
 
-/// A gesture. It lasts three seconds, or until you walk.
+/// A gesture. It lasts three seconds, or until you walk or fire.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Emote {
     id: u8,
@@ -228,12 +236,14 @@ pub struct World {
     /// The physics engine. Knows shapes and where they are, nothing else.
     pub physics: PhysicsWorld,
     controller: KinematicCharacterController,
-    placed: HashMap<String, (Option<RigidBodyHandle>, ColliderHandle)>,
+    pub(crate) placed: HashMap<String, (Option<RigidBodyHandle>, ColliderHandle)>,
     /// Moving objects by network slot.
     pub slots: Vec<Option<(String, RigidBodyHandle)>>,
     /// True on the host, where crates and balls really move.
     authority: bool,
     pub(crate) ground: ColliderHandle,
+    /// The walls around the realm. Nobody sees them.
+    pub(crate) edge: [ColliderHandle; 4],
     /// Height of the lowest ground. Whatever is far below it has fallen out of the realm.
     pub bottom: f32,
 }
@@ -254,7 +264,7 @@ impl World {
         let ground = physics
             .insert_collider(ColliderBuilder::heightfield(grid, Vector::new(t.size, 1.0, t.size)).friction(0.9), None);
         // The land drawn past the edge is only scenery: nobody walks off.
-        for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+        let edge = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)].map(|(x, z)| {
             let (reach, thick) = (t.size / 2.0, 2.0);
             let half = if x != 0.0 { (thick, reach + 4.0) } else { (reach + 4.0, thick) };
             physics.insert_collider(
@@ -264,8 +274,8 @@ impl World {
                     z * (reach + thick - 0.5),
                 )),
                 None,
-            );
-        }
+            )
+        });
         let mut world = Self {
             manifest: Manifest { objects: vec![], ..manifest.clone() },
             physics,
@@ -287,6 +297,7 @@ impl World {
             slots: vec![],
             authority,
             ground,
+            edge,
             bottom,
         };
         let city = manifest.city.build(t.seed);

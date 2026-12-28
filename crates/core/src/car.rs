@@ -20,8 +20,6 @@ const LIFTED: f32 = 0.5;
 
 /// How near somebody has to be to a car to get in, in metres.
 const REACH: f32 = 3.8;
-/// Their eyes, above the middle of their body: standing, and ducked.
-const EYES: [f32; 2] = [0.72, 0.02];
 /// Which parts of the car they look for: with only one, a tree would hide it. As high as people sit in it, because over
 /// a wall that goes up to the hips it can still be reached.
 const SEEN: [Vector; 3] = [Vector::new(0.0, 1.2, 0.0), Vector::new(0.0, 1.2, 1.7), Vector::new(0.0, 1.2, -1.7)];
@@ -282,7 +280,7 @@ impl World {
     /// The cars within reach of somebody who stands here, nearest first. None that is behind a wall.
     pub fn cars_near(&self, b: &Body) -> Vec<u16> {
         let feet = b.pos - Vector::new(0.0, STAND, 0.0);
-        let eyes = b.pos + Vector::Y * EYES[b.ducked as usize];
+        let eyes = b.eyes();
         // Walls are what never moves, except for the hills.
         let walls = QueryFilter::only_fixed().exclude_sensors().exclude_collider(self.ground);
         let walls = self.physics.query_pipeline_with_filter(walls);

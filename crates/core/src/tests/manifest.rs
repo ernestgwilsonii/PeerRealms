@@ -12,7 +12,7 @@ fn cleaned(at: &str, value: Value) -> Value {
         "name": "", "author": "", "description": "", "spawn": [0, 0, 0],
         "sky": {"time": 0, "fog": 0, "tint": ""},
         "terrain": {"size": 100, "height": 0, "water": 0, "flat": 0, "biome": ""},
-        "rules": {"build": "", "max_players": 5},
+        "rules": {"build": "", "max_players": 5, "weapons": ""},
         "objects": [{"kind": "sign", "pos": [0, 0, 0], "rot": [0, 0, 0], "size": [1, 1, 1], "text": "", "material": "", "color": "", "to": "", "url": "", "by": ""}]});
     *file.pointer_mut(at).unwrap() = value;
     serde_json::to_value(open(file)).unwrap().pointer(at).cloned().unwrap_or_default()
@@ -166,6 +166,7 @@ fn who_may_build_is_one_of_four_words() {
     }
     for bad in ["", "Everyone", "all", "none "] {
         assert_eq!(cleaned("/rules/build", bad.into()), "own", "{bad:?}");
+        assert_eq!(cleaned("/rules/weapons", bad.into()), "none", "{bad:?}");
     }
 }
 
@@ -390,7 +391,7 @@ fn a_saved_realm_opens_as_the_same_realm() {
         "name": "Harbour", "author": "Zoë", "description": "Ships 🚢", "spawn": [1.5, 2, -3],
         "sky": {"time": 6.25, "fog": 0.5, "tint": "#aabbcc", "weather": "rain"},
         "terrain": {"size": 300, "height": 7.5, "seed": 99, "biome": "island", "water": 0.5, "flat": 30},
-        "rules": {"build": "host", "max_players": 12},
+        "rules": {"build": "host", "max_players": 12, "weapons": "practice"},
         "objects": [
             {"id": "a", "kind": "box", "pos": [0.1, 0.2, 0.3], "rot": [1, 2, 3], "size": [1, 2, 3], "color": "#010203", "material": "wood", "by": "key"},
             {"id": "b", "kind": "peergate", "pos": [5, 0, 5], "size": [3, 4, 0.4], "to": "realm:castle", "text": "Castle"},

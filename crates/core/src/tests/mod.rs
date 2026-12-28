@@ -11,6 +11,7 @@ mod net;
 mod robustness;
 mod seats;
 mod traffic;
+mod weapons;
 
 use crate::client::Client;
 use crate::host::Host;

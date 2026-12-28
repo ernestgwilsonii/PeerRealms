@@ -1,6 +1,6 @@
 /**
  * Somebody has only one hand free, so one finger does everything: it walks, turns, looks around, builds, drives and goes
- * through a PeerGate. First in the left lower corner, then in the right one.
+ * through a PeerGate. First in the right lower corner, because most people are right-handed, then in the left one.
  */
 import { setTimeout as wait } from 'node:timers/promises'
 import { Fingers, phone } from '../fingers.mjs'
@@ -61,8 +61,8 @@ export default async function oneThumb({ check, join, picture }) {
   check('and no button lies on these words', !covered.length, covered)
   await picture(una, 'one-thumb')
 
-  for (const side of ['left', 'right']) {
-    if (side === 'right') await sets('Swap sides')
+  for (const side of ['right', 'left']) {
+    if (side === 'left') await sets('Swap sides')
     const name = `in the ${side} corner`
     const far = await page.evaluate(left => {
       const places = Object.entries(peerrealms.controls.layout.places)

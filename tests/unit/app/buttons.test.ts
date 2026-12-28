@@ -8,16 +8,16 @@ import {
   actionIds,
   actions,
   type Context,
+  common,
   LISTED,
-  today,
   works,
 } from '../../../web/src/input/actions.ts'
 import { arrange, type Slot } from '../../../web/src/input/layout.ts'
 import type { Weapon } from '../../../web/src/input/mechanics.ts'
-import { Armoury } from '../../fixtures/armoury.ts'
+import { Armoury } from '../../../web/src/practice/armoury.ts'
 
 const contexts = ['foot', 'build', 'driver', 'passenger'] as const
-const all: readonly Ability[] = [...today, 'weapons', 'inventory', 'slots', 'carry', 'secondary']
+const all: readonly Ability[] = [...common, 'weapons', 'inventory', 'slots', 'carry', 'secondary']
 /** Every realm that there can be: with each ability, and without it. */
 const realms = Array.from({ length: 2 ** all.length }, (_, i) => all.filter((_, bit) => i & (1 << bit)))
 const pistol = new Armoury().player().weapon!
@@ -40,7 +40,7 @@ const moment = (has: readonly Ability[], more: Partial<Moment> = {}): Moment => 
   piece: 'Crate',
   ...more,
 })
-/** As much as there can be at the same moment. */
+/** As much as there can be at the same moment. Whoever carries something heavy has no weapon in their hands. */
 const full = (has: readonly Ability[], more: Partial<Moment> = {}) =>
   moment(has, {
     target: door,
@@ -48,31 +48,30 @@ const full = (has: readonly Ability[], more: Partial<Moment> = {}) =>
     oneThumb: true,
     edgeSprint: false,
     weapon: has.includes('weapons') ? pistol : undefined,
-    carried: has.includes('carry') ? 'Barrel' : undefined,
     ...more,
   })
 const one = (slot: Slot, more: Partial<Moment> = {}) => buttonsFor(full(all, more))[slot]!
 const each = (buttons: Buttons) => Object.entries(buttons) as [Slot, Shown][]
 
 describe('the buttons', () => {
-  const walking = { menu: 'Menu', more: 'Actions', jump: 'Jump', duck: 'Duck' }
+  const walking = { menu: 'Menu', more: 'Actions', jump: 'Jump', duck: 'Crouch' }
   const riding = { menu: 'Menu', more: 'Actions', exit: 'Get out', seat: 'Seats' }
   const pedals = { gas: 'Go', brake: 'Brake', handbrake: 'Hand-\nbrake', boost: 'Boost' }
   const strip = { previous: '‹', next: '›' }
   it.each<[string, readonly Ability[], Partial<Moment>, Partial<Record<Slot, string>>]>([
-    ['on foot', today, {}, walking],
-    ['at a door', today, { target: door }, { ...walking, interact: 'Open door' }],
+    ['on foot', common, {}, walking],
+    ['at a door', common, { target: door }, { ...walking, interact: 'Open door' }],
     [
       'between two doors',
-      today,
+      common,
       { target: door, others: true },
       { ...walking, interact: 'Open door', choose: 'Other' },
     ],
     [
       'while you build',
-      today,
+      common,
       { context: 'build' },
-      { ...walking, ...strip, main: 'Place', second: 'Remove', third: 'Turn', item: 'Crate' },
+      { ...walking, ...strip, done: 'Done', main: 'Place', second: 'Remove', third: 'Turn', item: 'Crate' },
     ],
     [
       'with a weapon',
@@ -87,11 +86,23 @@ describe('the buttons', () => {
       { ...walking, ...strip, main: 'Use', item: 'Oil lamp' },
     ],
     ['with a bag', ['duck', 'inventory'], {}, { ...walking, bag: 'Bag' }],
-    ['with something heavy in your hands', ['duck', 'carry'], { carried: 'Barrel' }, { ...walking, drop: 'Drop' }],
-    ['for one thumb', today, { oneThumb: true }, { ...walking, auto: 'Walk on', recenter: 'Center' }],
-    ['for a stick that does not sprint', today, { edgeSprint: false }, { ...walking, sprint: 'Sprint' }],
-    ['at the wheel', today, { context: 'driver' }, { ...riding, ...pedals, horn: 'Horn' }],
-    ['on another seat', today, { context: 'passenger' }, riding],
+    ['with something heavy in your hands', ['duck', 'carry'], { carried: 'Barrel' }, { ...walking, main: 'Drop' }],
+    [
+      'with something heavy in your hands, where people have weapons',
+      ['duck', 'weapons', 'slots', 'carry'],
+      { carried: 'Barrel' },
+      { ...walking, main: 'Drop' },
+    ],
+    [
+      'while you build with something heavy beside you',
+      ['duck', 'build', 'carry'],
+      { context: 'build', carried: 'Barrel' },
+      { ...walking, ...strip, done: 'Done', main: 'Place', second: 'Remove', third: 'Turn', item: 'Crate' },
+    ],
+    ['for one thumb', common, { oneThumb: true }, { ...walking, auto: 'Walk on', recenter: 'Center' }],
+    ['for a stick that does not sprint', common, { edgeSprint: false }, { ...walking, sprint: 'Sprint' }],
+    ['at the wheel', common, { context: 'driver' }, { ...riding, ...pedals, horn: 'Horn' }],
+    ['on another seat', common, { context: 'passenger' }, riding],
     ['on foot, with an old host', [], {}, { menu: 'Menu', more: 'Actions', jump: 'Jump' }],
     ['on another seat, with an old host', [], { context: 'passenger' }, { ...riding, seat: undefined }],
   ])('are there %s', (_, has, more, texts) => {
@@ -106,15 +117,17 @@ describe('the buttons', () => {
 
   // 1.5 of the brief: "Do not ship dead buttons".
   it.each(contexts)('all do something and have a place, whatever the realm can do: %s', context => {
-    const hands = [{}, { weapon: undefined, tool: lamp }]
-    const all = realms.flatMap(has =>
-      hands.map(more => full(has, { context, ...(has.includes('weapons') ? more : {}) })),
-    )
+    const all = realms.flatMap(has => [
+      full(has, { context }),
+      ...(has.includes('weapons') ? [full(has, { context, weapon: undefined, tool: lamp })] : []),
+      ...(has.includes('carry') ? [full(has, { context, weapon: undefined, carried: 'Barrel' })] : []),
+    ])
     const faults = all.flatMap(m => {
       const places = placesFor(m)
       return each(buttonsFor(m)).flatMap(([slot, { does, off }]) => [
         ...(off || works(does, context, m.can) ? [] : [`${does} does nothing`]),
-        ...(places.includes(slot) ? [] : [`${slot} has no place`]),
+        // While you build, the way out of that has the place of the bag, which is in the list of actions then.
+        ...(places.includes(slot) || (context === 'build' && slot === 'bag') ? [] : [`${slot} has no place`]),
       ])
     })
     expect([...new Set(faults)]).toEqual([])
@@ -132,16 +145,19 @@ describe('the buttons', () => {
   // T16 of the brief: "Every available action has a reachable path".
   const weapon: ActionId[] = ['fire', 'aim', 'reload', 'previousWeapon', 'nextWeapon']
   it.each<[string, Partial<Moment>, ActionId[]]>([
-    ['on foot', {}, []],
-    ['with empty hands', { weapon: undefined }, weapon],
-    ['while you build', { context: 'build' }, []],
+    // Nobody has something heavy in their arms and a weapon as well.
+    ['on foot', {}, ['drop']],
+    ['with empty hands', { weapon: undefined }, [...weapon, 'drop']],
+    ['with something heavy in your arms', { weapon: undefined, carried: 'Barrel' }, weapon],
+    // What you carry is in the list then: see play.test.ts.
+    ['while you build', { context: 'build' }, ['drop']],
     ['at the wheel', { context: 'driver' }, []],
     ['on another seat', { context: 'passenger' }, []],
   ])('and the list of all actions have everything that a finger can do %s', (_, more, without) => {
     const m = full(all, more)
     const there = [...each(buttonsFor(m)).map(([, { does }]) => does), ...without]
     // Those that are done with the stick or by dragging need neither. Some only have a key.
-    const pressed = ({ touch = 'Stick' }) => touch !== LISTED && !/^(Stick|Push|Drag)/.test(touch)
+    const pressed = ({ touch = 'Stick' }) => !touch.startsWith(LISTED) && !/^(Stick|Push|Drag)/.test(touch)
     const here = actionIds.filter(id => works(id, m.context, m.can) && pressed(actions[id]))
     expect(here.filter(id => !there.includes(id))).toEqual([])
   })
@@ -156,7 +172,7 @@ describe('the buttons', () => {
   ])('that nobody can play without have room on a screen of %i x %i', (width, height) => {
     const upright = height > width
     const safe = upright ? { left: 0, top: 20, right: 0, bottom: 0 } : { left: 44, top: 0, right: 0, bottom: 21 }
-    const needed = 'menu more jump duck interact main gas brake exit auto recenter'.split(' ')
+    const needed = 'menu more done jump duck interact main gas brake exit auto recenter'.split(' ')
     for (const context of contexts)
       for (const side of ['left', 'right'] as const)
         for (const wish of [{ oneThumb: false }, { oneThumb: upright }, { oneThumb: upright, edgeSprint: true }]) {
@@ -170,10 +186,16 @@ describe('the buttons', () => {
 })
 
 describe('a button', () => {
+  it('to stop building stands out, and is there only where people may build', () => {
+    expect(one('done', { context: 'build' })).toMatchObject({ does: 'build', text: 'Done', lit: true })
+    expect(buttonsFor(full(['duck'], { context: 'build' })).done).toBeUndefined()
+  })
+
   it.each<[Weapon['state'], string, boolean]>([
     ['ready', 'Fire', false],
-    ['cooling', 'Wait', false],
-    ['empty', 'Empty', true],
+    ['cooling', 'Fire', false],
+    // Whoever presses it hears why nothing happens, or loads it that way.
+    ['empty', 'Empty', false],
     ['reloading', 'Loading', true],
   ])('says how the weapon is: %s', (state, text, off) => {
     const weapon = { ...pistol, state }
@@ -213,8 +235,8 @@ describe('a button', () => {
 
   // "Stand, pressed" would tell a screen reader the opposite of what is true.
   it.each<[Slot, Partial<Moment>, string, string]>([
-    ['duck', { ducks: true }, 'Duck', 'Stand'],
-    ['duck', { keptDown: true }, 'Duck', 'No\nroom'],
+    ['duck', { ducks: true }, 'Crouch', 'Stand'],
+    ['duck', { keptDown: true }, 'Crouch', 'No\nroom'],
     ['auto', { auto: true }, 'Walk on', 'Stop'],
   ])('says what it does next, and is lit for eyes only while it is switched on: %s %o', (slot, more, off, on) => {
     expect(one(slot)).toMatchObject({ text: off, lit: false })
@@ -234,7 +256,7 @@ describe('a button', () => {
     expect(one('exit', { context: 'passenger', asks: true }).waits).toBe(true)
   })
 
-  it.each<[Slot, Context, string]>([
+  it.each<[Slot, Context, string, Partial<Moment>?]>([
     ['main', 'build', 'Place Crate'],
     ['item', 'build', 'Crate: choose another piece'],
     ['previous', 'build', 'Previous piece'],
@@ -243,10 +265,11 @@ describe('a button', () => {
     ['previous', 'foot', 'Previous weapon'],
     ['next', 'foot', 'Next weapon'],
     ['choose', 'foot', 'Other things to do here'],
-    ['drop', 'foot', 'Drop Barrel'],
+    ['main', 'foot', 'Fire: Pistol'],
+    ['main', 'foot', 'Drop Barrel', { carried: 'Barrel' }],
     ['handbrake', 'driver', 'Handbrake'],
-  ])('with few words or none tells a screen reader more: %s, %s', (slot, context, label) => {
-    expect(one(slot, { context }).label).toBe(label)
+  ])('with few words or none tells a screen reader more: %s, %s: %s', (slot, context, label, more) => {
+    expect(one(slot, { context, ...more }).label).toBe(label)
   })
 
   it('is called by what everybody reads on it, so that whoever controls the page by voice can say that', () => {
@@ -281,7 +304,9 @@ describe('a press', () => {
     ['on Open does not close what is open by now', 'interact', {}, { target: { ...door, does: 'Close door' } }],
     ['on Locked does not open the door', 'interact', { target: { ...door, not: 'Locked' } }, {}],
     ['on Stop does not make you walk on', 'auto', { auto: true }, { auto: false }],
-    ['on Drop does not put down anything else', 'drop', {}, { carried: 'Lamp' }],
+    ['on Drop does not put down anything else', 'main', { carried: 'Barrel' }, { carried: 'Lamp' }],
+    ['on Drop does not fire what you have in your hands after that', 'main', { carried: 'Barrel' }, {}],
+    ['on Fire does not put down what you have just picked up', 'main', {}, { carried: 'Barrel' }],
   ])('%s', (_, slot, before, after) => {
     expect(meant(one(slot, after))).not.toBe(meant(one(slot, before)))
   })

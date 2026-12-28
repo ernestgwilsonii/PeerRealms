@@ -11,7 +11,7 @@ import type { Controls } from '../../../web/src/input/controls.ts'
 import { PATIENCE, type Why } from '../../../web/src/input/requests.ts'
 import { HostRunner } from '../../../web/src/net/host-runner.ts'
 import { pair } from '../../../web/src/net/link.ts'
-import { Armoury, type Player } from '../../fixtures/armoury.ts'
+import { Armoury, type Player } from '../../../web/src/practice/armoury.ts'
 import { core } from '../../helpers/core.ts'
 
 const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)

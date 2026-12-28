@@ -1,6 +1,5 @@
 /** In-realm building: aim, place, rotate, remove. The host has the last word. */
 import * as THREE from 'three/webgpu'
-import { drop } from './drop.ts'
 import type { Session } from './session.ts'
 import type { Thing } from './types.ts'
 
@@ -53,40 +52,39 @@ export const colors = {
   Brown: '#8a5f3d',
 }
 
+/** Shows where a piece would go. It is in the realm from the start, so that its shader is ready when somebody builds. */
+export function ghost() {
+  const look = new THREE.MeshBasicNodeMaterial({
+    color: 0x66ffcc,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+    fog: false,
+  })
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), look)
+  box.renderOrder = 9
+  box.visible = false
+  return box
+}
+
 export class Builder {
   on = false
   piece = palette[0]
   color = colors.Sand
   turn = 0
-  private ghost: THREE.Mesh
   private at = new THREE.Vector3()
   private valid = false
   /** Asks the player for text or an address when a piece needs one. */
   ask: (kind: string) => Promise<{ text?: string; to?: string } | undefined> = async () => ({})
 
-  constructor() {
-    const m = new THREE.MeshBasicNodeMaterial({
-      color: 0x66ffcc,
-      transparent: true,
-      opacity: 0.35,
-      depthWrite: false,
-      fog: false,
-    })
-    this.ghost = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m)
-    this.ghost.renderOrder = 9
-  }
-
   update(s: Session, camera: THREE.Camera) {
-    if (!this.on) {
-      if (this.ghost.parent) drop(this.ghost)
-      return
-    }
-    if (this.ghost.parent !== s.scene) s.scene.add(this.ghost)
+    const { ghost } = s
+    ghost.visible = false
+    if (!this.on) return
     const o = camera.position,
       d = camera.getWorldDirection(new THREE.Vector3())
     const hit = s.client.ray(o.x, o.y, o.z, d.x, d.y, d.z, 40)
-    this.valid = hit.length > 0
-    this.ghost.visible = this.valid
+    this.valid = ghost.visible = hit.length > 0
     if (!this.valid) return
     const [w, h, l] = this.piece.size!
     const sideways = this.turn % 180 !== 0
@@ -100,9 +98,9 @@ export class Builder {
     this.at.z = snap(this.at.z + (flat ? 0 : (nz * ez) / 2))
     const lift = this.piece.kind === 'orb' ? 0.7 : 0 // orbs float above the ground
     this.at.y = flat ? this.at.y + h / 2 + lift : ny < -0.6 ? this.at.y - h / 2 : snap(this.at.y - h / 2) + h / 2
-    this.ghost.position.copy(this.at)
-    this.ghost.scale.set(w, h, l)
-    this.ghost.rotation.y = this.turn * (Math.PI / 180)
+    ghost.position.copy(this.at)
+    ghost.scale.set(w, h, l)
+    ghost.rotation.y = this.turn * (Math.PI / 180)
   }
 
   async place(s: Session) {

@@ -101,6 +101,8 @@ JSON, on the channel that always arrives. `t` says which one it is.
 | `sit` `car` `seat` `request`       | I want to be in this seat of this car                        |
 | `out` `car` `request`              | I want to be out of this car                                 |
 | `horn`                             | Sound the horn: whoever drives, every 0.3 seconds at most    |
+| `hold` `what`                      | This is in my hands now: `nothing`, `pistol`, `rifle`, `bow`, `lamp`, `light` (a lamp that is on) or `barrel` |
+| `shot` `at`                        | I have fired, and this is the place where it went            |
 | `use`                              | Into the nearest car, or out of this one, for older pages    |
 | `respawn`                          | Back to the start, also out of a car that is shut in         |
 | `ping` `at`                        | Answered with `pong` and the same `at`, to measure the delay |
@@ -114,6 +116,7 @@ JSON, on the channel that always arrives. `t` says which one it is.
 | `orb` `id` `up` `by` `score`                                        | An orb was collected or has returned           |
 | `answer` `request` `ok` `why`                                       | What came of `sit` or `out`                    |
 | `horn` `car`                                                        | The horn of this car, for everybody            |
+| `hold` `id` `what`, `shot` `id` `at`                                | The same about somebody else                   |
 | `note` `text`                                                       | A short remark for one player                  |
 | `reload`                                                            | The Realm has changed: connect again           |
 | `bye` `text`                                                        | The Realm is full or closing                   |
@@ -139,12 +142,19 @@ When a car is taken away, its people get out in any case, if need be through the
 
 **What they still hold.** Whoever gets a seat, gets out or goes back to the start may be holding a key that was meant for the
 place before: running would be gas, and the brake a jump. So the Host notes what they hold at that moment and leaves it out
-until they have let go of it once (`Body::heed` in `sim.rs`). Only ducking goes on. The snapshot says what is left out, so
+until they have let go of it once (`Body::heed` in `sim.rs`). Only crouching goes on. The snapshot says what is left out, so
 that the Client of the player does the same.
 
 **Old and new.** `can` in the welcome lists what the first Hosts did not understand: `duck` (a button), `seats` (`sit`
-and `out`) and `horn`. A page must not send what its Host does not list. An older Host ignores the button for ducking,
+and `out`) and `horn`. A page must not send what its Host does not list. An older Host ignores the button for crouching,
 for example, so it would go on at full speed with somebody who is slow on their own screen.
+
+**Weapons.** `hold` and `shot` count only where the rules of the Realm say `"weapons": "practice"`, and `shot` only from
+somebody on foot who holds a pistol, a rifle or a bow, up to 110 m from their eyes. The Host gives a push to what stands
+there, if it can move. It does not ask what is in between, because everybody opens doors and takes things only for
+themselves: whoever has taken the lamp hits the crate behind it. What somebody holds when another
+one comes in is `holds` in the welcome. A Host that does not know weapons leaves the rule out of the Realm that it sends,
+so nobody has any there.
 
 Someone who is connected but has not sent any input yet is not in the Realm. That lets a PeerGate connect ahead of
 time without showing a stranger standing at the entrance.
@@ -157,7 +167,7 @@ written in `host.rs` and read in `client.rs`.
 | Input packet              | Bytes                                                                     |
 | ------------------------- | ------------------------------------------------------------------------- |
 | kind = 1, count           | 1, 1                                                                      |
-| for each input            | number 4, x 1, z 1, direction 2, buttons 1 (1 jump, 2 run, 4 duck)        |
+| for each input            | number 4, x 1, z 1, direction 2, buttons 1 (1 jump, 2 run, 4 crouch)       |
 
 | Snapshot                  | Bytes                                                                     |
 | ------------------------- | ------------------------------------------------------------------------- |
@@ -166,11 +176,11 @@ written in `host.rs` and read in `client.rs`.
 | other players: count      | 2, then for each: id 2, position 12, direction 2, animation 1             |
 | moving things: count      | 2, then for each: slot 2, position 12, rotation 8                         |
 
-The flags are 1 on the ground and 2 ducked, and for what they still hold from before 4 jump, 8 run and 32 the direction. The
-position of a person is 85 cm above their feet, also while they duck.
+The flags are 1 on the ground and 2 crouched, and for what they still hold from before 4 jump, 8 run and 32 the direction. The
+position of a person is 85 cm above their feet, also while they crouch.
 The animation says what they are doing: 0 stands, 1 walks, 2 runs, 3 is in the air, 4 to 6 sits in that seat of a car, 7
-is ducked and still, 8 is ducked and moves, and from 10 on a gesture. A page shows a number that it does not know as
-standing.
+crouches and is still, 8 crouches and moves, from 10 on a gesture, and from 20 on the same gesture by somebody who crouches.
+A page shows a number that it does not know as standing.
 
 Things at rest are sent in turn, a tenth of them each time, so a lost packet or a late arrival always
 sorts itself out.
@@ -206,8 +216,9 @@ flowchart LR
 - **A finger keeps its role** from where it came down until it is lifted: the stick, the view or a button. All of them are
   caught by `#play`, which is always there, so a button that disappears takes no finger with it. No button waits for a
   `click`, because browsers send none for a second finger while the first one is down.
-- **A way is not a speed.** What a finger or the mouse has moved is added up and used once. Sticks and arrow keys are
-  multiplied by the time that has passed. So the view turns alike at every frame rate.
+- **A way is not a speed.** What the mouse has moved is added up and used once. The way of a finger is spread evenly over the
+  pictures and comes to the same sum (`glide.ts`). For that it is shown 16 to 40 ms late, as this device needs it. Sticks and
+  arrow keys are multiplied by the time that has passed. So the view turns alike at every frame rate.
 - **One writer each.** What you do to look around turns the view through `look.ts` and nowhere else, and only
   `Controls.read` tells the simulation where you go. Turning never moves you, and walking never turns you. Two helpers turn
   the view besides: the camera behind a moving car (`RoadView` in `web/src/app/camera.ts`) and the choice **One thumb**
@@ -229,39 +240,32 @@ these three to see where something goes wrong.
 
 1. Give it an entry in `actions.ts`, and say in `does` in `web/src/app/play.ts` what happens. It is in the help and the
    settings now, and in the list "Actions" if that is its way by touch. If not every Host can do it, it `needs` a name from
-   `Ability`, which also has to be in `today` and in what the Host says it can do.
+   `Ability`, which also has to be in `common` and in what the Host says it can do.
 2. A button of its own needs its words in `buttonsFor` and its rank in `placesFor` (both in `web/src/app/buttons.ts`), and
    its place in `layout.ts`.
 3. Let the tests say what is missing: `npx vitest run --project unit tests/unit/input tests/unit/app tests/unit/docs`.
 
-### What no Realm has yet
+### Weapons, a bag and doors
 
-Weapons, tools, things to carry, doors and containers do not exist in any Realm. The controls for them are ready and tested:
-move, aim and fire with two thumbs, reload, other ways to fire, a lamp or another tool with a button **Use** where Fire would
-be, a bag with groups, piles and quick slots, doors that open once for one tap. But as long as a Realm has nothing of this,
-nobody sees any of it, because a button that does nothing is worse than none.
+People have them only where the [rules](realm-files.md#weapons-to-practise-with) of the Realm say `"weapons": "practice"`, as
+in the example Practice Range. Everywhere else none of their buttons are there, because a button that does nothing is worse
+than none. Four parts work together:
 
-Not even the controls are there for a weapon on a car. It needs a situation of its own in `context.ts` and `actions.ts`, with
-keys and buttons that are no pedals.
+| Where | What it does |
+| ----- | ------------ |
+| [mechanics.ts](../web/src/input/mechanics.ts) | All that the controls know: an object that says what is in your hands, in your bag and within reach, and answers what you ask of it. `Controls.mechanics` holds it |
+| [armoury.ts](../web/src/practice/armoury.ts) | Decides like a Host, but for you alone: rounds, loading, the bag, the chest, the door. It knows nothing of the page, and the browser story `armoury` plays with it by itself |
+| [visitor.ts](../web/src/practice/visitor.ts) | You, in such a Realm. Ties the armoury to the things there by their `id`, hides what you have taken, and fires |
+| `web/src/game/arms` | What everybody sees and hears: the weapons, how a body holds them, the shot, its mark, the sounds |
 
-To add one, give `Controls.mechanics` an object of the type `Mechanics` ([mechanics.ts](../web/src/input/mechanics.ts)).
-[armoury.ts](../tests/fixtures/armoury.ts) is a small one for the tests, and the browser story `armoury` plays with it. The
-rules behind it belong into `crates/core`, with messages of their own, because only the Host may decide who hits, takes or
-loses something.
+The Host hears only what you hold and where your shots end (`hold` and `shot` in the [messages](#messages)). It tells the
+others, and pushes a crate or a ball that was hit (`crates/core/src/weapons.rs`). So nobody can be hurt, and it does no harm
+that each page counts its own rounds. A Realm in which people hit each other, or take things from each other, needs rules in
+`crates/core` with messages of their own, because only the Host may decide that.
 
-| What | By touch | Keyboard and mouse | Gamepad |
-| ---- | -------- | ------------------ | ------- |
-| Fire, or use what you hold | Fire, and slide to aim | Left click or F | RT |
-| Aim | Aim | Right click or X | LT |
-| Reload | Reload | R | Y |
-| Previous weapon | The arrows beside the weapon | Wheel up or [ | LB |
-| Next weapon | The arrows beside the weapon | Wheel down or ] | RB |
-| Change how your weapon fires | Actions | Actions | Actions |
-| Second ability | Actions | B | D-pad Left |
-| What you carry | Bag | I | View |
-| Put down what is in your hands | Drop | G | D-pad Down |
-| Choose a quick slot | Actions | Actions | D-pad Right |
-| Quick slots 1 to 10 | | 1 to 9, and 0 | |
+Two things are missing. A second ability of what you hold has its keys (B, D-pad Left and **Actions**), but nothing has one.
+And a weapon on a car needs a situation of its own in `context.ts` and `actions.ts`, with keys and buttons that are no
+pedals.
 
 ## A city from a few numbers
 
@@ -289,6 +293,9 @@ What keeps phones fast:
 - Trees have three levels of detail.
 - Over large areas use `noise.ts` rather than three.js's `mx_noise_float`, which is much slower.
 - Lamps share a fixed number of real lights. Changing how many lights there are would recompile every shader.
+- A shader that is made while people play is a pause for them. So all that can still come is made ready before they see the
+  Realm: other people, what they hold, their shots, and one of each piece that may be built (`prepare` in `app/view.ts`,
+  `samples` in `game/session.ts`).
 
 ## Who is trusted
 

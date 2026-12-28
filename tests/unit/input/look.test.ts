@@ -9,11 +9,15 @@ const usual: Feel = { horizontal: 1, vertical: 1, touch: 1, mouse: 1, stick: 1, 
 const nowhere: Point = { x: 0, y: 0 }
 
 const looking = (feel: Partial<Feel> = {}) => new Look(() => ({ ...usual, ...feel }))
+/** A finger goes so far at once, a tenth of a second before the picture at this time. */
+function drag(look: Look, dx: number, dy: number, now: number) {
+  look.drag(dx, dy, WIDTH, HEIGHT, now - 100)
+}
 
 interface Show {
   /** Pictures per second. */
   rate?: number
-  /** What a finger does in this second: these movements, evenly spread, and the first one at once. */
+  /** What a finger does in this second: these movements, evenly spread, the first one at once. */
   drags?: Point[]
   /** How a stick is held all the time. */
   turn?: Point
@@ -26,10 +30,11 @@ function player() {
   /** Shows a second of pictures. */
   const watch = ({ rate = 60, drags = [], turn = nowhere }: Show = {}) => {
     let done = 0
+    const start = now
     for (let i = 1; i <= rate; i++) {
       for (; done < drags.length && done / drags.length < i / rate - 1e-9; done++)
-        look.drag(drags[done].x, drags[done].y, WIDTH, HEIGHT)
-      now += 1000 / rate
+        look.drag(drags[done].x, drags[done].y, WIDTH, HEIGHT, start + (done / drags.length) * 1000)
+      now = start + (i * 1000) / rate
       look.update(1 / rate, turn, false, now)
     }
   }
@@ -40,7 +45,7 @@ type Way = (look: Look, right: number, up: number, aims?: boolean) => void
 /** Each way to look around, for a tenth of a second. */
 const ways: Record<'finger' | 'mouse' | 'stick', Way> = {
   finger: (look, right, up, aims = false) => {
-    look.drag(right * 20, up * -20, WIDTH, HEIGHT)
+    drag(look, right * 20, up * -20, 1000)
     look.update(0.1, nowhere, aims, 1000)
   },
   mouse: (look, right, up, aims = false) => {
@@ -59,7 +64,7 @@ describe('dragging a finger', () => {
       [-195, 90],
     ]) {
       const look = looking()
-      look.drag(dx, 0, WIDTH, HEIGHT)
+      drag(look, dx, 0, 0)
       look.update(1 / 60, nowhere, false, 0)
       expect(look.yaw).toBeCloseTo(degrees(yaw), 10)
     }
@@ -72,7 +77,7 @@ describe('dragging a finger', () => {
     ]) {
       const look = looking()
       const before = look.pitch
-      look.drag(0, dy, WIDTH, HEIGHT)
+      drag(look, 0, dy, 0)
       look.update(1 / 60, nowhere, false, 0)
       expect(look.pitch - before).toBeCloseTo(degrees(up), 10)
     }
@@ -80,7 +85,7 @@ describe('dragging a finger', () => {
 
   it('turns as far on a phone that is held sideways', () => {
     const look = looking()
-    look.drag(195, 0, HEIGHT, WIDTH)
+    look.drag(195, 0, HEIGHT, WIDTH, -100)
     look.update(1 / 60, nowhere, false, 0)
     expect(look.yaw).toBeCloseTo(degrees(-90), 10)
   })
@@ -134,6 +139,17 @@ describe('the mouse', () => {
   })
 })
 
+describe('the mouse, when it has to be held down', () => {
+  it('turns as far as a finger does, at a speed of its own, and at once', () => {
+    const look = looking({ touch: 3, mouse: 2 })
+    look.pull(195 / 2, -39 / 2, WIDTH, HEIGHT)
+    const { pitch } = look
+    look.update(1 / 60, nowhere, false, 0)
+    expect(look.yaw).toBeCloseTo(degrees(-90), 10)
+    expect(look.pitch - pitch).toBeCloseTo(degrees(18), 10)
+  })
+})
+
 describe('a stick or a key', () => {
   it.each([30, 60, 120])('turns alike at %d pictures per second', rate => {
     const { look, watch } = player()
@@ -157,7 +173,7 @@ describe('a stick or a key', () => {
     ]) {
       const look = looking()
       const before = look.pitch
-      look.drag(dx, dy, WIDTH, HEIGHT)
+      drag(look, dx, dy, 0)
       look.update(1 / 60, { x: 1, y: 1 }, false, 0)
       expect(look.yaw).toBeCloseTo(degrees(yaw), 10)
       expect(look.pitch - before).toBeCloseTo(degrees(up), 10)
@@ -170,6 +186,8 @@ describe('a stick or a key', () => {
     const turned = [30, 60, 120].map(rate => {
       const { look, watch } = player()
       watch({ rate, drags, turn: { x: 1, y: 0 } })
+      // The last of its way is shown in the pictures after that.
+      watch({ rate })
       return look.yaw
     })
     expect(turned).toEqual(Array(3).fill(expect.closeTo((100 / 390) * Math.PI, 10)))
@@ -259,7 +277,7 @@ describe('looking straight ahead', () => {
 
   it('leaves out what was dragged just before', () => {
     const look = looking()
-    look.drag(50, 0, WIDTH, HEIGHT)
+    drag(look, 50, 0, 0)
     look.recenter(2.5)
     look.update(1 / 60, nowhere, false, 0)
     expect(look.yaw).toBe(2.5)
@@ -328,8 +346,9 @@ describe('a drag that is forgotten', () => {
   it('turns nobody later', () => {
     const look = looking()
     const { yaw, pitch, looked } = look
-    look.drag(100, 100, WIDTH, HEIGHT)
+    drag(look, 100, 100, 1000)
     look.mouse(100, 100)
+    look.pull(100, 100, WIDTH, HEIGHT)
     look.forget()
     look.update(1 / 60, nowhere, false, 1000)
     expect(look).toMatchObject({ yaw, pitch, looked })

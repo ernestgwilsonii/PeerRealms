@@ -1,7 +1,9 @@
 /** Where you see the realm from: your own eyes, over your shoulder, or behind your car. */
 import * as THREE from 'three/webgpu'
+import { eye_height, stand_height } from '../../core/peerrealms_core.js'
 import type { Session } from '../game/session.ts'
 import type { Controls } from '../input/controls.ts'
+import type { Rect, Stage } from '../input/layout.ts'
 import type { Look as Eyes } from '../input/look.ts'
 
 type Look = Pick<Controls, 'yaw' | 'pitch' | 'zoom'>
@@ -41,33 +43,92 @@ export class RoadView {
   }
 }
 
-/** How far back the camera is next. It jumps in when a wall is in the way, and drifts out again. */
-export const pullBack = (now: number, room: number, dt: number) =>
-  now + (room - now) * (room < now ? 1 : Math.min(1, dt * 6))
+/** When something is in the way, the camera comes in as fast as this, in metres per second. */
+const COMES_IN = 25
+/** A trunk or a post that comes in the way is gone again while you turn. It counts when it stays for so long. */
+const PASSES = 0.25
+/** What does not reach that far to either side, in metres, is as thin as that. */
+const THIN = 0.45
+/** So much room is left between the camera and what is behind it. */
+const GAP = 0.3
+/** It never comes nearer to you than this, unless you zoom in, and never nearer to the ground than that. */
+const [NEAREST, LOWEST] = [0.6, 0.1]
 
-/** From your middle to your eyes, in metres: standing, and as low as you can be. */
-const EYES = 0.72
-const LOW_EYES = 0.02
-export const eyesAt = (low: boolean) => (low ? LOW_EYES : EYES)
+/** How far back the camera is next: in a blink when something is in the way, slowly out again, and never in one jump. */
+export function pullBack(now: number, room: number, dt: number, calm = false) {
+  if (room > now) return now + (room - now) * Math.min(1, dt * 6)
+  return calm ? room : Math.max(room, now - COMES_IN * dt)
+}
+
+/** With something in your hands you look past your right shoulder: so far beside you, upright and sideways, in metres, */
+const BESIDE = [0.36, 0.52]
+/** so much of the way behind you when you are ready, and when you aim, */
+const [READY, AIMED] = [0.55, 0.42]
+/** but not nearer than this: you want to see what you hold. */
+const WITH_YOU = 1.7
+
 /** Nearer than this, all you would see is the back of your own head. */
 const TOO_NEAR = 1.1
+
+/** From your eyes to the top of your head, in metres. */
+const BROW = 0.2
+/** As wide as this to each side your own figure is on a phone, in points, with some room for a finger that aims badly. */
+const WIDE = 48
+
+/** Where your own figure is on the screen, from head to foot. `at` is the middle of your body, in the realm. */
+export function figureOn({ width, height }: Stage, camera: THREE.Camera, at: THREE.Vector3, low: boolean): Rect {
+  const on = (up: number) => {
+    const { x, y } = new THREE.Vector3(at.x, at.y + up, at.z).project(camera)
+    return { x: ((1 + x) / 2) * width, y: ((1 - y) / 2) * height }
+  }
+  const [{ x }, { y: head }, { y: feet }] = [on(0), on(eye_height(low) + BROW), on(-stand_height())]
+  // Whoever looks up steeply has their feet behind the camera.
+  return { x: x - WIDE, y: head, w: 2 * WIDE, h: (feet > head ? feet : height) - head }
+}
+
+export interface How {
+  /** You crouch. */
+  low?: boolean
+  /** For people who get sick when the camera glides. */
+  calm?: boolean
+  /** There is something in your hands, and you may be aiming with it. */
+  holds?: 'ready' | 'aims'
+}
 
 export class ChaseCamera {
   /** So near that your own figure would fill the picture. */
   get inside() {
-    return this.distance < TOO_NEAR
+    return this.distance < TOO_NEAR && this.aside < 0.1
   }
   private distance = 5
-  private eyes = EYES
+  /** How far beside you it wants to be, how far it can, and how much of the usual way behind you. */
+  private beside = 0
+  private aside = 0
+  private near = 1
+  /** How far above your middle your eyes are. */
+  private eyes?: number
   private head = new THREE.Vector3()
   private back = new THREE.Vector3()
+  private right = new THREE.Vector3()
+  /** How far away the last thing was that came in the way, and for how long it has been there, in seconds. */
+  private blocked = { at: 0, since: 0 }
 
-  /** `low` while you duck, and `calm` for people who get sick when the camera glides. */
-  place(camera: THREE.Camera, s: Session, look: Look, dt: number, low = false, calm = false) {
+  place(
+    camera: THREE.PerspectiveCamera,
+    s: Session,
+    look: Look,
+    dt: number,
+    { low = false, calm = false, holds }: How = {},
+  ) {
     const { head, back } = this
     const car = s.driving
-    const goal = car ? 0.75 : eyesAt(low)
-    this.eyes += (goal - this.eyes) * (calm ? 1 : Math.min(1, dt * 14))
+    const hands = car ? undefined : holds
+    const k = calm ? 1 : Math.min(1, dt * 9)
+    this.beside += ((hands ? BESIDE[camera.aspect < 1 ? 0 : 1] : 0) - this.beside) * k
+    this.near += ((hands === 'aims' ? AIMED : hands ? READY : 1) - this.near) * k
+    const goal = car ? 0.75 : eye_height(low)
+    const eyes = this.eyes ?? eye_height(false)
+    this.eyes = eyes + (goal - eyes) * (calm ? 1 : Math.min(1, dt * 14))
     head.copy(s.position)
     head.y += this.eyes
     camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ')
@@ -78,14 +139,50 @@ export class ChaseCamera {
       else camera.position.copy(head)
       return
     }
-    const zoom = look.zoom + (car ? 1.6 : 0)
+    const zoom = Math.max(Math.min(look.zoom, WITH_YOU), look.zoom * this.near) + (car ? 1.6 : 0)
     // Over the shoulder; pulls in rather than looking through walls.
     back.set(0, 0, 1).applyEuler(camera.rotation)
-    const above = Math.min(0.35, this.clearance(s))
-    const hit = s.client.ray(head.x, head.y + above, head.z, back.x, back.y, back.z, zoom + 0.3)
-    this.distance = pullBack(this.distance, hit.length ? Math.max(0.6, hit[0] - 0.3) : zoom, dt)
-    camera.position.copy(head).addScaledVector(back, this.distance)
-    camera.position.y += above
+    head.y += Math.min(0.35, this.clearance(s))
+    this.aside = this.beside > 0.01 ? this.stepAside(s, look.yaw) : 0
+    this.distance = pullBack(this.distance, this.room(s, zoom, look.yaw, dt), dt, calm)
+    const { x, y, z } = camera.position.copy(head).addScaledVector(back, this.distance)
+    // While it is still coming in, it goes over the ground and not through it, or you would see the realm from below.
+    const [down = 0] = y < head.y ? s.client.ray(x, head.y, z, 0, -1, 0, head.y - y + LOWEST) : []
+    if (down) camera.position.y = Math.max(y, head.y - down + LOWEST)
+  }
+
+  /** To your right, unless there is a wall. Says how far. */
+  private stepAside(s: Session, yaw: number) {
+    const { head, right, beside } = this
+    right.set(Math.cos(yaw), 0, -Math.sin(yaw))
+    const [free = Number.POSITIVE_INFINITY] = s.client.ray(head.x, head.y, head.z, right.x, 0, right.z, beside + GAP)
+    const far = Math.max(0, Math.min(beside, free - GAP))
+    head.addScaledVector(right, far)
+    return far
+  }
+
+  /** How far back the camera can be, and no farther than it wants to. */
+  private room(s: Session, zoom: number, yaw: number, dt: number) {
+    const { head, back, blocked } = this
+    /** How far away the next thing behind you is: from so far behind you on, and so far to one side. */
+    const cast = (from: number, max: number, aside = 0) => {
+      const x = head.x + back.x * from + Math.cos(yaw) * aside
+      const z = head.z + back.z * from - Math.sin(yaw) * aside
+      const [far = Number.POSITIVE_INFINITY] = s.client.ray(x, head.y + back.y * from, z, back.x, back.y, back.z, max)
+      return from + far
+    }
+    let hit = cast(0, zoom + GAP)
+    // Something else than before, such as the next trunk in a wood.
+    if (Math.abs(hit - blocked.at) > 2 * THIN) blocked.since = 0
+    blocked.at = hit
+    blocked.since += dt
+    // Only thin things are left out, and there may be a wall behind them.
+    while (hit < zoom + GAP && blocked.since < PASSES) {
+      const from = Math.max(0, hit - THIN)
+      if (Math.min(cast(from, 3 * THIN, -THIN), cast(from, 3 * THIN, THIN)) < Number.POSITIVE_INFINITY) break
+      hit = cast(hit + 2 * THIN, zoom + GAP - hit - 2 * THIN)
+    }
+    return THREE.MathUtils.clamp(hit - GAP, NEAREST, zoom)
   }
 
   /** How far up from your eyes there is nothing in the way: under a low roof the camera must stay under it. */

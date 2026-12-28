@@ -40,7 +40,7 @@ export default async function taps({ check, join, picture }) {
   await tap('#duck')
   const low = await buttons()
   await tap('#duck')
-  check('Duck ducks, and gets up again', low === 4 && (await buttons()) === 0, low)
+  check('Crouch does so, and gets up again', low === 4 && (await buttons()) === 0, low)
 
   const before = await stick()
   await tap('#b-menu-touch')

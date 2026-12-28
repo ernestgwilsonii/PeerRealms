@@ -1,5 +1,6 @@
 /** What there is to do where you are: cars to get into, PeerGates to go through, and whatever else a realm has. */
 import * as THREE from 'three/webgpu'
+import { eye_height } from '../../core/peerrealms_core.js'
 import type { PeerGate } from '../game/peergate.ts'
 import type { Session } from '../game/session.ts'
 import type { Controls } from '../input/controls.ts'
@@ -7,7 +8,6 @@ import type { Answer, Ask } from '../input/mechanics.ts'
 import { PATIENCE, Requests, type Why } from '../input/requests.ts'
 import { bodyFrom } from '../input/stance.ts'
 import { Choice, type Target } from '../input/targets.ts'
-import { eyesAt } from './camera.ts'
 import { hint } from './hud.ts'
 import type { Travel } from './travel.ts'
 
@@ -140,7 +140,7 @@ export class Interact {
   /** Whether any part of it can be seen from here. Nobody goes through a PeerGate that is behind a wall. */
   private sees(s: Session, { group, thing }: PeerGate) {
     const from = this.eyes.copy(s.position)
-    from.y += eyesAt(bodyFrom(s.client.stance()).ducked)
+    from.y += eye_height(bodyFrom(s.client.stance()).ducked)
     return PARTS.some(part => {
       const way = group
         .localToWorld(this.way.set(part, 0, 0))
@@ -199,12 +199,15 @@ export class Interact {
     else if (this.requests.asked!.what !== what) this.tell(...WAIT)
   }
 
-  /** For whatever a realm has besides cars and PeerGates. Says what came of it. */
+  /** For whatever a realm has besides cars and PeerGates. Says what came of it, and gives true when it was done. */
   async ask(action: Ask['action'], what: Partial<Ask> = {}) {
     const { mechanics } = this.controls
     if (!mechanics) return
     const about = JSON.stringify([action, what.id, what.slot])
-    if (this.waits) return this.about === about ? undefined : this.tell(...WAIT)
+    if (this.waits) {
+      if (this.about !== about) this.tell(...WAIT)
+      return
+    }
     const request = ++this.asked
     this.waits = request
     this.about = about
@@ -227,6 +230,7 @@ export class Interact {
     if (text) this.tell(text)
     if (!answer.ok) this.controls.knock(true)
     this.onChange()
+    return answer.ok
   }
 
   /** We have asked for something and wait for the answer. */

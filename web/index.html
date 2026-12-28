@@ -32,7 +32,7 @@
     </div>
     <canvas id="map" width="300" height="300" hidden aria-label="Map"></canvas>
     <div id="log" aria-live="polite"></div>
-    <div id="cross"></div>
+    <div id="cross"><i class="tick"></i><i class="tick"></i><i class="tick"></i><i class="tick"></i><i class="tick"></i><i class="tick"></i><i class="tick"></i><i class="tick"></i></div>
     <div id="middle"><span id="target"></span><span id="state" role="status"></span></div>
     <div id="hint" role="status"></div>
     <p id="zoomed">The page is zoomed in. Two fingers can make it smaller again.</p>
@@ -57,7 +57,8 @@
     <div id="looks" role="radiogroup" aria-label="Your character"></div>
     <p id="error" role="alert" hidden></p>
     <button type="button" id="resume" class="main" hidden></button>
-    <button type="button" id="b-controls">Controls and help</button>
+    <div id="hand"></div>
+    <button type="button" id="b-controls">Settings and help</button>
     <div id="places" inert>
       <h2>Realms here</h2>
       <div id="realms"><p class="fine">Loading…</p></div>
@@ -81,7 +82,7 @@
 </main>
 
 <dialog id="sheet"></dialog>
-<dialog id="settings" aria-label="Controls"></dialog>
+<dialog id="settings" aria-label="Settings"></dialog>
 <dialog id="editor" aria-label="Move the buttons"></dialog>
 <dialog id="dialog"></dialog>
 <div id="fade"><p id="fade-text" role="status"></p><button type="button" id="stop" hidden>Cancel</button></div>

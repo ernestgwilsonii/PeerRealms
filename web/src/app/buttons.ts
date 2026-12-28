@@ -13,7 +13,7 @@ export interface Shown {
   label?: string
   /** Switched on. */
   on?: boolean
-  /** The same for eyes, where the word itself says so already: "Stand" is there because you duck. */
+  /** The same for eyes, where the word itself says so already: "Stand" is there because you crouch. */
   lit?: boolean
   /** It is there but does nothing at the moment. */
   off?: boolean
@@ -54,8 +54,10 @@ export type Buttons = Partial<Record<Slot, Shown>>
 
 /** What the main button says for a thing in your hands. */
 function trigger({ state, name }: Weapon): Shown {
-  const text = { ready: 'Fire', empty: 'Empty', reloading: 'Loading', cooling: 'Wait' }[state]
-  return { does: 'fire', text, label: `${text}: ${name}`, off: state === 'empty' || state === 'reloading' }
+  // The moment between two shots is too short to read anything.
+  const text = { ready: 'Fire', cooling: 'Fire', empty: 'Empty', reloading: 'Loading' }[state]
+  // You hear that it is empty when you press it, and some realms load it then.
+  return { does: 'fire', text, label: `${text}: ${name}`, off: state === 'reloading' }
 }
 
 /** What is in your hands, and beside it the way to everything else that could be there. */
@@ -66,10 +68,11 @@ const strip = (item: Shown): Buttons => ({
 })
 
 function hands(m: Moment): Buttons {
-  const { weapon, tool } = m
+  const { weapon, tool, carried } = m
   const slots = m.can('slots')
   if (m.context === 'build')
     return {
+      ...(m.can('build') ? { done: { does: 'build', text: 'Done', label: 'Done building', lit: true } } : {}),
       main: { does: 'place', text: 'Place', label: `Place ${m.piece}`, said: `place ${m.piece}` },
       second: { does: 'remove', text: 'Remove' },
       third: { does: 'turnPiece', text: 'Turn' },
@@ -77,6 +80,8 @@ function hands(m: Moment): Buttons {
       item: { does: 'pieces', text: m.piece, label: `${m.piece}: choose another piece` },
       next: { does: 'nextPiece', text: '›', label: 'Next piece' },
     }
+  // Both of your arms are around it, so there is no weapon in them.
+  if (carried) return { main: { does: 'drop', text: 'Drop', label: `Drop ${carried}`, said: `drop ${carried}` } }
   if (weapon)
     return {
       main: trigger(weapon),
@@ -121,7 +126,7 @@ export function toDo({ target, asks }: Pick<Moment, 'target' | 'asks'>): Shown |
 
 const low = ({ keptDown, ducks }: Moment): Shown => ({
   does: 'duck',
-  text: keptDown ? 'No\nroom' : ducks ? 'Stand' : 'Duck',
+  text: keptDown ? 'No\nroom' : ducks ? 'Stand' : 'Crouch',
   label: keptDown ? 'No room to stand up' : undefined,
   lit: ducks || keptDown,
 })
@@ -152,9 +157,6 @@ export function buttonsFor(m: Moment): Buttons {
     ...(m.others ? { choose: { does: 'choose', text: 'Other', label: 'Other things to do here' } } : {}),
     ...hands(m),
     ...(m.edgeSprint ? {} : { sprint: { does: 'sprint', text: 'Sprint', on: m.sprints } }),
-    ...(m.carried
-      ? { drop: { does: 'drop', text: 'Drop', label: `Drop ${m.carried}`, said: `drop ${m.carried}` } }
-      : {}),
     ...(m.oneThumb
       ? {
           auto: { does: 'auto', text: m.auto ? 'Stop' : 'Walk on', lit: m.auto, said: m.auto ? 'stop' : 'walk on' },
@@ -183,11 +185,13 @@ export function placesFor({
   else {
     slots.push('jump', 'duck', 'interact', 'choose')
     if (oneThumb) slots.push('auto', 'recenter')
-    if (context === 'build' || can('weapons')) slots.push('main', 'second', 'third')
-    if (can('inventory')) slots.push('bag')
+    if (context === 'build' || can('weapons') || can('carry')) slots.push('main')
+    if (context === 'build' || can('weapons')) slots.push('second', 'third')
+    // The way out of building stands where the bag is otherwise. That is in the list of actions then.
+    if (context === 'build') slots.push('done')
+    else if (can('inventory')) slots.push('bag')
     if (context === 'build' || can('weapons')) slots.push('item', 'previous', 'next')
     if (!edgeSprint) slots.push('sprint')
-    if (can('carry')) slots.push('drop')
     slots.push('map')
   }
   return slots

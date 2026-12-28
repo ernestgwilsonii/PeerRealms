@@ -1,6 +1,6 @@
 ---
 name: change-controls
-description: Changes how people play PeerRealms with their thumbs, with keyboard and mouse, or with a gamepad. Covers keys and buttons, their names and places on the screen, the stick, looking around, the settings, the list of actions and the hints, and how to try all of that, also on a real phone. Use when a key or button should do something else or something new, when a thumb does not reach or hit a button, when buttons cover each other or the iPhone's edge, when walking, looking or firing sticks, drifts, jumps or fires twice, when a gamepad is not recognised, or when somebody asks which key does what, to swap sides, or for bigger buttons. For how fast people walk or how a car brakes use change-rules.
+description: Changes how people play PeerRealms with their thumbs, with keyboard and mouse, or with a gamepad. Covers keys and buttons, their names and places on the screen, the stick, looking around, the settings, the list of actions and the hints, and how to try all of that, also on a real phone. Use when a key or button should do something else or something new, when a thumb does not reach or hit a button, when buttons cover each other or the iPhone's edge, when walking, looking or firing sticks, drifts, jumps or fires twice, when a gamepad is not recognised, or when somebody asks which key does what, for the left hand, or for bigger buttons. For how fast people walk or how a car brakes use change-rules.
 ---
 
 # Change the controls
@@ -8,7 +8,8 @@ description: Changes how people play PeerRealms with their thumbs, with keyboard
 How they work inside: [Controls](../../../docs/architecture.md#controls). What players read:
 [controls.md](../../../docs/controls.md). Which devices have been tried: [device-tests.md](../../../docs/device-tests.md).
 Read the first one before you change anything. If somebody only wants other keys, bigger buttons or the other side for
-themselves, the settings do that already: show them [Settings](../../../docs/controls.md#settings).
+themselves, the game does that already: **Menu**, then **Left-handed**, and all the rest in the
+[settings](../../../docs/controls.md#settings).
 
 ## Where to change what
 
@@ -21,18 +22,20 @@ Everything is in `web/src/input`, unless the table says otherwise.
 | When a button shows, and what it says | `buttonsFor` and `placesFor` in `web/src/app/buttons.ts` | What is not there now shows no button. Its place stays empty |
 | Where buttons are, and how big | `above`, `around` and `stacked` in `layout.ts` | Measured from the corner of a thumb, so the other side follows. At least 48 points, 8 apart |
 | How far the view turns, dead zones, the sprint at the rim | `look.ts`, `axes.ts` | What is dragged is a way, a stick is a speed. Never multiply a way by time |
+| How evenly the view follows a finger | `glide.ts` | It shows the finger 16 to 40 ms late, because the glass and the screen do not keep the same time, and learns from the steps how late it has to be. The sum stays the same |
 | What a finger may do | `touch.ts`, `fingers.ts` | A finger keeps its role until it is lifted |
 | Which gamepads are known, and the names on their buttons | `gamepad.ts`, `names.ts` | For one that the browser does not know, players say themselves what is where: `web/src/app/capture.ts` |
 | A new setting | `settings.ts` with its usual value and its check, then a line in `web/src/app/controls-window.ts` | It is read from a browser that may hold anything, so check it |
-| Weapons, tools, doors, a bag | [What no Realm has yet](../../../docs/architecture.md#what-no-realm-has-yet) | The controls are ready, the rules are missing |
+| Weapons, a lamp, doors, a bag | [Weapons, a bag and doors](../../../docs/architecture.md#weapons-a-bag-and-doors) | Only Practice Range has them (`#realm:range`), and they hurt nobody |
 
 ## The way to work
 
 1. **Say it for all three.** What does a player do after the change with thumbs, with keys and with a gamepad? If the
    person named only one, choose the others yourself and tell them.
-2. **See it as it is.** `npm start -- --practice --no-open` in the background gives a game with two more Realms: "Practice
-   Ground" has a marked floor, a PeerGate, a low roof and cars, "Armoury" weapons, a door and a bag. Nothing that is built
-   there is kept. It needs Rust. Add `?debug` before the `#` to see areas, fingers and what the simulation is told.
+2. **See it as it is.** `npm start -- --practice --no-open` in the background gives a game with one more Realm: "Practice
+   Ground" has a marked floor, a PeerGate, a low roof and cars. For weapons, a door and a bag go to "Practice Range". Nothing
+   that is built there is kept. It needs Rust. Add `?debug` before the `#` to see areas, fingers and what the simulation is
+   told.
 3. **Write the test first**, in the file in `tests/unit/input` or `tests/unit/app` with the name of the source. `open()`,
    `press()`, `finger()`, `thumb()`, `pad()` and `step()` in [setup.ts](../../../tests/unit/input/setup.ts) play a whole
    screen. For a button that covers another one add the size of that screen to `screens` in
@@ -49,6 +52,7 @@ Everything is in `web/src/input`, unless the table says otherwise.
    | Gamepads | `gamepad only-gamepad` |
    | Something in the settings | `options settings own-keys` |
    | `actions.ts`, or a list | `only-thumbs only-keys only-gamepad`: they do all that is in it, and name what they cannot reach |
+   | Weapons, and what people see of them | `range armoury` |
    | Cars and seats | `cars seats held phone` |
    | What is held when something changes: windows, PeerGates, turning the phone, getting into a car | `long settings held` |
 

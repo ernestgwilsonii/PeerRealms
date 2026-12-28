@@ -17,6 +17,12 @@ const FEW = 24
 /** After so many metres it looks again at which are near. */
 const LOOK_AGAIN = 10
 
+/**
+ * Room for so many copies, and for some more to come. three.js writes the size into the shader, and to make another
+ * shader takes long enough to see, so there are few sizes, and people can build a while before they need the next one.
+ */
+export const roomFor = (copies: number) => 2 ** Math.ceil(Math.log2(Math.max(64, copies * 1.3)))
+
 export class Batch {
   items: Item[] = []
   /** Which item each drawn copy is. */
@@ -76,10 +82,11 @@ export class Batch {
       this.near = this.shown.filter(it => away(it) < SHADOW_REACH + LOOK_AGAIN).length
     }
     const n = this.shown.length
-    if (!this.mesh || this.mesh.instanceMatrix.count < n) {
+    // Room for all, also for those that are too far away, so that it is ready when you come near.
+    if (!this.mesh || this.mesh.instanceMatrix.count < this.items.length) {
       this.drop()
-      if (!n) return
-      this.mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.ceil(n * 1.5) + 4)
+      if (!this.items.length) return
+      this.mesh = new THREE.InstancedMesh(this.geometry, this.material, roomFor(this.items.length))
       this.mesh.castShadow = this.shadow
       shadowOfFirst(this.mesh, () => this.near)
       this.mesh.receiveShadow = true

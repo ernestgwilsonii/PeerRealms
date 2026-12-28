@@ -137,7 +137,7 @@ describe('a jump', () => {
     expect(jumps(40)).toBe(0)
   })
 
-  it('gets you up when you had switched to ducking, but not while you hold Duck', () => {
+  it('gets you up when you had switched to crouching, but not while you hold Crouch', () => {
     const { stance, tap, press, lift } = person()
     tap('duck')
     press('duckWhile')
@@ -380,6 +380,34 @@ describe('sprinting', () => {
     expect(sprints(steps(floor, 1))).toBe(false)
     press('sprint')
     expect(sprints(steps(floor, 1))).toBe(true)
+  })
+})
+
+describe('crouching and sprinting', () => {
+  it.each<Device>(['keys', 'touch', 'pad'])('do not go together: the last press counts (%s)', device => {
+    const { stance, press, tap, steps } = person()
+    tap('duck', 'c', device)
+    expect(steps(floor, 1)).toEqual([{ jump: false, duck: true, sprint: false }])
+    press('sprint', 'shift', device)
+    expect(steps(floor, 1)).toEqual([{ jump: false, duck: false, sprint: true }])
+    tap('duck', 'c', device)
+    expect(stance.ducks).toBe(true)
+    expect(stance.fast).toBe(false)
+  })
+
+  it('whoever holds the key for crouching stays low, and runs when they let go', () => {
+    const { press, lift, steps } = person({ duck: 'hold' })
+    press('duck')
+    press('sprint')
+    expect(steps(floor, 1)[0].duck).toBe(true)
+    lift('duck')
+    expect(steps(floor, 1)).toEqual([{ jump: false, duck: false, sprint: true }])
+  })
+
+  it('switching sprint off does not make anybody go down again', () => {
+    const { stance, tap } = person()
+    for (const id of ['duck', 'sprint', 'sprint'] as const) tap(id, 'finger', 'touch')
+    expect(stance.ducks).toBe(false)
   })
 })
 

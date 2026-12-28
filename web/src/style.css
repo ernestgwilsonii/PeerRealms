@@ -196,9 +196,16 @@ label.check input {
   margin: 1rem 0 0;
 }
 #resume,
-#b-controls {
+#b-controls,
+#hand {
   margin-top: 1rem;
   width: 100%;
+}
+/* Without a touch screen there are no buttons on it. */
+@media not (any-pointer: coarse) {
+  #hand {
+    display: none;
+  }
 }
 #realms,
 #mine {

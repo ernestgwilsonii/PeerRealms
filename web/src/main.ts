@@ -8,17 +8,19 @@ import { ask } from './app/dialogs.ts'
 import { $ } from './app/dom.ts'
 import { hearEveryFinger } from './app/focus.ts'
 import { Home, hello } from './app/home.ts'
-import { showRealm } from './app/hud.ts'
+import { showHit, showRealm } from './app/hud.ts'
 import { Loop } from './app/loop.ts'
 import { Play } from './app/play.ts'
 import { Sound } from './app/sound.ts'
 import { settle, store, visited } from './app/store.ts'
 import { Travel } from './app/travel.ts'
-import { needsWebGL, View } from './app/view.ts'
+import { needsWebGL, SILENT, View } from './app/view.ts'
 import { Builder } from './game/build.ts'
 import { pickQuality } from './game/quality.ts'
+import type { Session } from './game/session.ts'
 import { Controls } from './input/controls.ts'
 import { defaultNetwork, relaysIn } from './net/p2p.ts'
+import { Visitor } from './practice/visitor.ts'
 
 const NOWHERE = 'That link does not lead to a realm'
 
@@ -46,9 +48,23 @@ hearEveryFinger()
 controls.onSize = stage => view.resize(stage)
 view.resize(controls.viewport.stage)
 controls.preferences.watch(({ contrast }) => void document.body.classList.toggle('contrast', contrast))
+/** Where you are. Somebody can choose the same realm again, and keeps what they have in it. */
+let entered: Session | undefined
 travel.onEntered = s => {
   home.close()
   showRealm(s)
+  if (s !== entered)
+    controls.mechanics = s.armed
+      ? new Visitor(s, {
+          camera: view.camera,
+          look: controls,
+          low: () => play.body.ducked,
+          tell: (text, ms) => play.interact.tell(text, ms),
+          hit: showHit,
+          sound: () => sound.weapons,
+        })
+      : undefined
+  entered = s
   play.arrived()
 }
 travel.onFailed = why => home.failed(why)
@@ -74,6 +90,18 @@ view.renderer.onDeviceLost = info => {
   else home.open('The graphics card stopped working. Reload the page to try again.')
 }
 
+/** A graphics driver that does not answer must not leave a blank page. It is asked in another way then. */
+const silent = () => {
+  if (params.has('webgl')) return home.open(SILENT)
+  params.set('webgl', '1')
+  const page = new URL(`?${params}`, location.href)
+  // On to where you wanted to go. No link leads to a realm that was made in this browser: that one is in the list.
+  const to = travel.session?.address ?? location.hash
+  page.hash = to.startsWith('mine:') ? '' : to
+  location.assign(page)
+}
+view.onSilence = silent
+
 /** Says it in words that help, and leaves the details for the browser console. */
 const because = (why: string) => (e: unknown) => {
   console.error(e)
@@ -88,12 +116,7 @@ const json = (url: string) =>
 
 let stuck = 0
 async function start() {
-  // A graphics driver that never answers must not leave a blank page.
-  stuck = window.setTimeout(() => {
-    if (params.has('webgl')) return home.open('The graphics driver is not responding. Try restarting the browser.')
-    params.set('webgl', '1')
-    location.search = String(params)
-  }, 12_000)
+  stuck = window.setTimeout(silent, 12_000)
   await Promise.all([
     view.renderer
       .init()

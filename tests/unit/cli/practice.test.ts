@@ -1,38 +1,25 @@
-/** The page for trying the controls by hand: the usual one, and besides it the armoury of the tests. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+/** The Realms for trying the controls by hand, and for the browser tests: copies, so that nothing built there is kept. */
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { practicePage } from '../../../cli/lib/practice.mjs'
+import { practiceRealms } from '../../../cli/lib/practice.mjs'
+import { realmsDir } from '../../../cli/lib/realm-files.mjs'
 
-it('is a copy that arms whoever comes to the Armoury, and goes when the command ends', async () => {
+it('copies all Realms, adds a practice ground for each story, and throws them away when the command ends', () => {
   const listen = vi.spyOn(process, 'on')
-  const built = mkdtempSync(join(tmpdir(), 'peerrealms-built-'))
-  onTestFinished(() => {
-    listen.mockRestore()
-    rmSync(built, { recursive: true })
-  })
-  const usual = '<body>\n<script type="module" src="./assets/index.js"></script>\n</body>\n'
-  mkdirSync(join(built, 'assets'))
-  writeFileSync(join(built, 'index.html'), usual)
-  writeFileSync(join(built, 'assets/index.js'), 'the game')
+  onTestFinished(() => listen.mockRestore())
+  const own = readdirSync(realmsDir)
 
-  const folder = practicePage(built)
+  const folder = practiceRealms(['jumping'])
+  const there = readdirSync(folder)
   const read = (file: string) => readFileSync(join(folder, file), 'utf8')
-  const page = read('index.html')
-  const game = read('assets/index.js')
-  // A browser reads the same files. It would refuse what is TypeScript, or has the name of it.
-  const { arm } = await import(pathToFileURL(join(folder, 'practice/armed.js')).href)
-  const names = [...read('practice/armed.js').matchAll(/from '(.*)'/g)].map(m => m[1])
+  const [ground, forStory] = ['practice.json', 'practice-jumping.json'].map(read)
+  const before = readFileSync(join(realmsDir, own[0]), 'utf8')
+  writeFileSync(join(folder, own[0]), 'built on')
   for (const [event, clean] of listen.mock.calls) if (event === 'exit') clean()
 
-  expect(game).toBe('the game')
-  // After the game itself, which it needs.
-  expect(page.indexOf('./practice/armed.js')).toBeGreaterThan(page.indexOf('./assets/index.js'))
-  expect(page).toContain('setInterval(() => arm(peerrealms), 100)')
-  expect(names).toEqual(['./armoury.js'])
-  expect(arm).toBeInstanceOf(Function)
+  expect(there).toEqual(expect.arrayContaining(own))
+  expect(forStory).toBe(ground)
+  expect(readFileSync(join(realmsDir, own[0]), 'utf8')).toBe(before)
   expect(existsSync(folder)).toBe(false)
-  expect(readFileSync(join(built, 'index.html'), 'utf8')).toBe(usual)
 })

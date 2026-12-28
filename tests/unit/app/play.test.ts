@@ -23,7 +23,7 @@ import { Controls } from '../../../web/src/input/controls.ts'
 import { buttonName, keyName } from '../../../web/src/input/names.ts'
 import type { Settings } from '../../../web/src/input/settings.ts'
 import { bodyFrom } from '../../../web/src/input/stance.ts'
-import { Armoury, type Player } from '../../fixtures/armoury.ts'
+import { Armoury, type Player } from '../../../web/src/practice/armoury.ts'
 import { eachWithANewPage, hold, pad, screen } from '../input/setup.ts'
 import { openPage } from './setup.ts'
 
@@ -70,7 +70,7 @@ function realm(name = 'Meadow', description = '') {
   } as unknown as Session
 }
 
-/** A phone, or a computer with a mouse. The armoury has weapons, a bag and a chest, which no realm has yet. */
+/** A phone, or a computer with a mouse. The armoury has weapons, a bag and a chest, without a realm around them. */
 type Visit = { computer?: boolean; size?: number[]; armoury?: boolean; wish?: Partial<Settings>; first?: boolean }
 
 /** Somebody opens the page and enters a realm, as in web/src/main.ts. */
@@ -78,7 +78,7 @@ function visit({ computer, size = computer ? [1280, 800] : [390, 844], armoury, 
   openPage()
   localStorage.clear()
   store.set('controls', JSON.stringify(wish))
-  if (!first) for (const known of ['knows-touch', 'knows-keys', 'knows-pad']) store.set(known, '1')
+  if (!first) for (const known of ['touch', 'keys', 'pad', 'build']) store.set(`knows-${known}`, '1')
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: !computer && query.includes('coarse') }))
   Object.assign(screen, { width: size[0], height: size[1] })
   const root = $('play')
@@ -193,6 +193,10 @@ const says = (e?: Element, what = 'span') => e?.querySelector(`${what}:not([hidd
 const lines = () => [...$('sheet').querySelectorAll<HTMLButtonElement>('.lines button')]
 /** A line of the list that is open. */
 const line = (what: string) => lines().find(b => [b.dataset.id, says(b)].includes(what))!
+const rect = (id: string) => {
+  const { x, y, width, height } = $(id).getBoundingClientRect()
+  return [x, y, width, height]
+}
 /** Opens the list of all actions, and says what is in it. */
 function more() {
   controls.intents.press('more', 'touch', 'test')
@@ -226,10 +230,10 @@ function names(id: ActionId, here: Context) {
 /** Goes to every place in realms of every kind, and collects what is wrong there. */
 function everywhere(look: (here: Context) => string[]) {
   const wrong: string[] = []
-  ann.carried = { id: 'barrel', name: 'barrel' }
-  for (const kind of ['usual', 'with weapons', 'where nothing goes'])
+  for (const kind of ['usual', 'with a weapon', 'with both arms full', 'where nothing goes'])
     for (const place of Object.keys(places) as Place[]) {
-      controls.mechanics = kind === 'with weapons' ? ann : undefined
+      controls.mechanics = kind.startsWith('with ') ? ann : undefined
+      ann.carried = kind === 'with both arms full' ? { id: 'barrel', name: 'barrel' } : undefined
       if (kind === 'where nothing goes') Object.assign(s, { can: new Set(), canBuild: false })
       go(place)
       wrong.push(...look(context()).map(what => `${kind}, ${place}: ${what}`))
@@ -313,16 +317,11 @@ describe('each action', () => {
     expect(play.last?.id).toBe(id)
   })
 
-  it('is a gesture only for whoever stands: ducked, they hear why, and it does not come later', () => {
+  it('is a gesture also for whoever crouches', () => {
     visit({ computer: true })
     play.body = bodyFrom(1 + 2)
-    use('wave')
-    expect([log, hint()]).toEqual([[], 'Stand up first'])
-    play.body = bodyFrom(1)
-    frame(3000)
-    expect(log).toEqual([])
-    use('wave')
-    expect(log).toEqual(['emote,0'])
+    for (const gesture of ['wave', 'dance', 'cheer', 'yes', 'no', 'clap'] as const) use(gesture)
+    expect([log, hint()]).toEqual([[0, 1, 2, 3, 4, 5].map(id => `emote,${id}`), ''])
   })
 
   it('counts as the last one only when something is behind it', () => {
@@ -546,12 +545,15 @@ describe('the word for a key', () => {
 describe('the list of all actions', () => {
   /** The quick slots have a list of their own. */
   const others = /^(slot\d+|more)$/
+  /** Nobody has a weapon in their hands and a barrel in their arms. So one or the other gets only a no. */
+  const refused = (id: ActionId) =>
+    !!controls.mechanics && (ann.carried ? /^(reload|previousWeapon|nextWeapon)$/ : /^drop$/).test(id)
   it.each(devices)('has everything that has no button, and nothing that does nothing: %s', (_, who, uses) => {
     visit(who)
     uses?.()
     const wrong = everywhere(here => {
       const all = actionIds.filter(
-        id => actions[id].kind === 'press' && !others.test(id) && works(id, here, controls.intents.can),
+        id => actions[id].kind === 'press' && !others.test(id) && !refused(id) && works(id, here, controls.intents.can),
       )
       // By touch, the next test looks for the quick slots.
       const without = all.filter(id => (who.computer ? !names(id, here).length : !button(id) && id !== 'slots'))
@@ -562,14 +564,98 @@ describe('the list of all actions', () => {
     expect(wrong).toEqual([])
   })
 
-  it.each<[string, () => unknown]>([
-    ['your hands are empty', () => ann.ask({ request: 9, revision: 1, action: 'unequip', id: 'pistol' })],
-    ['you build', () => bar.set(true)],
-  ])('leads to your quick slots by touch while %s, because there is no weapon to press', (_, happens) => {
+  it('leads to your quick slots by touch while your hands are empty, because there is no weapon to press', () => {
     visit({ armoury: true })
-    happens()
+    ann.ask({ request: 9, revision: 1, action: 'unequip', id: 'pistol' })
     frame()
     expect(more()).toContain('slots')
+  })
+
+  it('has your bag by touch while you build, because the way out of that stands in its place', () => {
+    visit({ armoury: true })
+    expect([more().includes('inventory'), !!button('build')]).toEqual([false, false])
+    play.sheet.close()
+    go('build')
+    expect([!!button('inventory'), says(button('build'))]).toEqual([false, 'Done'])
+    expect(more()).toContain('inventory')
+  })
+
+  it('is not needed to stop building: Done does it, and a second tap there does not open the bag', () => {
+    for (const oneThumb of [false, true]) {
+      visit({ armoury: true, wish: { oneThumb } })
+      go('build')
+      const { x, y, width, height } = $('done').getBoundingClientRect()
+      const again = (id: string) => {
+        for (const type of ['pointerdown', 'pointerup']) finger(type, x + width / 2, y + height / 2, $(id))
+        controls.frame(0.05)
+        play.frame(s)
+      }
+      again('done')
+      expect([context(), bar.on, rect('bag')]).toEqual(['foot', false, [x, y, width, height]])
+      again('bag')
+      expect(over()).toEqual([])
+      frame(500)
+      again('bag')
+      expect(over()).toEqual(['What you carry'])
+    }
+  })
+
+  it('goes on building until you choose something for your hands, also when that was in them before', async () => {
+    visit({ computer: true, armoury: true })
+    const now = async () => {
+      await vi.advanceTimersByTimeAsync(0)
+      frame()
+      return [ann.weapon?.name, context(), play.builds]
+    }
+    go('build')
+    expect(await now()).toEqual(['Pistol', 'build', true])
+    // There is nothing in this one.
+    type('Digit9')
+    expect(await now()).toEqual(['Pistol', 'build', true])
+    for (const [code, name] of [
+      ['Digit1', 'Pistol'],
+      ['Digit2', 'Rifle'],
+      ['Digit2', 'Rifle'],
+    ]) {
+      go('build')
+      type(code)
+      expect(await now(), code).toEqual([name, 'foot', false])
+    }
+    // From the bag.
+    go('build')
+    ann.ask({ request: 99, revision: ann.revision, action: 'equip', id: 'bow' })
+    expect(await now()).toEqual(['Bow', 'foot', false])
+  })
+
+  it('has a button to put down what you carry, on a computer as well, where nothing else names the key', () => {
+    for (const computer of [true, false]) {
+      visit({ computer, armoury: true })
+      expect(button('drop')).toBeUndefined()
+      ann.carried = { id: 'barrel', name: 'barrel' }
+      frame()
+      expect(says(button('drop'))).toBe('Drop')
+      expect(says(button('drop'), 'kbd')).toBe(computer ? 'G' : '')
+      expect(button('fire')).toBeUndefined()
+    }
+  })
+
+  it('does not fire when somebody taps Drop twice, although Fire is there by then', async () => {
+    visit({ armoury: true })
+    ann.carried = { id: 'barrel', name: 'barrel' }
+    frame()
+    const presses = () => {
+      controls.read(play.body)
+      return controls.pull!.presses
+    }
+    tap('main')
+    await vi.advanceTimersByTimeAsync(0)
+    frame()
+    expect([ann.carried, says($('main'))]).toEqual([undefined, 'Fire'])
+    tap('main')
+    expect(presses()).toBe(0)
+    frame(500)
+    tap('main')
+    expect(presses()).toBe(1)
   })
 
   it('has for one thumb what stands at the top of the screen, and for two thumbs it does not', () => {
@@ -1035,11 +1121,25 @@ describe('what the game says', () => {
     expect(hint()).toMatch(how)
   })
 
+  it('is where building ends, the first time that you build with your thumbs', () => {
+    visit({ first: true })
+    const begins = () => {
+      more()
+      line('Build').click()
+      const said = hint()
+      tap('done')
+      frame(7000)
+      return [said, context()]
+    }
+    expect(begins()).toEqual(['Place puts it there, and Done beside Actions ends building.', 'foot'])
+    expect(begins()).toEqual([expect.not.stringContaining('Done'), 'foot'])
+  })
+
   it('is only about keys that you have, when you have taken some of them away', () => {
     document.dispatchEvent(new Event('pointerlockerror'))
     for (const [keys, how] of [
-      [{ previousPiece: [] }, 'F places it · X removes what you look at'],
-      [{ nextPiece: [], place: [] }, 'X removes what you look at'],
+      [{ previousPiece: [] }, 'F places it · X removes what you look at · B ends building'],
+      [{ nextPiece: [], place: [] }, 'X removes what you look at · B ends building'],
     ] as const) {
       controls.preferences.change({ keys })
       type('KeyB')
@@ -1065,7 +1165,7 @@ describe('what the game says', () => {
     expect(hint()).toBe('')
     home.resume()
     frame(1000)
-    expect(hint()).toMatch(/does not know this gamepad.*Controls and help, Gamepad/)
+    expect(hint()).toMatch(/does not know this gamepad.*Settings and help, Gamepad/)
     frame(9000)
     more()
     type('Escape')

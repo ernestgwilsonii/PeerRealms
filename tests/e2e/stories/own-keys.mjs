@@ -55,10 +55,10 @@ export default async function ownKeys({ check, join, picture }) {
   const no = await page.locator('#dialog [role=status]').innerText()
   await keyboard.press('Escape')
   check('a key of the browser will not do, and it says so', no.includes('belongs to the browser'), no)
-  await swaps('Duck', 'C', 'KeyE')
-  await reads('Duck', 'E')
+  await swaps('Crouch', 'C', 'KeyE')
+  await reads('Crouch', 'E')
   const lost = await page.locator('#settings .note').innerText()
-  const why = 'E does "Duck" now, and nothing is left for "Do what the button says".'
+  const why = 'E does "Crouch" now, and nothing is left for "Do what the button says".'
   check('a key does one thing, and the page says what has none any more', lost === why, lost)
   await swaps('Do what the button says', 'add one more', 'KeyG')
   await swaps('Jump', 'add one more', 'KeyL')
@@ -77,7 +77,7 @@ export default async function ownKeys({ check, join, picture }) {
     await keyboard.press('KeyE')
     const low = await ducked(true)
     await keyboard.press('KeyE')
-    check(`${when}, E ducks`, low && (await ducked(false)))
+    check(`${when}, E crouches`, low && (await ducked(false)))
     await keyboard.down('KeyW')
     await kit.pace(20)
     const walks = await kit.pace(30)
@@ -101,7 +101,7 @@ export default async function ownKeys({ check, join, picture }) {
 
   await opens()
   await page.click('#settings >> text=Reset keyboard and mouse')
-  const usual = [await reads('Jump', 'Space'), await reads('Duck', 'C'), await reads('Do what the button says', 'E')]
+  const usual = [await reads('Jump', 'Space'), await reads('Crouch', 'C'), await reads('Do what the button says', 'E')]
   check('Reset brings the usual keys back', !usual.includes(false), usual)
   await closes()
   check('and Space jumps', await jumps('Space'))

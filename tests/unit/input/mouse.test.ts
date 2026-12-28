@@ -65,7 +65,7 @@ beforeEach(() => {
   )
   look = new Look(() => ({ horizontal: 1, vertical: 1, touch: 1, mouse: 1, stick: 1, aimed: 1, invertY: false }))
   vi.spyOn(look, 'mouse')
-  vi.spyOn(look, 'drag')
+  vi.spyOn(look, 'pull')
   mouse = new MouseControl(game, intents, bindings, look, desk)
 })
 afterEach(() => {
@@ -148,14 +148,14 @@ describe('a free mouse', () => {
     click(button)
     expect(game.requestPointerLock).not.toHaveBeenCalled()
     drag(50)
-    expect(look.drag).not.toHaveBeenCalled()
+    expect(look.pull).not.toHaveBeenCalled()
     expect(done).toEqual([])
   })
 
   it('does not turn the view when it only passes by, or when its button went down somewhere else', () => {
     move(100, 50)
     drag(100, 50)
-    expect([look.mouse, look.drag].map(f => vi.mocked(f).mock.calls)).toEqual([[], []])
+    expect([look.mouse, look.pull].map(f => vi.mocked(f).mock.calls)).toEqual([[], []])
     expect(desk.onUse).not.toHaveBeenCalled()
   })
 
@@ -169,7 +169,7 @@ describe('a free mouse', () => {
     press(LEFT, game.querySelector('b, input')!)
     drag(50)
     expect(game.requestPointerLock).not.toHaveBeenCalled()
-    expect(look.drag).not.toHaveBeenCalled()
+    expect(look.pull).not.toHaveBeenCalled()
     expect(desk.onUse).not.toHaveBeenCalled()
   })
 
@@ -198,7 +198,7 @@ describe('a mouse that the game has', () => {
     look.update(0, { x: 0, y: 0 }, false, 0)
     expect(look.yaw, 'to the right is less').toBeLessThan(yaw)
     expect(look.pitch).toBeGreaterThan(pitch)
-    expect(look.drag).not.toHaveBeenCalled()
+    expect(look.pull).not.toHaveBeenCalled()
     expect(desk.onUse).toHaveBeenCalled()
   })
 
@@ -385,7 +385,7 @@ describe('a mouse that goes', () => {
     give(game)
     give(null)
     drag(40)
-    expect(look.drag).not.toHaveBeenCalled()
+    expect(look.pull).not.toHaveBeenCalled()
     expect(look.mouse).not.toHaveBeenCalled()
   })
 
@@ -494,7 +494,7 @@ describe('a mouse that the browser does not give', () => {
     press()
     refuse()
     drag(30, -20)
-    expect(vi.mocked(look.drag).mock.calls).toEqual([[30, -20, 800, 600, 'mouse']])
+    expect(vi.mocked(look.pull).mock.calls).toEqual([[30, -20, 800, 600]])
     look.update(0, { x: 0, y: 0 }, false, 0)
     expect(look.yaw, 'to the right is less').toBeLessThan(yaw)
     expect(look.pitch).toBeGreaterThan(pitch)
@@ -510,7 +510,7 @@ describe('a mouse that the browser does not give', () => {
     pointer.clientX += 15
     pointer.clientY -= 2
     dispatchEvent(new MouseEvent('mousemove', { ...pointer, movementX: 0, buttons: 1 }))
-    expect(vi.mocked(look.drag).mock.calls.map(([x, y]) => [x, y])).toEqual([
+    expect(vi.mocked(look.pull).mock.calls.map(([x, y]) => [x, y])).toEqual([
       [10, 0],
       [5, -2],
     ])
@@ -520,11 +520,11 @@ describe('a mouse that the browser does not give', () => {
     refuse()
     press()
     move(10)
-    expect(look.drag, 'no button is down any more').not.toHaveBeenCalled()
+    expect(look.pull, 'no button is down any more').not.toHaveBeenCalled()
     press()
     lift()
     drag(10)
-    expect(look.drag, 'some other drag').not.toHaveBeenCalled()
+    expect(look.pull, 'some other drag').not.toHaveBeenCalled()
   })
 
   it('goes on turning it while another button is clicked', () => {
@@ -532,7 +532,7 @@ describe('a mouse that the browser does not give', () => {
     press()
     lift(RIGHT)
     drag(10)
-    expect(look.drag).toHaveBeenCalledTimes(1)
+    expect(look.pull).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -546,7 +546,7 @@ describe('a mouse that the browser does not give', () => {
     move(3)
     press(LEFT, game.firstElementChild!)
     drag(40)
-    expect(look.drag).not.toHaveBeenCalled()
+    expect(look.pull).not.toHaveBeenCalled()
   })
 
   it('never fires, places or removes anything with a click. There are keys for that', () => {
@@ -570,7 +570,7 @@ describe('a mouse that the browser does not give', () => {
     vi.clearAllMocks()
     drag(5)
     drag(6)
-    expect(look.drag).not.toHaveBeenCalled()
+    expect(look.pull).not.toHaveBeenCalled()
     expect(vi.mocked(look.mouse).mock.calls).toEqual([[6, 0]])
   })
 
@@ -587,7 +587,7 @@ describe('a mouse that the browser does not give', () => {
     press()
     happens()
     drag(20)
-    expect(look.drag).not.toHaveBeenCalled()
+    expect(look.pull).not.toHaveBeenCalled()
     expect(document.exitPointerLock).not.toHaveBeenCalled()
   })
 
@@ -606,10 +606,10 @@ describe('a mouse that the browser does not give', () => {
     drag(20)
     happens()
     drag(20)
-    expect(look.drag).toHaveBeenCalledTimes(1)
+    expect(look.pull).toHaveBeenCalledTimes(1)
     press()
     drag(20)
-    expect(look.drag).toHaveBeenCalledTimes(2)
+    expect(look.pull).toHaveBeenCalledTimes(2)
   })
 })
 

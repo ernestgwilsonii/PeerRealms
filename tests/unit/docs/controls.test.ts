@@ -7,8 +7,8 @@ import {
   type ActionId,
   actionIds,
   actions,
+  common,
   type Group,
-  today,
   useful,
 } from '../../../web/src/input/actions.ts'
 import { Bindings } from '../../../web/src/input/bindings.ts'
@@ -42,6 +42,9 @@ const [plain, mac] = [false, true].map(
     ),
 )
 
+/** What people can do in Practice Range. */
+const practised = (ability: Ability) => ['weapons', 'inventory', 'slots', 'carry'].includes(ability)
+
 /** What a table says about an action: by touch, with keys and the mouse, and with an Xbox gamepad. */
 function cells(id: ActionId, can: (ability: Ability) => boolean) {
   const how = (device: Using['device'], bindings = plain) => ways(id, { device, brand: 'xbox' }, bindings, can)
@@ -61,7 +64,7 @@ const rows = (ids: ActionId[], can: (ability: Ability) => boolean) =>
 const of = (group: Group) => actionIds.filter(id => actions[id].group === group)
 
 describe('docs/controls.md', () => {
-  const now = (ability: Ability) => today.includes(ability)
+  const now = (ability: Ability) => common.includes(ability)
 
   it.each(['Walking', 'Looking', 'World', 'Building', 'Driving', 'People'] as const)(
     'says what everything does: %s',
@@ -74,9 +77,19 @@ describe('docs/controls.md', () => {
     },
   )
 
-  it('leaves out only what no Realm has yet, which is in docs/architecture.md, and what goes on in lists', () => {
+  it('says what people can do where they have weapons', () => {
+    const slots = Array.from({ length: 10 }, (_, i) => `slot${i + 1}` as ActionId)
+    const ids = actionIds.filter(id => !useful(id, () => false) && useful(id, practised) && !slots.includes(id))
+    const expected = [...rows(ids, practised), '| Quick slots 1 to 10 | | 1 to 9, and 0 | |']
+    expect(tableAfter('### Weapons', 'docs/controls.md').join('\n')).toBe(expected.join('\n'))
+    expect(slots.map(id => plain.keys(id)[0].slice(-1)).join('')).toBe('1234567890')
+  })
+
+  it('leaves out only what nothing has yet, which is in docs/architecture.md, and what goes on in lists', () => {
     const missing = actionIds.filter(id => !documents['docs/controls.md'].includes(`\n| ${actions[id].label} |`))
-    const expected = actionIds.filter(id => !useful(id, () => false) || actions[id].group === 'Lists')
+    const expected = actionIds.filter(
+      id => !useful(id, practised) || actions[id].group === 'Lists' || /^slot\d/.test(id),
+    )
     expect(missing).toEqual(expected)
   })
 
@@ -94,12 +107,13 @@ describe('docs/controls.md', () => {
   })
 })
 
-test('docs/architecture.md says what the controls have ready for Realms that do not exist yet', () => {
-  const ids = actionIds.filter(id => !useful(id, () => false) && !/^slot\d/.test(id))
-  const expected = [...rows(ids, () => true), '| Quick slots 1 to 10 | | 1 to 9, and 0 | |']
-  expect(tableAfter('### What no Realm has yet', 'docs/architecture.md').join('\n')).toBe(expected.join('\n'))
-  const slots = Array.from({ length: 10 }, (_, i) => plain.keys(`slot${i + 1}` as ActionId)[0])
-  expect(slots.map(key => key.slice(-1)).join('')).toBe('1234567890')
+test('docs/architecture.md says what the controls have ready and nothing uses yet', () => {
+  const ids = actionIds.filter(id => !useful(id, practised))
+  expect(ids).toEqual(['secondary'])
+  const [, touch, keys, pad] = cells('secondary', () => true)
+  expect(documents['docs/architecture.md']).toContain(
+    `has its keys (${keys}, ${pad} and **${touch}**), but nothing has one`,
+  )
 })
 
 describe('the short table in README.md', () => {
@@ -114,7 +128,7 @@ describe('the short table in README.md', () => {
     'Look around': ['turnLeft'],
     Sprint: ['sprint'],
     Jump: ['jump'],
-    'Duck, and stand up again': ['duck'],
+    'Crouch, and stand up again': ['duck'],
     'Do what a button says': ['interact'],
     'Choose what to do': ['choose'],
     Drive: ['gas', 'brake', 'steerLeft', 'steerRight', 'handbrake', 'boost', 'horn', 'exit', 'seat'],
@@ -130,7 +144,7 @@ describe('the short table in README.md', () => {
   it('has a line for each of these', () => expect(table.map(([what]) => what)).toEqual(Object.keys(about)))
 
   it.each(table)('names the keys and buttons that there are: %s', (what, keys, _touch, pad) => {
-    const can = (ability: Ability) => today.includes(ability)
+    const can = (ability: Ability) => common.includes(ability)
     /** Whether the cell has this name in it, and not only as a part of another word. */
     const says = (cell: string, way: string) =>
       new RegExp(`(?<![\\w-])${way.replace(/ (up|down)$/, '')}(?![\\w-])`, 'i').test(cell)

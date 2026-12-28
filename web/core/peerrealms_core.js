@@ -93,6 +93,12 @@ export class Client {
         wasm.client_emote(this.__wbg_ptr, id);
     }
     /**
+     * Ends it. The host does the same when it hears of a shot.
+     */
+    end_emote() {
+        wasm.client_end_emote(this.__wbg_ptr);
+    }
+    /**
      * Height of the ground at one place.
      * @param {number} x
      * @param {number} z
@@ -215,6 +221,40 @@ export class Client {
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
+    }
+    /**
+     * What a shot hits, as JSON: [distance, nx, ny, nz, id of the thing], or "" for nothing at all. The ground has no id.
+     * It goes on through the things in `past`, because you have taken or opened them.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @param {number} dx
+     * @param {number} dy
+     * @param {number} dz
+     * @param {number} max
+     * @param {string[]} past
+     * @returns {string}
+     */
+    strike(x, y, z, dx, dy, dz, max, past) {
+        let deferred9_0;
+        let deferred9_1;
+        try {
+            const val2 = +x;
+            const val3 = +y;
+            const val4 = +z;
+            const val5 = +dx;
+            const val6 = +dy;
+            const val7 = +dz;
+            const val8 = +max;
+            const ptr0 = passArrayJsValueToWasm0(past, wasm.__wbindgen_malloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.client_strike(this.__wbg_ptr, val2, val3, val4, val5, val6, val7, val8, ptr0, len0);
+            deferred9_0 = ret[0];
+            deferred9_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred9_0, deferred9_1, 1);
+        }
     }
     /**
      * What to draw now: [here, x, y, z, animation, players, then for each: id, x, y, z, yaw, animation,
@@ -490,6 +530,25 @@ export function clean_text(s, most) {
 }
 
 /**
+ * From the middle of a body up to its eyes, in metres. Crouched, they are lower.
+ * @param {boolean} ducked
+ * @returns {number}
+ */
+export function eye_height(ducked) {
+    const ret = wasm.eye_height(ducked);
+    return ret;
+}
+
+/**
+ * Farther than this no shot goes, in metres.
+ * @returns {number}
+ */
+export function shot_range() {
+    const ret = wasm.shot_range();
+    return ret;
+}
+
+/**
  * How far a person's middle, which is the place that everything here gives, is above what they stand on.
  * @returns {number}
  */
@@ -503,6 +562,14 @@ function __wbg_get_imports() {
         __wbg_Error_208446807d0d1e30: function(arg0, arg1) {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return ret;
+        },
+        __wbg___wbindgen_string_get_7ce8eee7fd327545: function(arg0, arg1) {
+            const obj = arg1;
+            const ret = typeof(obj) === 'string' ? obj : undefined;
+            var ptr1 = isLikeNone(ret) ? 0 : passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            var len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
         },
         __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
@@ -533,6 +600,12 @@ const ClientFinalization = (typeof FinalizationRegistry === 'undefined')
 const HostFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_host_free(ptr, 1));
+
+function addToExternrefTable0(obj) {
+    const idx = wasm.__externref_table_alloc();
+    wasm.__wbindgen_externrefs.set(idx, obj);
+    return idx;
+}
 
 function getArrayF32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
@@ -597,10 +670,24 @@ function getUint8ArrayMemory0() {
     return cachedUint8ArrayMemory0;
 }
 
+function isLikeNone(x) {
+    return x === undefined || x === null;
+}
+
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
     WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function passArrayJsValueToWasm0(array, malloc) {
+    const ptr = malloc(array.length * 4, 4) >>> 0;
+    for (let i = 0; i < array.length; i++) {
+        const add = addToExternrefTable0(array[i]);
+        getDataViewMemory0().setUint32(ptr + 4 * i, add, true);
+    }
+    WASM_VECTOR_LEN = array.length;
     return ptr;
 }
 

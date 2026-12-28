@@ -53,7 +53,7 @@ export function newRealm({
     sky: { time: night ? 23 : 15.5, fog: 0.25 },
     terrain: { biome, size: 240, height: night ? 8 : 12, seed, flat: 22, water: island ? 0 : -100 },
     spawn: [0, y + 1, 6],
-    rules: { build: 'own', max_players: 32 },
+    rules: { build: 'own', max_players: 32, weapons: 'none' },
     objects: [
       { id: 'welcome', kind: 'sign', pos: [-5, y + 1.6, -6], rot: [0, 25, 0], text: `Welcome to ${title}` },
       { id: 'lamp1', kind: 'lamp', pos: [-3, y, -8] },

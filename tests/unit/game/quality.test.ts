@@ -95,14 +95,45 @@ describe('the resolution', () => {
     expect(resolution.fps).toBe(63)
   })
 
+  test('stays as it is when frames are slow for less than a second or two, and drops when they stay slow', async () => {
+    const { set, frames } = await screen()
+    for (let i = 0; i < 10; i++) {
+      frames(30, 45)
+      frames(16, 45)
+    }
+    expect(set).toEqual([2])
+    // At first after two groups of frames, and then after each.
+    for (const many of [1, 2, 3, 4]) {
+      frames(30, 45)
+      expect(set).toHaveLength(many)
+    }
+  })
+
   test('is not raised again too soon, or it would go up and down for ever', async () => {
     const { set, frames } = await screen()
-    frames(30, 45)
+    frames(30, 90)
     expect(set).toHaveLength(2)
     frames(16, 6 * 60)
     expect(set).toHaveLength(2)
     frames(16, 60)
     expect(set).toHaveLength(3)
+  })
+
+  test('settles down on a device that can hold one step but not the next, and yet tries again now and then', async () => {
+    const page = await screen()
+    /** Changes in so many seconds on a device that is fast enough up to this resolution. */
+    const changes = (seconds: number, limit: number) => {
+      const before = page.set.length
+      for (let i = 0; i < seconds * 60; i++) page.resolution.frame(page.set.at(-1)! > limit ? 21 : 16)
+      return page.set.length - before
+    }
+    changes(60, 1.7)
+    // Up and down again, once.
+    expect(changes(45, 1.7)).toBeLessThanOrEqual(2)
+    expect(changes(120, 1.7)).toBeGreaterThan(0)
+    // As soon as it is fast enough for all of it, it gets all of it.
+    changes(120, 2)
+    expect(page.set.at(-1)).toBe(2)
   })
 
   test('does not react to a few slow frames', async () => {

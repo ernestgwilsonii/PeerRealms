@@ -460,6 +460,23 @@ describe('you', () => {
 })
 
 describe('settings', () => {
+  test('has the buttons for the other hand with one press, and always shows for which one they are', () => {
+    const home = start()
+    const pick = (hand: string) => $('hand').querySelector<HTMLInputElement>(`input[value=${hand}]`)!
+    const shown = () => ['right', 'left'].filter(hand => pick(hand).checked)
+    expect([$('hand').textContent, shown()]).toEqual(['Buttons on the screenRight-handedLeft-handed', ['right']])
+    pick('left').click()
+    expect([shown(), controls.preferences.now.side]).toEqual([['left'], { upright: 'right', sideways: 'right' }])
+    // The window with all settings does the same.
+    controls.preferences.swap('upright')
+    expect(shown()).toEqual(['right'])
+    controls.preferences.change({ side: { upright: 'left', sideways: 'right' } })
+    const before = shown()
+    vi.spyOn(controls, 'held', 'get').mockReturnValue(controls.held === 'upright' ? 'sideways' : 'upright')
+    home.refresh()
+    expect([before, shown()].flat().toSorted()).toEqual(['left', 'right'])
+  })
+
   test('sound is on until you switch it off, and stays as you left it', () => {
     const nextVisit = () => {
       openPage()

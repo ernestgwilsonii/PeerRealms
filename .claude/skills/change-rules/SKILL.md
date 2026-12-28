@@ -41,8 +41,9 @@ use [change-looks](../change-looks/SKILL.md), for keys and buttons [change-contr
 
 ## What must follow
 
-**A number** is at the top of `sim.rs` (people, gravity), `car.rs`, `city.rs`, `host.rs` (what is allowed) or
-`manifest.rs` (what a file may hold).
+**A number** is at the top of `sim.rs` (people, gravity), `car.rs`, `city.rs`, `weapons.rs` (how far and how hard a shot
+goes), `host.rs` (what is allowed) or `manifest.rs` (what a file may hold). How many rounds a weapon has and how fast it
+fires is in `web/src/practice/armoury.ts`.
 
 - The height of a jump is `JUMP` squared, divided by twice `GRAVITY`. For twice the height multiply `JUMP` by 1.41, not
   by 2. `GRAVITY` also pulls cars and crates.
@@ -88,7 +89,7 @@ stay as they are. The step reads it from `self.manifest`, and every page gets it
 
 **Something that people can ask for**, by a message or a button of the simulation. A Host from before does not know it, and
 a button that does nothing is worse than none. Add its name to `can` in the welcome (`host.rs`), and to `Ability` and
-`today` in `web/src/input/actions.ts`: then the page shows its button, and only where the Host can do it. For what one
+`common` in `web/src/input/actions.ts`: then the page shows its button, and only where the Host can do it. For what one
 wants and only one can get, copy `sit`: the Host answers each request by its number, and a second one with the same number
 does nothing.
 

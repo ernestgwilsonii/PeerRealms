@@ -29,8 +29,8 @@ Type all commands in the project folder. Ask before you install anything: Node.j
 stop that game, because somebody may be in it. If another program has the port: `npm start -- --no-open --port 7810`.
 
 **To try the controls, or to build without a trace.** `npm start -- --practice --no-open` plays on copies of the Realms and
-throws them away at the end. It has two more: "Practice Ground", and "Armoury" with weapons, a door and a bag, which no
-other Realm has. It needs Rust.
+throws them away at the end. It has one more, "Practice Ground", with a marked floor, a PeerGate, a low roof and cars. It
+needs Rust.
 
 **You are changing the code.** Stop `npm start`, use `npm run dev -- --no-open` and wait for `Ctrl+C stops.` Changes
 show by themselves at http://localhost:7780/ (127.0.0.1 may not answer). http://localhost:7777/ keeps the last build. If

@@ -1,5 +1,6 @@
-/** Ducking: bends a body that a clip has just posed, and leaves its feet where the clip put them. */
+/** Crouching: bends a body that a clip has just posed, and leaves its feet where the clip put them. */
 import * as THREE from 'three/webgpu'
+import { bendLimb, body, Kept, Place, X, Y, Z } from './skeleton.ts'
 
 /** Lengths are in centimetres, as in the files, and angles in radians. */
 const still = {
@@ -46,64 +47,13 @@ function poseAt(go: number) {
   return between
 }
 
-// Seen from the body, x is its left, y is up and z is ahead. A bone of an arm or a leg points along its own x, and its
-// elbow or knee turns around z. A bone of the back does so too, and bends around z.
-const X = new THREE.Vector3(1, 0, 0)
-const Y = new THREE.Vector3(0, 1, 0)
-const Z = new THREE.Vector3(0, 0, 1)
 /** An arm that hangs straight down. */
 const DOWN = new THREE.Quaternion().setFromRotationMatrix(
   new THREE.Matrix4().makeBasis(Y.clone().negate(), Z.clone().negate(), X),
 )
 
-const way = new THREE.Vector3()
-const x = new THREE.Vector3()
-const y = new THREE.Vector3()
-const z = new THREE.Vector3()
-const basis = new THREE.Matrix4()
 const turn = new THREE.Quaternion()
 const goal = new THREE.Quaternion()
-
-/**
- * Bends a leg so that it reaches from the hip to the ankle. `axis` is the one that its knee turns around, so that the
- * knee goes on pointing the same way. Writes how the thigh is turned then, and returns how far the knee is bent.
- */
-export function bendLeg(
-  hip: THREE.Vector3,
-  ankle: THREE.Vector3,
-  axis: THREE.Vector3,
-  thigh: number,
-  calf: number,
-  out: THREE.Quaternion,
-) {
-  way.subVectors(ankle, hip)
-  const far = THREE.MathUtils.clamp(way.length(), Math.abs(thigh - calf) + 0.01, thigh + calf - 1e-4)
-  way.normalize()
-  z.copy(axis).addScaledVector(way, -axis.dot(way)).normalize()
-  y.crossVectors(z, way)
-  const cos = (thigh * thigh + far * far - calf * calf) / (2 * thigh * far)
-  x.copy(way)
-    .multiplyScalar(cos)
-    .addScaledVector(y, Math.sqrt(1 - cos * cos))
-  y.crossVectors(z, x)
-  out.setFromRotationMatrix(basis.makeBasis(x, y, z))
-  return Math.PI - Math.acos((thigh * thigh + calf * calf - far * far) / (2 * thigh * calf))
-}
-
-/** Where a bone is and how it is turned, seen from the body. */
-class Place {
-  at = new THREE.Vector3()
-  turn = new THREE.Quaternion()
-
-  /** Goes on to a bone that hangs from the one here. */
-  on(bone: THREE.Object3D, from: Place = this) {
-    way.copy(bone.position).applyQuaternion(from.turn)
-    this.at.addVectors(from.at, way)
-    this.turn.multiplyQuaternions(from.turn, bone.quaternion)
-    return this
-  }
-}
-const body = new Place()
 const trunk = new Place()
 const limb = new Place()
 
@@ -119,51 +69,45 @@ interface Limb {
 }
 
 export class Crouch {
-  /** Every bone that ducking turns, and how the clip has it. */
-  private turned: { bone: THREE.Object3D; clip: THREE.Quaternion }[] = []
+  private kept: Kept
   private spine: THREE.Object3D[]
   private legs: Limb[]
   private arms: Limb[]
   /** Whether this body has all the bones. If not, it stays upright. */
   private whole: boolean
-  private bent = false
   private hipsAt = new THREE.Vector3()
   private look = new THREE.Quaternion()
 
   constructor(person: THREE.Object3D) {
-    const find = (name: string) => {
-      const bone = person.getObjectByName(`Bip01${name}`)!
-      this.turned.push({ bone, clip: new THREE.Quaternion() })
-      return bone
-    }
+    const kept = new Kept(person)
+    this.kept = kept
     const limb = (s: string, ...names: string[]): Limb => ({
-      bones: names.map(n => find(`_${s}_${n}`)),
+      bones: names.map(n => kept.bone(`_${s}_${n}`)),
       side: s === 'L' ? 1 : -1,
       clip: new Place(),
       axis: new THREE.Vector3(),
     })
-    this.spine = ['', '_Pelvis', '_Spine', '_Spine1', '_Spine2', '_Neck', '_Head'].map(find)
+    this.spine = ['', '_Pelvis', '_Spine', '_Spine1', '_Spine2', '_Neck', '_Head'].map(n => kept.bone(n))
     this.legs = ['L', 'R'].map(s => limb(s, 'Thigh', 'Calf', 'Foot'))
     this.arms = ['L', 'R'].map(s => limb(s, 'Clavicle', 'UpperArm', 'Forearm', 'Hand'))
-    this.whole = this.turned.every(t => t.bone)
+    this.whole = kept.whole
   }
 
-  /** Gives the clip its bones back. It writes only what has changed since its last step, so do this before each one. */
+  /** Gives the clip its bones back. Do this before each of its steps. */
   undo() {
-    if (!this.bent) return
-    this.bent = false
-    for (const { bone, clip } of this.turned) bone.quaternion.copy(clip)
-    this.spine[0].position.copy(this.hipsAt)
+    if (this.kept.undo()) this.spine[0].position.copy(this.hipsAt)
   }
 
-  /** `k` is how far down somebody is, from 0 to 1, and `go` how much of that is walking. */
-  bend(k: number, go: number) {
+  /**
+   * `k` is how far down somebody is, from 0 to 1, and `go` how much of that is walking. `busy` is how much the clip needs
+   * the arms for itself, because somebody waves, for example.
+   */
+  bend(k: number, go: number, busy = 0) {
     if (!this.whole) return
     const [hips, pelvis, low, mid, high, neck, head] = this.spine
     const now = poseAt(go)
-    for (const { bone, clip } of this.turned) clip.copy(bone.quaternion)
+    this.kept.keep()
     this.hipsAt.copy(hips.position)
-    this.bent = true
 
     // What the clip does with the feet, the knees, the arms and the head.
     trunk.on(hips, body).on(pelvis).on(low)
@@ -194,22 +138,23 @@ export class Crouch {
 
     trunk.on(hips, body).on(pelvis).on(low)
     for (const { bones, clip, axis } of this.legs) {
-      const bend = bendLeg(limb.on(bones[0], trunk).at, clip.at, axis, bones[1].position.x, bones[2].position.x, goal)
+      const bend = bendLimb(limb.on(bones[0], trunk).at, clip.at, axis, bones[1].position.x, bones[2].position.x, goal)
       bones[0].quaternion.copy(trunk.turn).invert().multiply(goal)
       bones[1].quaternion.setFromAxisAngle(Z, -bend)
       bones[2].quaternion.copy(goal.multiply(bones[1].quaternion)).invert().multiply(clip.turn)
     }
     trunk.on(mid).on(high).on(neck)
+    const ours = k * (1 - busy)
     for (const { bones, clip, side } of this.arms) {
       // The arms hang from the neck here, but the shoulders stay with the chest.
       bones[0].quaternion.premultiply(turn.setFromAxisAngle(Z, now.neck * k))
       goal.setFromAxisAngle(Y, -side * now.inwards)
       goal.multiply(turn.setFromAxisAngle(Z, side * now.out))
       goal.multiply(turn.setFromAxisAngle(X, -now.ahead)).multiply(DOWN)
-      clip.turn.slerp(goal, now.calm * k)
+      clip.turn.slerp(goal, now.calm * ours)
       bones[1].quaternion.copy(limb.on(bones[0], trunk).turn).invert().multiply(clip.turn)
-      bones[2].quaternion.slerp(turn.setFromAxisAngle(Z, -now.elbows), now.calm * k)
-      bones[3].quaternion.premultiply(turn.setFromAxisAngle(X, side * now.hands * k))
+      bones[2].quaternion.slerp(turn.setFromAxisAngle(Z, -now.elbows), now.calm * ours)
+      bones[3].quaternion.premultiply(turn.setFromAxisAngle(X, side * now.hands * ours))
     }
     head.quaternion.copy(trunk.turn).invert().multiply(this.look)
   }

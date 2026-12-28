@@ -7,14 +7,17 @@ import { actionIds, actions } from '../../web/src/input/actions.ts'
 import { arm, fights, sorts } from './armed.mjs'
 import { isPush, Keys } from './hands.mjs'
 
-/** What only a key does: on a Mac, and one for each quick slot. Others have Duck, and the list of quick slots. */
+/** What only a key does: on a Mac, and one for each quick slot. Others have Crouch, and the list of quick slots. */
 const onlyKeys = id => /^slot\d/.test(id)
 const onlyMac = id => id === 'duckWhile'
 /** These go on until they are done once more. */
 const twice = ['duck', 'eyes']
+/** For these they get up, are put somewhere else, or walk away. */
+const upright = ['jump', 'sprint', 'duck', 'respawn', 'auto']
+const gestures = ['wave', 'dance', 'cheer', 'yes', 'no', 'clap']
 /** Runs in the page: what one can see of all this. */
 const see = () => {
-  const { controls, builder } = peerrealms
+  const { controls, builder, session } = peerrealms
   const { yaw, pitch, zoom, told, intents } = controls
   const on = document.querySelector('dialog[open]')
   return {
@@ -27,6 +30,9 @@ const see = () => {
     writes: document.activeElement?.id === 'chat-text',
     piece: builder.piece.name,
     turn: builder.turn,
+    crouches: !!(session.client.stance() & 2),
+    /** What everybody sees their figure do, as a number. */
+    figure: session.client.view(performance.now(), 0)[4],
     /** What the Host was sent, and what the armoury was asked for. */
     sent: [...sent],
     asked: (globalThis.hands?.asked ?? []).map(({ action, count, slot }) => [action, count, slot].join('')),
@@ -37,7 +43,7 @@ const adds = (what, one) => (before, after) => String(after[what]) === String([.
 /** The windows and lists that these open, by what is written at their top. */
 const opens = {
   invite: /^Invite people to /,
-  settings: /^Controls$/,
+  settings: /^Settings$/,
   more: /^Actions$/,
   choose: /^What do you want to do\?$/,
   seat: /^Seats$/,
@@ -63,7 +69,12 @@ const shows = {
   secondary: adds('asked', 'secondary'),
   previousWeapon: adds('asked', 'weapon-1'),
   nextWeapon: adds('asked', 'weapon1'),
-  ...Object.fromEntries(['wave', 'dance', 'cheer', 'yes', 'no', 'clap'].map(id => [id, adds('sent', 'emote')])),
+  ...Object.fromEntries(
+    gestures.map((id, i) => [
+      id,
+      (before, after) => adds('sent', 'emote')(before, after) && after.figure === (after.crouches ? 20 : 10) + i,
+    ]),
+  ),
   ...Object.fromEntries(actionIds.filter(onlyKeys).map(id => [id, adds('asked', `equip${id.slice(4)}`)])),
 }
 /** Whoever adds an action has to say above what one sees of it. */
@@ -88,6 +99,7 @@ export async function everything({ check, join, picture }, Hand, ground) {
   const now = () => page.evaluate(see)
   const comes = context => player.sees(c => peerrealms.controls.intents.context === c, context, 3000)
   const done = new Set()
+  const doneLow = new Set()
 
   /** Pushes that way, and says whether that is what happens. */
   const pushed = async id => {
@@ -144,9 +156,8 @@ export async function everything({ check, join, picture }, Hand, ground) {
     return ok
   }
 
-  /** Does everything that works here and that they have not done yet, except these. */
-  const round = async (context, ...later) => {
-    check(`now they are "${context}"`, await comes(context), (await now()).context)
+  /** Does everything that works here and that is not done yet, and says what went wrong. */
+  const all = async (context, done, later) => {
     const able = await page.evaluate(
       all => all.filter(a => peerrealms.controls.intents.can(a)),
       [...new Set(actionIds.flatMap(id => actions[id].needs ?? []))],
@@ -159,19 +170,40 @@ export async function everything({ check, join, picture }, Hand, ground) {
     for (const id of here) {
       if (done.has(id) || later.includes(id) || onlyMac(id) || (onlyKeys(id) && Hand !== Keys)) continue
       done.add(id)
+      const { crouches } = await now()
       try {
         const does = isPush(id) ? pushed : actions[id].kind === 'hold' ? held : tried
         if (!(await does(id)) || (twice.includes(id) && !(await does(id)))) wrong.push(id)
+        else if (crouches && !(await now()).crouches) wrong.push(`${id}: they got up`)
       } catch (e) {
         wrong.push(`${id}: ${e.message.split('\n')[0]}`)
       }
     }
+    return wrong
+  }
+
+  /** Does everything that works here and that they have not done yet, except these. */
+  const round = async (context, ...later) => {
+    check(`now they are "${context}"`, await comes(context), (await now()).context)
+    const wrong = await all(context, done, later)
     check(`everything works in "${context}"`, !wrong.length, wrong.length ? wrong : `${done.size} so far`)
+  }
+
+  /** And all of that once more while they crouch, except these. */
+  const crouched = async (context, ...later) => {
+    await hand.does('duck')
+    const down = await player.sees(() => peerrealms.session.client.stance() & 2)
+    const wrong = await all(context, doneLow, [...later, ...upright])
+    check(`and crouched as well`, down && !wrong.length, wrong.length ? wrong : `${doneLow.size} so far`)
+    await hand.does('duck')
+    await player.sees(() => !(peerrealms.session.client.stance() & 2))
   }
 
   // Away from the PeerGate, or they would walk into it.
   await player.respawns(Math.PI)
   await round('foot', 'auto', 'choose', 'interact', 'build')
+  await crouched('foot', 'choose', 'interact', 'build')
+  await player.respawns(Math.PI)
   await hand.does('auto')
   const alone = await player.pace()
   await hand.start('back')
@@ -203,7 +235,19 @@ export async function everything({ check, join, picture }, Hand, ground) {
   await hand.stop('forward')
   const goesOn = [landed, tall].every(pace => Math.abs(pace - walk) < 0.4)
   const paces = [walk, landed, low, tall]
-  check('they jump and duck while they walk', walk > 4 && jumps && goesOn && Math.abs(low - walk / 2) < 0.4, paces)
+  check('they jump and crouch while they walk', walk > 4 && jumps && goesOn && Math.abs(low - walk / 2) < 0.4, paces)
+  for (const id of ['jump', 'sprint']) {
+    await hand.does('duck')
+    await player.sees(() => peerrealms.session.client.stance() & 2)
+    await hand.start(id)
+    const up = await player.sees(() => !(peerrealms.session.client.stance() & 2), undefined, 2000)
+    await hand.stop(id)
+    // On the screen they sprint at the rim of the stick. Nobody should get up because they push it a little too far.
+    const stays = id === 'sprint' && Hand.screen
+    check(`crouched, they ${stays ? 'stay low at the rim' : `get up for ${id}`}`, up === !stays)
+    if (stays) await hand.does('duck')
+    await player.stands()
+  }
 
   // Nobody can build where people arrive.
   await hand.goes(-6, 7, 0.5)
@@ -215,12 +259,19 @@ export async function everything({ check, join, picture }, Hand, ground) {
   const there = more => player.sees(n => peerrealms.session.objects.things.size === n, things + more, 3000)
   await hand.does('build')
   await comes('build')
-  await hand.does('place')
-  check('they place a piece', await there(1))
-  await hand.does('remove')
-  check('and remove it again', await there(0))
-  for (const id of ['place', 'remove']) done.add(id)
+  for (const how of ['standing', 'crouched']) {
+    if (how === 'crouched') await hand.does('duck')
+    await hand.does('place')
+    check(`${how}, they place a piece`, await there(1))
+    // Nobody can point at it before it is drawn.
+    await wait(200)
+    await hand.does('remove')
+    check('and remove it again', await there(0))
+  }
+  await hand.does('duck')
+  for (const id of ['place', 'remove']) for (const list of [done, doneLow]) list.add(id)
   await round('build', 'choose', 'interact', 'build')
+  await crouched('build', 'choose', 'interact', 'build')
   await hand.does('build')
   check('they stop building', await comes('foot'))
 
@@ -228,6 +279,8 @@ export async function everything({ check, join, picture }, Hand, ground) {
   await player.faces(9, 0)
   await player.sees(() => peerrealms.play.interact.choice.current)
   await round('foot', 'interact', 'build')
+  await crouched('foot', 'interact', 'build')
+  await hand.does('duck')
   await hand.does('interact')
   await round('driver', 'exit')
   const ways = ['turnLeft', 'turnRight', 'lookUp', 'lookDown']
@@ -254,7 +307,7 @@ export async function everything({ check, join, picture }, Hand, ground) {
   await hand.chooses('#sheet .lines button[data-id="1"]')
   await round('passenger', 'exit')
   await hand.does('exit')
-  check('out of the car', await comes('foot'))
+  check('out of the car, and upright', (await comes('foot')) && !(await now()).crouches)
   // The page looks ten times a second for what is within reach, and some hands here are faster than that.
   await player.sees(() => peerrealms.play.interact.choice.current)
   await hand.does('interact')
@@ -268,12 +321,13 @@ export async function everything({ check, join, picture }, Hand, ground) {
   await player.sees(() => peerrealms.play.interact.choice.current)
   await hand.does('interact')
   check('through a PeerGate', await player.arrives('The Other Side'))
-  for (const id of ['build', 'interact', 'exit']) done.add(id)
+  for (const id of ['build', 'interact', 'exit']) for (const list of [done, doneLow]) list.add(id)
 
   // Where there are weapons and things, some keys and buttons do something else.
   await arm(player)
   await player.sees(() => peerrealms.controls.intents.can('weapons'))
   await round('foot', 'drop')
+  await crouched('foot', 'drop')
   await page.evaluate(() => {
     hands.looks = 'carry:barrel'
   })
@@ -283,6 +337,8 @@ export async function everything({ check, join, picture }, Hand, ground) {
   await hand.does('drop')
   check('what they carry can be put down', await player.sees(() => !hands.carried))
   done.add('drop')
+  // Now Fire stands where Drop was. Who presses that at once has only tapped Drop twice, and the game knows it.
+  await wait(500)
 
   const left = actionIds.filter(id => !done.has(id) && actions[id].group !== 'Lists' && !onlyMac(id))
   const more = left.filter(id => !onlyKeys(id) || Hand === Keys)

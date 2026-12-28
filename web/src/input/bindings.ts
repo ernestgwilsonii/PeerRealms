@@ -5,6 +5,7 @@ import {
   actionIds,
   actions,
   type Context,
+  givesWay,
   type MouseInput,
   meet,
   PAD,
@@ -74,10 +75,7 @@ export class Bindings {
 
   /** What the player has chosen comes first, and last what gives way to something that this realm can do. */
   private find(context: Context, can: Can, has: (id: ActionId) => boolean, own: Keys | Buttons = {}) {
-    const rank = (id: ActionId) => {
-      const { unless } = actions[id]
-      return own[id] ? 0 : unless && can(unless) ? 2 : 1
-    }
+    const rank = (id: ActionId) => (own[id] ? 0 : givesWay(id).some(can) ? 2 : 1)
     return actionIds.filter(id => works(id, context, can) && has(id)).sort((a, b) => rank(a) - rank(b))[0]
   }
 

@@ -64,7 +64,7 @@ These mistakes stop a file from opening:
 - New arrivals look towards negative `z`. With no rotation, a car faces that way too, and a ramp has its
   high end there.
 - `rot` is `[x, y, z]`. To turn something on the spot, change the middle number.
-- People are 1.7 m tall, 1 m when they duck, and jump 1.5 m high. They get up steps of 0.5 m, and up a whole flight of
+- People are 1.7 m tall, 1 m when they crouch, and jump 1.5 m high. They get up steps of 0.5 m, and up a whole flight of
   them if each is at least 0.3 m deep. They walk up slopes of 35 degrees and run up slopes of 40. Cars get over kerbs of
   0.35 m and up slopes of 40 degrees.
 
@@ -78,6 +78,7 @@ These mistakes stop a file from opening:
 | `spawn`             | `[0, 2, 0]`   | -1000 to 1000 each                                    | Where people arrive, never below the ground         |
 | `rules.build`       | `"own"`       | `everyone`, `own`, `host`, `none`                     | Who may build, see [below](#who-may-build)          |
 | `rules.max_players` | 32            | 1 to 200                                              | How many people fit                                 |
+| `rules.weapons`     | `"none"`      | `practice`, `none`                                    | Whether people have weapons to try on targets, see [below](#weapons-to-practise-with) |
 | `sky.time`          | 15            | 0 to 24                                               | Hour of the day; the sun stays there. It gets dark at about 18.2, and light at 5.8 |
 | `sky.fog`           | 0.25          | 0 to 1                                                | How hazy the distance is                            |
 | `sky.tint`          | automatic     | a colour                                              | Tints the haze                                      |
@@ -249,3 +250,23 @@ The central server and `npm run host` save what people build into the file about
 of a Realm you care about. If you edit the file in that moment, your edit wins. A Realm that was made in a browser is
 kept in that browser. On a page without a server, a Realm from the list runs in the tab of whoever opens it, and
 what is built there is gone when the last one leaves.
+
+## Weapons to practise with
+
+With `"weapons": "practice"` in `rules`, everybody who comes in has a pistol, a rifle and a bow. A shot goes 100 m at
+most, leaves a mark, and knocks a light `crate` or `ball` over. It never hurts anybody. What has fallen stands up again when
+nothing has moved for 8 seconds and nobody is near. What cannot stay where it was built is left where it lies. Some words
+have a meaning there when a thing has them as its `id`:
+
+| `id`                   | What people can do                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `target`               | Hit it. Every `id` that begins with this word counts: `target20`, `targethut`             |
+| `key`, `lamp`, `crown` | Pick it up, and put it down somewhere else                                                |
+| `barrel`               | Carry it in both arms, where it looks like a small keg                                    |
+| `chest`                | Open it. Then its `lid` is hidden, and `gem1` to `gem5` are hidden as people take them    |
+| `door`                 | Open it once they have the key. Then it is hidden                                         |
+
+Targets can be hit from afar. For the rest, people have to come within 3 m. A thing can have several parts, such as `key`,
+`key1` and `key2`: they are hidden together, and the one without a number is the one to come near to. What is hidden can
+still be bumped into, so let a door lie flat, on something dark. Everybody opens and takes for themselves: the others
+still see it all in its place.

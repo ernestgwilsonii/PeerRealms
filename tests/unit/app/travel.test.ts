@@ -18,6 +18,8 @@ import { controlsOfPage, finish, locks, moveTo, Net, openPage, siteFiles, standI
 const net = vi.hoisted(() => ({ now: undefined as unknown }))
 const ours = vi.hoisted(() => vi.fn(async () => false))
 vi.mock(import('../../../web/src/net/tab-host.ts'), async original => ({ ...(await original()), isOurs: ours }))
+// Models never come here. How long somebody waits for them is a matter for the tests of the view.
+vi.mock(import('../../../web/src/game/loading.ts'), () => ({ loaded: async () => {} }))
 vi.mock(import('../../../web/src/net/p2p.ts'), async original => ({
   ...(await original()),
   connectP2p: (address, hello) => (net.now as Net).dial(address, hello),
@@ -97,6 +99,16 @@ async function goThrough(id: string) {
 }
 
 describe('entering a realm', () => {
+  test('lets go of the one before, also of what three.js still knows about it', async () => {
+    const forget = vi.spyOn(View.prototype, 'forget')
+    await finish(travel.enter(GARDEN))
+    const dispose = vi.spyOn(travel.session!, 'dispose')
+    forget.mockClear()
+    await finish(travel.enter(PLAZA))
+    expect(forget).toHaveBeenCalledOnce()
+    expect(dispose).toHaveBeenCalledBefore(forget)
+  })
+
   test('puts you in it, in the address bar and in the list of realms you know', async () => {
     await finish(travel.enter(GARDEN))
     expect(entered).toEqual(['Garden'])
@@ -304,6 +316,51 @@ describe('entering a realm', () => {
     await finish(travel.enter(GARDEN))
     travel.session!.scenery.weather.onThunder(2, 0.5)
     expect(thunder).toHaveBeenCalledWith(2, 0.5)
+  })
+})
+
+describe('shots', () => {
+  test('are heard from where they are fired and where they land, and your own right beside you', async () => {
+    const [fire, land] = [vi.fn(), vi.fn()]
+    vi.spyOn(Sound.prototype, 'weapons', 'get').mockReturnValue({ fire, land } as never)
+    await finish(travel.enter(GARDEN))
+    const s = travel.session!
+    s.position.set(12, 3, -40)
+    /** How far away you hear something that is so far from you, and on which side. */
+    const heard = (x: number, y: number, z: number) => {
+      const at = s.position.clone().add({ x, y, z } as THREE.Vector3)
+      s.events!.fires('rifle', at, false)
+      s.events!.lands('target', at)
+      const [[what, ...from]] = fire.mock.calls.splice(0)
+      const [[on, ...there]] = land.mock.calls.splice(0)
+      expect([what, on]).toEqual(['rifle', 'target'])
+      expect(there).toEqual(from)
+      return from.map((n: number) => Math.round(n * 100) / 100 + 0)
+    }
+    // You look north, which is -z, and x is on your right.
+    controls.yaw = 0
+    expect(heard(30, 0, 0)).toEqual([30, 1])
+    expect(heard(-30, 0, 0)).toEqual([30, -1])
+    expect(heard(0, 0, -30)).toEqual([30, 0])
+    expect(heard(3, 0, 4)).toEqual([5, 0.6])
+    // Whatever is right beside you is on both sides, and so is what is above you.
+    expect(heard(0.2, 0, 0)).toEqual([0.2, 0.2])
+    expect(heard(0, 8, 0)).toEqual([8, 0])
+    // Turned to the left, what was ahead is on your right.
+    controls.yaw = Math.PI / 2
+    expect(heard(0, 0, -30)).toEqual([30, 1])
+    expect(heard(30, 0, 0)).toEqual([30, 0])
+    s.events!.fires('pistol', s.position, true)
+    expect(fire.mock.calls).toEqual([['pistol']])
+  })
+
+  test('make no sound before your first touch, or with the sound off', async () => {
+    await finish(travel.enter(GARDEN))
+    const { events, position } = travel.session!
+    expect(() => {
+      events!.fires('pistol', position, true)
+      events!.lands('stone', position)
+    }).not.toThrow()
   })
 })
 
@@ -524,6 +581,26 @@ describe('a PeerGate', () => {
     expect(entered).toEqual(['Hub', 'Garden'])
     expect(friends.calls.map(c => c.address)).toEqual([HUB, GARDEN])
     expect(friends.crowd(HUB)).toBe(0)
+  })
+
+  test('waits with that while you look around, because the view would stop for a moment, but not right before it', async () => {
+    await finish(travel.enter(HUB))
+    /** You turn the view for so long, this far from it. */
+    const turning = async (metres: number, ms: number) => {
+      for (let t = 0; t < ms; t += 50) {
+        controls.look.looked = performance.now()
+        await stand('gate0', metres, 50)
+      }
+      return gate('gate0').state
+    }
+    expect(await turning(10, 3000)).toBe('idle')
+    await stand('gate0', 10, 200)
+    expect(gate('gate0').state).toBe('idle')
+    await stand('gate0', 10, 200)
+    expect(gate('gate0').state).toBe('open')
+    await stand('gate0', 30, 7000)
+    expect(await turning(7, 1000)).toBe('idle')
+    expect(await turning(5, 200)).toBe('open')
   })
 
   test('is matched by one that leads back', async () => {

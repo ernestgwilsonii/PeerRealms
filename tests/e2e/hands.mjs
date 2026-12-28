@@ -77,6 +77,8 @@ class Hands {
     for (let i = 0; i < 400 && (await player.faces(x, z)) > near; i++) await wait(15)
     await this.stop('forward')
     await player.stands()
+    const { place } = await player.look()
+    if (Math.hypot(place[0] - x, place[2] - z) > near + 1) throw new Error(`they are at ${place}, not at ${x}, ${z}`)
   }
 }
 

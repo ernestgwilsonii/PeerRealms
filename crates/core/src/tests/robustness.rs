@@ -463,14 +463,16 @@ fn thousands_of_damaged_snapshots_do_a_player_no_harm() {
 #[test]
 fn thousands_of_odd_messages_do_a_host_no_harm() {
     let mut d = Dice(6);
-    let mut h = Host::new(&playground()).unwrap();
+    let mut file: Value = serde_json::from_str(&playground()).unwrap();
+    file["rules"]["weapons"] = "practice".into();
+    let mut h = Host::new(&file.to_string()).unwrap();
     let before = h.world.manifest.objects.len();
     let mut understood = 0;
     for _ in 0..300 {
         // Nobody gets more than twenty messages through at once, so they take turns.
         let id = guest(&mut h, "k", d.one_in(5));
         for _ in 0..20 {
-            let mut msg = match d.below(7) {
+            let mut msg = match d.below(9) {
                 0 => json!({"t": "chat", "text": odd_text(&mut d)}),
                 1 => json!({"t": "emote", "id": d.below(300)}),
                 2 => json!({"t": "remove", "id": format!("n{}", d.below(40))}),
@@ -479,6 +481,11 @@ fn thousands_of_odd_messages_do_a_host_no_harm() {
                 5 => json!({
                     "t": d.pick(&["sit", "out"]), "car": d.pick(&[0, 1, 2, 900, 65_535, 65_536, -1]),
                     "seat": d.pick(&[0, 1, 2, 3, 255, 256]), "request": d.below(5)}),
+                6 => json!({"t": "hold", "what": d.pick(&["pistol", "rifle", "bow", "lamp", "nothing", "", "bomb"])}),
+                7 => {
+                    let at: Vec<f64> = (0..3).map(|_| d.pick(&[0.0, 1.0, -3.0, 40.0, 1e9, 1e39, -1e300])).collect();
+                    json!({"t": "shot", "at": at})
+                }
                 _ => json!({"t": "place", "obj": odd_object(&mut d)}),
             };
             if d.one_in(5) {

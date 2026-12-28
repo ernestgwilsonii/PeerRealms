@@ -9,7 +9,7 @@ import { Drive } from './drive.ts'
 import { Pads } from './gamepad.ts'
 import { type Device, Intents } from './intents.ts'
 import { Keyboard } from './keyboard.ts'
-import { arrange, type Layout, type Slot, type Stage } from './layout.ts'
+import { arrange, type Layout, type Rect, type Slot, type Stage } from './layout.ts'
 import { LEAVE_ALONE, Look } from './look.ts'
 import type { Mechanics } from './mechanics.ts'
 import { MouseControl } from './mouse.ts'
@@ -74,7 +74,7 @@ export class Controls {
   readonly pads: Pads
   /** What people use at the moment. Hints name its keys and buttons. */
   using: Using = { device: matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys', brand: 'other' }
-  /** Things that a realm may have, which none has yet. */
+  /** Weapons, a bag and doors, in a realm that has some. */
   mechanics?: Mechanics
   /** What the trigger does in this step of the simulation. */
   pull?: Pull
@@ -82,6 +82,8 @@ export class Controls {
   told = { x: 0, z: 0, buttons: 0, step: 0 }
   /** What goes on in the page. It is asked whenever that may have changed. */
   situation: () => Situation = () => nowhere
+  /** Where your own figure is on the screen, if you see it. Whoever puts a finger on it looks around. */
+  figure: () => Rect | undefined = () => undefined
   /** What this realm and its host can do, besides `mechanics`. */
   can: (ability: Ability) => boolean = () => false
   onAction: (id: ActionId, device: Device) => void = () => {}
@@ -118,6 +120,7 @@ export class Controls {
       stage,
       zoomed: () => this.viewport.zoomed,
       layout: () => this.layout,
+      figure: () => this.figure(),
       settings: () => this.preferences.now,
       onStick: at => this.onStick(at),
       onTouch: () => {
@@ -274,6 +277,8 @@ export class Controls {
     if (intents.context === before) return
     // Nobody could put the sights down again while they build.
     this.trigger.clear()
+    // Whoever gets out of a car stands beside it.
+    if (intents.context === 'driver' || intents.context === 'passenger') this.stance.clear(true)
     if (this.had && this.enabled) {
       this.had = false
       this.mouse.grab(true)

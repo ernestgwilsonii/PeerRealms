@@ -109,7 +109,7 @@ export class Editing {
     const groups = this.groups.filter(group => group.includes(slot))
     const now = groups.map(slots => this.layout(slots, this.before).places[slot]).find(r => r)
     if (!now) return
-    const { region, lane } = this.layout([])
+    const { clear, lane } = this.layout([])
     const { left, top, right, bottom } = boxOf(this.stage)
     const taken = groups.flatMap(slots =>
       Object.values(
@@ -120,7 +120,7 @@ export class Editing {
       ),
     )
     const free = (r: Rect) =>
-      !overlap(r, region) && !overlap(r, lane) && ![mover, ...taken].some(other => overlap(r, other, APART - 0.5))
+      !overlap(r, clear) && !overlap(r, lane) && ![mover, ...taken].some(other => overlap(r, other, APART - 0.5))
     let best: Rect | undefined
     let nearest = Number.POSITIVE_INFINITY
     for (let x = left; x <= right - now.w; x += GRID)

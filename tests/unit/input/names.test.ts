@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ActionId, actionIds, actions, LISTED } from '../../../web/src/input/actions.ts'
+import { type ActionId, actionIds, actions, LISTED, PAD } from '../../../web/src/input/actions.ts'
 import { Bindings, type Chosen } from '../../../web/src/input/bindings.ts'
 import {
   type Brand,
@@ -248,9 +248,20 @@ describe('the help', () => {
       expect(shortWay('wave', on(device), having(), everything), device).toBe('')
     expect(ways('wave', on('keys'), having(), everything)).toEqual(['Actions'])
     expect(ways('inventory', on('pad', 'xbox'), having(), everything)).toEqual(['View'])
-    // On foot this one opens what you carry, but in a car it is still for the list of all actions.
-    expect(ways('more', on('pad', 'xbox'), having(), everything)).toEqual(['View'])
+    // On foot its button is for the quick slots. It only ends building, for whoever builds already.
+    expect(ways('build', on('pad', 'xbox'), having(), everything)).toEqual(['Actions'])
     expect(ways('jump', on('keys'), having(), everything)).toEqual(['Space'])
+  })
+
+  it('names another list as the way to all actions when their button opens what you carry', () => {
+    const everything = () => true
+    const more = (chosen: Partial<Chosen> = {}) => ways('more', on('pad', 'xbox'), having(chosen), everything)
+    expect(ways('more', on('pad', 'xbox'), having())).toEqual(['View'])
+    expect(more()).toEqual(['D-pad Up, then More actions'])
+    expect(more({ pad: { choose: [PAD.left] } })).toEqual(['D-pad Left, then More actions'])
+    expect(more({ pad: { more: [PAD.leftStick] } })).toEqual(['L3'])
+    expect(more({ pad: { choose: [] } })).toEqual(['Actions'])
+    expect(ways('more', on('keys'), having(), everything)).toEqual(['O'])
   })
 
   it('names the wheel only for what it does in this realm: the camera, or your weapons', () => {
@@ -261,7 +272,8 @@ describe('the help', () => {
     // In a car it is the camera again, and without weapons everywhere.
     expect(shortWay('nearer', on('keys'), having(), armed, ['driver'])).toBe('Wheel up')
     expect(shortWay('nearer', on('keys'), having(), undefined, ['foot'])).toBe('Wheel up')
-    expect(ways('nearer', on('keys'), having(), armed)).toEqual(['Wheel up'])
+    expect(ways('nearer', on('keys'), having(), armed)).toEqual(['Actions'])
+    expect(ways('nearer', on('keys'), having())).toEqual(['Wheel up'])
   })
 
   it('goes by what the player has chosen, and by the keyboard and gamepad that they have', () => {
@@ -271,7 +283,7 @@ describe('the help', () => {
   })
 
   it('says how to do things with a gamepad, too, that have no button and are in the list of all actions', () => {
-    const listed = actionIds.filter(id => actions[id].touch === LISTED && !['invite', 'settings'].includes(id))
+    const listed = actionIds.filter(id => actions[id].touch?.startsWith(LISTED) && !['invite', 'settings'].includes(id))
     expect(listed).toEqual(expect.arrayContaining(['build', 'chat', 'wave', 'respawn']))
     expect(listed.filter(id => !ways(id, on('pad'), having()).length)).toEqual([])
   })

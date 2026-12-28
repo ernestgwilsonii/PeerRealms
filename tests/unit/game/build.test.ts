@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import type * as THREE from 'three/webgpu'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Builder, type Piece, palette } from '../../../web/src/game/build.ts'
 import { surfaceOf } from '../../../web/src/game/materials.ts'
@@ -30,7 +29,6 @@ async function workshop(objects: object[] = [], build = 'own') {
   const { session } = visit
   const builder = new Builder()
   builder.on = true
-  const before = new Set(session.scene.children)
   const look = (from: [number, number, number], at: [number, number, number]) => {
     const camera = cameraAt(...from)
     camera.lookAt(...at)
@@ -42,8 +40,8 @@ async function workshop(objects: object[] = [], build = 'own') {
     session,
     builder,
     look,
-    /** The see-through block that the tool puts into the scene. */
-    preview: () => session.scene.children.find(o => !before.has(o)) as THREE.Mesh | undefined,
+    /** The see-through block that shows where a piece would go. */
+    preview: () => (session.ghost.visible ? session.ghost : undefined),
     told: visit.told,
     /** Aims from here to there, places the piece, and returns what the realm made of it. */
     async place(what: Piece, at: [number, number, number], from: [number, number, number] = [0, 3, 4]) {
@@ -106,7 +104,7 @@ describe('the preview', () => {
 
   test('is gone while you point at nothing, and when you put the tool away', async () => {
     const { builder, look, preview } = await workshop()
-    const shown = () => !!preview()?.visible
+    const shown = () => !!preview()
     look([0, 3, 4], [2, 0, -6])
     expect(shown()).toBe(true)
     look([0, 3, 4], [0, 90, -9])

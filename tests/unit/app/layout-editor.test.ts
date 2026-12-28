@@ -6,12 +6,12 @@ import { $, el } from '../../../web/src/app/dom.ts'
 import { LayoutEditor } from '../../../web/src/app/layout-editor.ts'
 import { put } from '../../../web/src/app/overlay.ts'
 import { store } from '../../../web/src/app/store.ts'
-import { today } from '../../../web/src/input/actions.ts'
+import { common } from '../../../web/src/input/actions.ts'
 import type { Point } from '../../../web/src/input/axes.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
 import { overlap, type Rect } from '../../../web/src/input/layout.ts'
 import { Preferences, type Settings } from '../../../web/src/input/settings.ts'
-import { Armoury } from '../../fixtures/armoury.ts'
+import { Armoury } from '../../../web/src/practice/armoury.ts'
 import { eachWithANewPage, screen } from '../input/setup.ts'
 import { openPage } from './setup.ts'
 
@@ -49,7 +49,7 @@ beforeEach(() => {
   Object.defineProperty(root, 'clientWidth', { get: () => screen.width })
   Object.defineProperty(root, 'clientHeight', { get: () => screen.height })
   controls = new Controls({ root, probe: $('safe'), shelf: store })
-  controls.can = ability => today.includes(ability)
+  controls.can = ability => common.includes(ability)
   editor = new LayoutEditor(controls)
   // As the page does it.
   controls.onChange = () => editor.refresh()
@@ -201,11 +201,10 @@ describe('what you see', () => {
       choose(situation)
       expect(boxes().map(nameOf)).toEqual(boxes().map(() => expect.stringMatching(/\w\w/)))
     }
-    // Three that grow until there is no room for one of them, which shows only the name of a piece.
+    // Two that grow until there is no room for another one, which shows only the name of a piece.
     for (const [slot, times] of [
-      ['item', 2],
-      ['jump', 2],
-      ['more', 1],
+      ['main', 3],
+      ['next', 1],
     ] as const) {
       box(slot).focus()
       press('Bigger', times)

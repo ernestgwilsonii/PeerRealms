@@ -29,7 +29,13 @@ export default async function journeys({ check, join }) {
     after - before < 8,
     `${before.toFixed()} MB, then ${after.toFixed()} MB`,
   )
-  await ivy.page.requestGC()
-  const [all, remembered] = await ivy.page.evaluate(() => [left.length, left.filter(scene => scene.deref()).length])
-  check('the realms behind them are forgotten', remembered < all / 2, `${remembered} of ${all} remembered`)
+  // Sometimes the browser clears up only when it is asked for the second time.
+  const remembers = () => ivy.page.evaluate(() => left.filter(scene => scene.deref()).length)
+  let [tries, remembered] = [0, await remembers()]
+  for (; remembered && tries < 10; tries++) {
+    await ivy.page.requestGC()
+    await wait(300)
+    remembered = await remembers()
+  }
+  check('all realms behind them are forgotten', !remembered, `${remembered} remembered, asked ${tries} times`)
 }

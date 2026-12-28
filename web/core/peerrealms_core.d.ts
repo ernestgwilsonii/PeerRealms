@@ -36,6 +36,10 @@ export class Client {
      */
     emote(id: number): void;
     /**
+     * Ends it. The host does the same when it hears of a shot.
+     */
+    end_emote(): void;
+    /**
      * Height of the ground at one place.
      */
     height_at(x: number, z: number): number;
@@ -78,6 +82,11 @@ export class Client {
      * Returns the packet for the host, empty until the first snapshot has arrived.
      */
     step(x: number, z: number, yaw: number, buttons: number): Uint8Array;
+    /**
+     * What a shot hits, as JSON: [distance, nx, ny, nz, id of the thing], or "" for nothing at all. The ground has no id.
+     * It goes on through the things in `past`, because you have taken or opened them.
+     */
+    strike(x: number, y: number, z: number, dx: number, dy: number, dz: number, max: number, past: string[]): string;
     /**
      * What to draw now: [here, x, y, z, animation, players, then for each: id, x, y, z, yaw, animation,
      * things, then for each: slot, x, y, z, qx, qy, qz, qw]. `alpha` from 0 to 1 says how far we are
@@ -164,6 +173,16 @@ export function clean_realm(json: string): string;
 export function clean_text(s: string, most: number): string;
 
 /**
+ * From the middle of a body up to its eyes, in metres. Crouched, they are lower.
+ */
+export function eye_height(ducked: boolean): number;
+
+/**
+ * Farther than this no shot goes, in metres.
+ */
+export function shot_range(): number;
+
+/**
  * How far a person's middle, which is the place that everything here gives, is above what they stand on.
  */
 export function stand_height(): number;
@@ -186,6 +205,7 @@ export interface InitOutput {
     readonly client_city: (a: number) => [number, number];
     readonly client_corrections: (a: number) => number;
     readonly client_emote: (a: number, b: number) => void;
+    readonly client_end_emote: (a: number) => void;
     readonly client_height_at: (a: number, b: number, c: number) => number;
     readonly client_heights: (a: number) => [number, number];
     readonly client_new: (a: number, b: number) => [number, number, number];
@@ -196,7 +216,9 @@ export interface InitOutput {
     readonly client_seconds: (a: number, b: number) => number;
     readonly client_stance: (a: number) => number;
     readonly client_step: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly client_strike: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
     readonly client_view: (a: number, b: number, c: number) => [number, number];
+    readonly eye_height: (a: number) => number;
     readonly host_drain: (a: number) => [number, number];
     readonly host_join: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly host_leave: (a: number, b: number) => void;
@@ -207,12 +229,14 @@ export interface InitOutput {
     readonly host_snapshot: (a: number, b: number) => [number, number];
     readonly host_step: (a: number) => number;
     readonly host_take_dirty: (a: number) => number;
+    readonly shot_range: () => number;
     readonly stand_height: () => number;
-    readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
+    readonly __externref_table_alloc: () => number;
     readonly __externref_drop_slice: (a: number, b: number) => void;
     readonly __wbindgen_start: () => void;
 }

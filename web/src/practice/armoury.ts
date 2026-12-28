@@ -1,14 +1,14 @@
 /**
- * A small armoury for the tests: three weapons, a lamp, a bag, a chest, a door with a lock, and things that lie on top of
- * each other. No realm has any of this yet, but the controls for it are there, and this is what they are tested with.
+ * What people find where they can practise: three weapons, a lamp, a bag, a chest, a door with a lock, and things that
+ * lie on top of each other. All of it is yours alone: nobody else sees what you open or take, and nobody can be hurt.
  *
  * It decides as a host would: it does each request once, however often it arrives, gives a thing to whoever asked first,
- * and says exactly what is wrong. It imports nothing but types, so that a test can also put it into a page.
+ * and says exactly what is wrong. It imports nothing but types, so that a test can put it into a page by itself.
  */
-import type { Ability } from '../../web/src/input/actions.ts'
-import type { Answer, Ask, Command, Item, Mechanics, Tool, Weapon } from '../../web/src/input/mechanics.ts'
-import type { Target } from '../../web/src/input/targets.ts'
-import type { Pull } from '../../web/src/input/trigger.ts'
+import type { Ability } from '../input/actions.ts'
+import type { Answer, Ask, Command, Item, Mechanics, Tool, Weapon } from '../input/mechanics.ts'
+import type { Target } from '../input/targets.ts'
+import type { Pull } from '../input/trigger.ts'
 
 interface Thing {
   id: string
@@ -35,8 +35,9 @@ const kinds: Record<string, Kind> = {
 }
 /** What can be used while it is in your hands, and is no weapon. */
 const tools = new Set(['lamp'])
-/** How long loading takes, in steps. */
+/** How long loading takes, and drawing the bow as far as it goes, in steps. */
 const LOADING = 60
+const DRAWING = 36
 /** How many different things fit into a bag. */
 const ROOM = 8
 
@@ -86,12 +87,15 @@ export class Player implements Mechanics {
     { id: 'apples', name: 'apples', group: 'Supplies', count: 6 },
   ]
   readonly name: string
-  private realm: Armoury
+  protected realm: Armoury
   private hands = 'pistol'
   private slotted = new Map([
     ['pistol', 1],
     ['rifle', 2],
+    ['bow', 3],
   ])
+  /** So many rounds are left after loading, at least. */
+  protected readonly plenty: number = 0
   /** How many shots are in each weapon. */
   readonly loaded = new Map(Object.entries(kinds).map(([id, { clip }]) => [id, clip]))
   private modes = new Map(Object.entries(kinds).map(([id, { modes }]) => [id, modes[0]]))
@@ -107,10 +111,11 @@ export class Player implements Mechanics {
     this.name = name
   }
 
+  /** Whoever has both arms around something heavy has no weapon and no lamp in their hands. */
   get weapon(): Weapon | undefined {
     const { hands: id, loads, rests } = this
     const kind = kinds[id]
-    if (!kind || !this.bag.some(thing => thing.id === id)) return undefined
+    if (!kind || this.carried || !this.bag.some(thing => thing.id === id)) return undefined
     const ammo = this.loaded.get(id)!
     return {
       id,
@@ -123,9 +128,18 @@ export class Player implements Mechanics {
     }
   }
 
+  /** How far loading has got, and how far the string is drawn, from 0 to 1. */
+  get loading() {
+    return this.loads && 1 - this.loads / LOADING
+  }
+
+  get drawn() {
+    return Math.min(1, this.charge / DRAWING)
+  }
+
   get tool(): Tool | undefined {
-    const thing = this.bag.find(({ id }) => id === this.hands && tools.has(id))
-    return thing && { id: thing.id, name: thing.name, does: 'Use' }
+    const thing = !this.carried && this.bag.find(({ id }) => id === this.hands && tools.has(id))
+    return thing ? { id: thing.id, name: thing.name, does: 'Use' } : undefined
   }
 
   get items(): Item[] {
@@ -136,7 +150,8 @@ export class Player implements Mechanics {
         ...(weapon || tools.has(thing.id) ? ([equipped ? 'unequip' : 'equip', 'assign'] as const) : []),
         ...(thing.id === 'apples' ? (['use'] as const) : []),
         'inspect',
-        ...(thing.count > 1 ? (['split'] as const) : []),
+        // Loading takes from one lot of rounds only.
+        ...(thing.count > 1 && thing.id !== 'rounds' ? (['split'] as const) : []),
         ...(this.looksInside ? (['put in'] as const) : []),
         'drop',
       ]
@@ -193,6 +208,7 @@ export class Player implements Mechanics {
     const about = ['equip', 'unequip', 'use', 'split', 'drop', 'put in', 'take out', 'assign'].includes(action)
     if (about && what.revision !== this.revision) return no('That has changed. Look again')
     if (action === 'reach') return this.reach(what.id ?? '')
+    if (this.carried && ['reload', 'weapon', 'equip'].includes(action)) return no(`Drop the ${this.carried.name} first`)
     if (action === 'reload') return this.reload()
     if (action === 'weapon') return this.nextWeapon(count)
     if (action === 'secondary') return yes('Your lamp is on')
@@ -203,7 +219,7 @@ export class Player implements Mechanics {
       return yes(`${weapon.name}: ${mode}`)
     }
     if (action === 'drop carried') {
-      if (!this.carried) return no('You hold nothing')
+      if (!this.carried) return no('You carry nothing that you could put down')
       this.carried = undefined
       this.realm.barrel = 'here'
       return yes()
@@ -257,7 +273,8 @@ export class Player implements Mechanics {
     const { realm } = this
     const [does, what] = id.split(':')
     if (this.far.has(id)) return no('Too far away')
-    if (does === 'take') return this.move(realm.ground, this.bag, what, 1)
+    if (does === 'take')
+      return this.move(realm.ground, this.bag, what, realm.ground.find(({ id }) => id === what)?.count ?? 1)
     if (what === 'door') {
       if (does === 'open' && this.shut()) return no('Locked')
       realm.open = does === 'open'
@@ -270,6 +287,7 @@ export class Player implements Mechanics {
     }
     if (realm.barrel === 'carried') return no('Somebody else has it')
     realm.barrel = 'carried'
+    this.rests = this.loads = this.charge = 0
     this.carried = { id: 'barrel', name: 'barrel' }
     return yes()
   }
@@ -289,7 +307,7 @@ export class Player implements Mechanics {
     return yes(next.name)
   }
 
-  private reload(): Answer {
+  protected reload(): Answer {
     const { weapon } = this
     if (!weapon) return no('You hold no weapon')
     if (this.loads) return no('You are loading already')
@@ -318,7 +336,7 @@ export class Player implements Mechanics {
     } else if (ready && (weapon.mode === 'automatic' ? down : presses)) this.fire(weapon, aims)
   }
 
-  private fire({ id, ammo }: Weapon, aimed: boolean, charged?: number) {
+  protected fire({ id, ammo }: Weapon, aimed: boolean, charged?: number) {
     this.loaded.set(id, ammo - 1)
     this.rests = kinds[id].every
     this.shots.push({ weapon: id, aimed, ...(charged ? { charged } : {}) })
@@ -330,7 +348,7 @@ export class Player implements Mechanics {
     if (!rounds) return
     const more = Math.min(kinds[id].clip - ammo, rounds.count)
     this.loaded.set(id, ammo + more)
-    rounds.count -= more
+    rounds.count = Math.max(this.plenty, rounds.count - more)
     if (!rounds.count) this.bag.splice(this.bag.indexOf(rounds), 1)
     this.revision++
   }

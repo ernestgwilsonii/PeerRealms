@@ -31,6 +31,8 @@ const rnd = (i: number) => {
 export class Objects {
   group = new THREE.Group()
   things = new Map<string, Thing>()
+  /** What you have taken or opened, and what only comes back later. For the simulation it is still there. */
+  readonly hidden = new Set<string>()
   gates = new Map<string, PeerGate>()
   cars = new Map<string, Car>()
   /** The car you are in: it lights the road at night. */
@@ -46,6 +48,8 @@ export class Objects {
   /** Which thing the host means by a slot number. */
   private slots = new Map<number, string>()
   private bulbs = new Map<string, THREE.Vector3>()
+  /** In no scene any more, but kept, and so are their shaders: see `samples`. */
+  private spare: THREE.Object3D[] = []
   private lamps: THREE.PointLight[] = []
   private biome: string
   private night: number
@@ -75,6 +79,26 @@ export class Objects {
       this.group.add(l)
     }
     scene.add(this.group)
+  }
+
+  /**
+   * One of each piece that people can build here, while the screen is still covered: the first of its kind needs a shader,
+   * and to make that would stop the picture of everybody who is there. Call what you get when the shaders are ready.
+   */
+  samples(pieces: Pick<Thing, 'kind' | 'size' | 'material'>[]) {
+    // Trees are models, and a realm without any does not need to load them.
+    const all = pieces.filter(({ kind }) => kind !== 'tree').map((piece, i) => ({ ...piece, id: `sample ${i}` }))
+    for (const piece of all) this.add({ ...piece, pos: [0, 0, 0], text: 'Sample' })
+    return () => {
+      for (const { id } of all) {
+        // What is drawn together with others of its kind leaves an empty place behind. These have shaders of their own.
+        for (const own of [this.gates.get(id)?.group, this.words.get(id)])
+          if (own) this.spare.push(own.removeFromParent())
+        this.gates.delete(id)
+        this.words.delete(id)
+        this.remove(id)
+      }
+    }
   }
 
   add(t: Thing) {
@@ -263,6 +287,7 @@ export class Objects {
     if (t.net !== undefined) this.slots.delete(t.net)
     for (const { batch, item } of this.where.get(id) ?? []) batch.remove(item)
     this.where.delete(id)
+    this.hidden.delete(id)
     this.trees.remove(id)
     this.buildings.remove(id)
     this.bulbs.delete(id)
@@ -286,7 +311,13 @@ export class Objects {
     for (const { batch, item } of this.where.get(id) ?? []) {
       item.hidden = hidden
       batch.dirty = true
+      this.hidden[hidden ? 'add' : 'delete'](id)
     }
+  }
+
+  /** Whether this thing is in the realm and can be seen. */
+  shows(id: string) {
+    return this.things.has(id) && !this.hidden.has(id)
   }
 
   /** Position of a crate, ball or car from the network. */
@@ -410,6 +441,7 @@ export class Objects {
     for (const g of this.gates.values()) erase(g.group)
     for (const w of this.words.values()) erase(w)
     for (const c of this.cars.values()) c.dispose()
+    for (const thing of this.spare) erase(thing)
     this.fleet.dispose()
     this.buildings.dispose()
   }

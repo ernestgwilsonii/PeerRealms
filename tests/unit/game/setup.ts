@@ -10,7 +10,7 @@ import { vi } from 'vitest'
 import { loadPeople } from '../../../web/src/game/avatars.ts'
 import { gltf } from '../../../web/src/game/gltf.ts'
 import { levels, type Quality } from '../../../web/src/game/quality.ts'
-import { Session } from '../../../web/src/game/session.ts'
+import { type Events, Session } from '../../../web/src/game/session.ts'
 import type { RealmFile } from '../../../web/src/game/types.ts'
 import { HostRunner } from '../../../web/src/net/host-runner.ts'
 import { pair } from '../../../web/src/net/link.ts'
@@ -172,10 +172,8 @@ export class Visit {
       (what: string) =>
       (...how: unknown[]) =>
         void this.told.push([what, ...how])
-    const [chat, came, left, note, orb, answer, horn] = ['chat', 'came', 'left', 'note', 'orb', 'answer', 'horn'].map(
-      hear,
-    )
-    session.events = { chat, came, left, note, orb, answer, horn }
+    const all = ['chat', 'came', 'left', 'note', 'orb', 'answer', 'horn', 'fires', 'lands'] as const
+    session.events = Object.fromEntries(all.map(what => [what, hear(what)])) as unknown as Events
     session.onClosed = hear('closed')
   }
 

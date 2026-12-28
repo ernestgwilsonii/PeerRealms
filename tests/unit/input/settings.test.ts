@@ -157,10 +157,13 @@ describe('what was stored', () => {
   )
 
   it('never says that the stick is on the same side for both ways of holding the phone when it is not', () => {
+    const two = { ...mine, oneThumb: false }
     for (const sameSide of [null, 'nonsense', true]) {
-      expect(settingsFrom({ ...mine, sameSide })).toEqual(mine)
+      expect(settingsFrom({ ...two, sameSide })).toEqual(two)
       const side = { upright: 'right', sideways: 'right' }
-      expect(settingsFrom({ ...mine, sameSide, side })).toEqual({ ...mine, sameSide: true, side })
+      expect(settingsFrom({ ...two, sameSide, side })).toEqual({ ...two, sameSide: true, side })
+      // One thumb has it on its own side, so the two differ although they are for the same hand.
+      expect(settingsFrom({ ...mine, sameSide })).toEqual({ ...mine, sameSide: true })
     }
   })
 
@@ -393,6 +396,63 @@ describe('the side of the stick', () => {
     preferences.swap('upright')
     preferences.setSameSide(false, 'upright')
     expect(preferences.now).toEqual({ ...usual, side: right, sameSide: false })
+  })
+
+  it('goes by the hand: the better thumb has the buttons, and the other one the stick', () => {
+    const preferences = new Preferences(browser())
+    const hands = () => both.map(held => preferences.handOf(held))
+    expect(hands()).toEqual(['right', 'right'])
+    for (const [hand, side] of [
+      ['left', right],
+      ['left', right],
+      ['right', left],
+    ] as const) {
+      preferences.setHand('upright', hand)
+      expect([hands(), preferences.now]).toEqual([[hand, hand], { ...usual, side }])
+    }
+  })
+
+  it('goes by the hand only for the way the phone is held, when the two do not have to agree', () => {
+    const preferences = new Preferences(browser())
+    preferences.setSameSide(false, 'upright')
+    preferences.setHand('sideways', 'left')
+    expect(preferences.now.side).toEqual({ upright: 'left', sideways: 'right' })
+    expect(both.map(held => preferences.handOf(held))).toEqual(['right', 'left'])
+  })
+
+  it.each([
+    ['right', left],
+    ['left', right],
+  ] as const)('is under the thumb of that hand, when it plays alone, and goes back after that: %s', (hand, side) => {
+    const preferences = new Preferences(browser({ side }))
+    // Ticked twice, it still is the same hand.
+    for (let i = 0; i < 2; i++) {
+      preferences.setOneThumb(true)
+      expect(both.map(held => preferences.handOf(held))).toEqual([hand, hand])
+      // Sideways both hands play, and nothing changes there.
+      expect(preferences.now).toEqual({ ...usual, oneThumb: true, side: { ...side, upright: hand } })
+    }
+    preferences.setOneThumb(false)
+    expect(preferences.now).toEqual({ ...usual, side })
+  })
+
+  it('changes for both ways together with one thumb, too, until they do not have to agree', () => {
+    const preferences = new Preferences(browser())
+    const hands = () => both.map(held => preferences.handOf(held))
+    preferences.setOneThumb(true)
+    preferences.swap('upright')
+    expect([hands(), preferences.now.side]).toEqual([['left', 'left'], { upright: 'left', sideways: 'right' }])
+    preferences.setSide('sideways', 'left')
+    expect([hands(), preferences.now.side]).toEqual([['right', 'right'], { upright: 'right', sideways: 'left' }])
+    preferences.setSameSide(false, 'upright')
+    preferences.swap('sideways')
+    expect(hands()).toEqual(['right', 'left'])
+    preferences.setSameSide(true, 'sideways')
+    expect(hands()).toEqual(['left', 'left'])
+    preferences.setSameSide(false, 'upright')
+    preferences.setHand('upright', 'right')
+    preferences.setOneThumb(false)
+    expect([hands(), preferences.now.sameSide]).toEqual([['right', 'left'], false])
   })
 
   it('takes nothing else with it: a drag to the right still turns right', () => {

@@ -1,5 +1,5 @@
 //! JavaScript-facing API. Coarse on purpose: bytes and flat arrays only.
-use crate::{city, client, host, manifest, sim};
+use crate::{city, client, host, manifest, sim, weapons};
 use rapier3d::prelude::Vector;
 use wasm_bindgen::prelude::*;
 
@@ -77,6 +77,10 @@ impl Client {
     pub fn emote(&mut self, id: u8) {
         self.0.emote(id)
     }
+    /// Ends it. The host does the same when it hears of a shot.
+    pub fn end_emote(&mut self) {
+        self.0.end_emote()
+    }
     /// Takes in a packet from the host. False when it was late, repeated or broken.
     pub fn on_snapshot(&mut self, bytes: &[u8], now_ms: f64) -> bool {
         self.0.on_snapshot(bytes, now_ms)
@@ -108,6 +112,18 @@ impl Client {
         self.0
             .ray(Vector::new(x, y, z), Vector::new(dx, dy, dz), max)
             .map(|(d, n)| vec![d, n.x, n.y, n.z])
+            .unwrap_or_default()
+    }
+    /// What a shot hits, as JSON: [distance, nx, ny, nz, id of the thing], or "" for nothing at all. The ground has no id.
+    /// It goes on through the things in `past`, because you have taken or opened them.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "plain numbers cross over without a JavaScript object for each vector"
+    )]
+    pub fn strike(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32, max: f32, past: Vec<String>) -> String {
+        self.0
+            .strike(Vector::new(x, y, z), Vector::new(dx, dy, dz), max, &past)
+            .map(|(far, n, id)| serde_json::json!([far, n.x, n.y, n.z, id]).to_string())
             .unwrap_or_default()
     }
     /// Heights of the ground, row by row along x, as many rows as columns.
@@ -170,6 +186,16 @@ pub fn clean_address(s: &str) -> String {
 #[wasm_bindgen]
 pub fn stand_height() -> f32 {
     sim::STAND + sim::GAP
+}
+/// From the middle of a body up to its eyes, in metres. Crouched, they are lower.
+#[wasm_bindgen]
+pub fn eye_height(ducked: bool) -> f32 {
+    sim::EYES[ducked as usize]
+}
+/// Farther than this no shot goes, in metres.
+#[wasm_bindgen]
+pub fn shot_range() -> f32 {
+    weapons::RANGE
 }
 /// Where a realm's streets run and when its lights change, as JSON:
 /// {kerb, cycle, go, amber, span, streets, lane}. Without a city there are no streets.

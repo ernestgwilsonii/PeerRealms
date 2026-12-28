@@ -94,14 +94,20 @@ type Can = (ability: Ability) => boolean
 export function ways(id: ActionId, using: Using, bindings: Bindings, can: Can = () => false) {
   const { touch, stick, move } = actions[id]
   if (using.device === 'touch') return touch ? [touch] : []
-  const mouse = bindings.clicks(id, can)
+  // On foot, wherever it can be done like that. In a car the same key may do something else.
+  const here = onlyFoot(id)
+  const mouse = bindings.clicks(id, can, here)
   const all =
     using.device === 'pad'
-      ? [stick, ...bindings.buttons(id, can).map(b => buttonName(b, using.brand))]
-      : [move, mouse && mouseNames[mouse], ...bindings.keys(id, can).map(code => keyName(code, using.local))]
+      ? [stick, ...bindings.buttons(id, can, here).map(b => buttonName(b, using.brand))]
+      : [move, mouse && mouseNames[mouse], ...bindings.keys(id, can, here).map(code => keyName(code, using.local))]
   const there = all.filter(way => way !== undefined)
-  return there.length || !listed(id) ? there : [LISTED]
+  if (there.length || !listed(id)) return there
+  // The way to that list is a line in another one then.
+  const first = id === 'more' && shortWay('choose', using, bindings, can, ['foot'])
+  return [first ? `${first}, then ${actions.more.label}` : LISTED]
 }
+const onlyFoot = (id: ActionId) => (actions[id].in.includes('foot') ? (['foot'] as const) : actions[id].in)
 
 /** Whether the list of all actions has it for people who have neither a key nor a button for it. */
 export const listed = (id: ActionId) => {

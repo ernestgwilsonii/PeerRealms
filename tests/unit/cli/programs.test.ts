@@ -49,11 +49,6 @@ vi.mock(import('../../../cli/lib/server.mjs'), async original => ({
     if (port === computer.taken) throw new Error('taken')
   },
 }))
-// Nobody knows whether the page has been built here.
-vi.mock(import('../../../cli/lib/practice.mjs'), async original => ({
-  ...(await original()),
-  practicePage: () => 'page',
-}))
 vi.mock('playwright', () => ({
   chromium: { name: () => 'chromium', launch() {}, executablePath: () => process.execPath },
 }))
@@ -177,13 +172,13 @@ it('the browser tests build in a copy of your Realms, and throw it away', async 
   expect(existsSync(folder)).toBe(false)
 })
 
-it('"npm start -- --practice" plays on copies as well, on a page of its own', async () => {
+it('"npm start -- --practice" plays on copies as well', async () => {
   const listen = vi.spyOn(process, 'on')
   const [behind] = await run('serve', '--lan', '--practice', '--no-open')
-  const [start, folder, page] = behind.split(/ --realms | --web /)
+  const [start, folder] = behind.split(' --realms ')
   const copied = readdirSync(folder)
   for (const [event, clean] of listen.mock.calls) if (event === 'exit') clean()
-  expect([start, page]).toEqual(['server --bind 0.0.0.0 --port 7777', 'page'])
+  expect(start).toBe('server --bind 0.0.0.0 --port 7777')
   expect(folder).not.toBe(realmsDir)
   expect(copied).toEqual([...readdirSync(realmsDir), ...readdirSync('tests/fixtures/realms')].sort())
   expect(existsSync(folder)).toBe(false)

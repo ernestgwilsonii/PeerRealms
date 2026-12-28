@@ -87,7 +87,7 @@ export default async function thumbs({ check, join, picture }) {
       for (let i = 0; i < eye + 80; i++) {
         if (i === eye) await fingers.move(WALKS, edge(-0.8))
         if (i === eye + 50) await fingers.move(WALKS, edge(0.8))
-        const { off, from, yaw, pitch, inPicture } = await now()
+        const { off, from, pitch, inPicture } = await now()
         if (i > eye) {
           worst.off = Math.max(worst.off, Math.abs(off))
           worst.lost ||= !inPicture
@@ -98,6 +98,9 @@ export default async function thumbs({ check, join, picture }) {
         const to = [x - Math.max(-25, Math.min(25, off * 60)), y + (i % 20 < 10 ? 9 : -9)]
         // Too far away from where the thumb began: it is lifted, and put down there again.
         if (Math.abs(to[0] - free[0]) > 60) {
+          // The view is a moment behind the thumb. What is still to come has to come before that.
+          await wait(120)
+          const { yaw } = await now()
           await fingers.lift(LOOKS)
           await fingers.put(LOOKS, free)
           const { yaw: after } = await now()
@@ -114,6 +117,7 @@ export default async function thumbs({ check, join, picture }) {
 
       // Either thumb can go first.
       await fingers.lift(LOOKS)
+      await wait(120)
       const alone = await now()
       await wait(300)
       const still = await now()
@@ -138,6 +142,7 @@ export default async function thumbs({ check, join, picture }) {
       await fingers.put(WALKS, stick)
       await fingers.move(WALKS, edge(0.8))
       await fingers.drag(LOOKS, -40, 0, 400)
+      await wait(120)
       const walked = await now()
       const turns = [looked.yaw - first.yaw, walked.yaw - looked.yaw]
       check(`${name}: looking first turns, and walking comes on top`, turns[0] < -0.2 && turns[1] > 0.2, turns.map(deg))

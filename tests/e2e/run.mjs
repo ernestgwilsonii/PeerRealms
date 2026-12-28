@@ -26,6 +26,7 @@ const all = [
   'no-mouse',
   'gamepad',
   'armoury',
+  'range',
   'only-thumbs',
   'only-keys',
   'only-gamepad',

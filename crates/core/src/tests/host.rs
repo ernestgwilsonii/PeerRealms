@@ -134,7 +134,8 @@ fn a_newcomer_gets_a_clean_name_colour_and_character() {
         welcome["players"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone()
     };
     let nobody = shown("", "", "");
-    assert_eq!(nobody, json!({"id": 1, "name": "Guest 1", "color": "#4f8cff", "look": "", "score": 0}));
+    let expected = json!({"id": 1, "name": "Guest 1", "color": "#4f8cff", "look": "", "score": 0, "holds": "nothing"});
+    assert_eq!(nobody, expected);
     for unseen in [" \u{7}\n ", "\u{200b}\u{202e}\u{feff}", "\u{3164}\u{2800}", "\u{200d}\u{200c} \u{200d}"] {
         let shown = shown(unseen, "", "");
         assert_eq!(shown["name"], format!("Guest {}", shown["id"]), "{unseen:?}");

@@ -8,7 +8,7 @@ import type { Play } from '../../../web/src/app/play.ts'
 import { store } from '../../../web/src/app/store.ts'
 import type { Session } from '../../../web/src/game/session.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
-import { Armoury } from '../../fixtures/armoury.ts'
+import { Armoury } from '../../../web/src/practice/armoury.ts'
 import { eachWithANewPage, ground, key, screen } from '../input/setup.ts'
 import { openPage, walking } from './setup.ts'
 
@@ -93,7 +93,8 @@ describe('when it is on, it', () => {
     text()
     twoThumbs()
     key('keydown', 'Space')
-    controls.frame(1 / 60)
+    // A picture later the view is where the finger is.
+    controls.frame(1 / 60, performance.now() + 17)
     for (let i = 0; i < 2; i++) controls.read(ground)
     play.last = { id: 'jump', device: 'keys', at: performance.now() - 1500 }
     Object.assign(play.interact.choice, {
@@ -109,10 +110,10 @@ describe('when it is on, it', () => {
     Object.assign(look, { yaw: 0, pitch: 0 })
     say()
     Object.assign(look, { yaw: -0.5, pitch: 0.25 })
-    expect(say()).toBe('look yaw +28.6 (+28.6), pitch +14.3 (+14.3)')
+    expect(say()).toBe('look yaw +28.6 (+28.6), pitch +14.3 (+14.3), 24 ms after a finger')
     Object.assign(look, { yaw: -0.4, pitch: 0.35 })
-    expect(say()).toBe('look yaw +22.9 (-5.7), pitch +20.1 (+5.7)')
-    expect(say()).toBe('look yaw +22.9 (+0.0), pitch +20.1 (+0.0)')
+    expect(say()).toBe('look yaw +22.9 (-5.7), pitch +20.1 (+5.7), 24 ms after a finger')
+    expect(say()).toBe('look yaw +22.9 (+0.0), pitch +20.1 (+0.0), 24 ms after a finger')
   })
 
   it('names what the stick does as the player feels it: how far the thumb is from its middle', () => {
@@ -193,6 +194,11 @@ describe('when it is on, it', () => {
     twoThumbs()
     text()
     expect(count()).toEqual([1, 1, 1, Object.keys(controls.layout.places).length, 2])
+    // Whoever puts a finger on their own figure looks around as well.
+    controls.figure = () => ({ x: 87, y: 460, w: 96, h: 320 })
+    text()
+    expect([...zones('free')].map(({ style }) => style.width)).toContain('96px')
+    controls.figure = () => undefined
     $('safe').style.padding = '47px 20px 34px 10px'
     dispatchEvent(new Event('resize'))
     text()

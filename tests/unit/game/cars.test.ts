@@ -134,6 +134,23 @@ describe('many cars', () => {
     expect(seen(600)).toEqual([])
   })
 
+  test('have every part ready before you see it: from near, from afar and from inside', async () => {
+    const street = new THREE.Group()
+    const cars = [...row('sedan', 2, -20), ...row('sport', 1, -20)]
+    const seen = await fleet(cars, street)
+    expect(seen(0, Math.PI)).toEqual([])
+    const before = [...street.children]
+    for (const [z, yaw] of [
+      [0, 0],
+      [-19, 0],
+      [80, 0],
+    ])
+      for (const inside of [undefined, ...cars]) seen(z, yaw, inside)
+    // Near, far and inside: sedans have a body, a cabin and two kinds of wheels; the sports car also has its windows.
+    expect(before).toHaveLength(7)
+    expect(street.children).toEqual(before)
+  })
+
   test('throw a shadow only where it can be seen', async () => {
     const street = new THREE.Group()
     const seen = await fleet([...row('sedan', 3, -150), ...row('sedan', 4, -20), ...row('sedan', 2, -100)], street)

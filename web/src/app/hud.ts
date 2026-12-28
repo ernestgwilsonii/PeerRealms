@@ -51,12 +51,30 @@ export function showRealm(s: Session) {
 export function statsLine(fps: number, ping: number, players: number, speed?: number, gear?: 'D' | 'R') {
   const kmh = `${Math.round(Math.abs(speed ?? 0) * 3.6)} km/h`
   if (speed !== undefined) return gear ? `${gear === 'R' ? 'Reverse' : 'Drive'} · ${kmh}` : kmh
-  return `${fps} fps · ${ping} ms · ${players} player${players === 1 ? '' : 's'}`
+  // What matters most comes first: on a narrow screen there is no room for the end.
+  return `${players} player${players === 1 ? '' : 's'} · ${fps} fps · ${ping} ms`
 }
 
 /** The numbers under the name of the realm. */
 export function showStatus(s: Session, fps: number, gear?: 'D' | 'R') {
   $('stats').textContent = statsLine(fps, s.ping, s.players.size, s.driving && (s.objects.mine?.speed ?? 0), gear)
+}
+
+/** The crosshair of a weapon, `open` so many pixels wide. Without a number it is only the dot. */
+export function crosshair(open?: number) {
+  const cross = $('cross')
+  cross.classList.toggle('armed', open !== undefined)
+  if (open !== undefined) cross.style.setProperty('--open', open.toFixed(1))
+}
+
+/** Your shot has hit a target. */
+export function showHit() {
+  const cross = $('cross')
+  cross.classList.remove('hit')
+  void cross.offsetWidth // or a second hit would not start it again
+  cross.classList.add('hit')
+  // Or it would start again each time the game comes back from behind a window.
+  cross.onanimationend = () => cross.classList.remove('hit')
 }
 
 /** A short word about you in the middle of the picture: that you cannot stand up here, for example. */

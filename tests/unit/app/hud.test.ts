@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { $ } from '../../../web/src/app/dom.ts'
-import { fade, hint, log, showRealm, statsLine } from '../../../web/src/app/hud.ts'
+import { crosshair, fade, hint, log, showHit, showRealm, statsLine } from '../../../web/src/app/hud.ts'
 import type { Session } from '../../../web/src/game/session.ts'
 import { openPage } from './setup.ts'
 
@@ -83,10 +83,49 @@ test('the map is there in every city, also when you come from another one', () =
   expect(hidden).toEqual([false, false, true, false])
 })
 
+describe('the crosshair', () => {
+  const cross = () => [$('cross').classList.contains('armed'), $('cross').style.getPropertyValue('--open')]
+
+  test('is a dot, and opens as wide as a weapon strays', () => {
+    crosshair()
+    expect(cross()).toEqual([false, ''])
+    crosshair(12.34)
+    expect(cross()).toEqual([true, '12.3'])
+    crosshair(0)
+    expect(cross()).toEqual([true, '0.0'])
+    crosshair()
+    expect(cross()[0]).toBe(false)
+  })
+
+  test('shows each hit, also one right after another', async () => {
+    const seen = vi.fn()
+    // An animation starts again only when its class was gone in between.
+    new MutationObserver(changes => {
+      for (const { oldValue } of changes) seen(oldValue)
+    }).observe($('cross'), { attributeFilter: ['class'], attributeOldValue: true })
+    showHit()
+    showHit()
+    expect($('cross').className).toBe('hit')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(seen.mock.calls.flat().filter(Boolean)).toEqual(['hit'])
+  })
+
+  test('forgets a hit once it has been shown, or it would be shown again after each look at the menu', () => {
+    showHit()
+    const over = () => $('cross').dispatchEvent(new Event('animationend'))
+    over()
+    expect($('cross').className).toBe('')
+    showHit()
+    expect($('cross').className).toBe('hit')
+    over()
+    expect($('cross').className).toBe('')
+  })
+})
+
 describe('the numbers under the name of the realm', () => {
   test('count the players', () => {
-    expect(statsLine(60, 35, 1)).toBe('60 fps · 35 ms · 1 player')
-    expect(statsLine(60, 35, 12)).toBe('60 fps · 35 ms · 12 players')
+    expect(statsLine(60, 35, 1)).toBe('1 player · 60 fps · 35 ms')
+    expect(statsLine(60, 35, 12)).toBe('12 players · 60 fps · 35 ms')
   })
 
   test('make room for how fast you go in a car, and for its gear when you drive it', () => {

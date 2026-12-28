@@ -2,7 +2,7 @@
 use super::*;
 use crate::car::heading_of;
 use crate::manifest::{KINDS, MAX_DYNAMIC, MAX_OBJECTS, Object, fingerprint};
-use crate::sim::{JUMP_BIT, RUN_BIT, STAND, height_at, terrain_heights, terrain_res};
+use crate::sim::{DUCK_BIT, JUMP_BIT, RUN_BIT, STAND, height_at, terrain_heights, terrain_res};
 use std::f32::consts::{PI, TAU};
 
 #[test]
@@ -95,6 +95,19 @@ fn the_page_gets_everything_it_draws_in_one_flat_list() {
     l.host.leave(friend);
     l.run(20, 0.0, 0.0, 0);
     assert!(view(&l.client, l.now()).people.is_empty());
+}
+
+#[test]
+fn you_see_your_own_gesture_end_at_once_when_you_fire() {
+    let mut l = Link::new(&realm(json!([])), 6, 0);
+    l.run(60, 0.0, 0.0, 0);
+    for (buttons, still) in [(0, 0), (DUCK_BIT, 7)] {
+        l.run(30, 0.0, 0.0, buttons);
+        l.client.emote(0);
+        assert!(view(&l.client, l.now()).doing >= 10);
+        l.client.end_emote();
+        assert_eq!(view(&l.client, l.now()).doing, still);
+    }
 }
 
 #[test]
@@ -385,6 +398,45 @@ fn the_camera_and_the_cursor_find_the_first_solid_thing() {
     assert_eq!(c.ray(from, -Vector::Z, 9.0), None, "out of reach");
     assert_eq!(c.ray(from, Vector::Y, 50.0), None, "nothing up there");
     assert_eq!(c.ray(from, Vector::ZERO, 50.0).map(|(far, _)| far), None, "no direction at all");
+}
+
+#[test]
+fn a_shot_knows_what_it_has_hit_and_goes_through_what_you_have_opened() {
+    let c = Client::new(&realm(json!([
+        {"id": "door", "kind": "box", "pos": [0, 2, -10], "size": [4, 4, 1]},
+        {"id": "wall", "kind": "box", "pos": [0, 2, -11], "size": [4, 4, 1]},
+        {"id": "orb", "kind": "orb", "pos": [0, 2, -5]},
+        {"id": "gate", "kind": "peergate", "pos": [0, 0, -3]},
+        {"id": "car", "kind": "car", "pos": [0, 0, 12], "net": 0}])))
+    .unwrap();
+    let from = Vector::new(0.0, 1.0, 0.0);
+    let shot = |dir: Vector, past: &[&str]| {
+        let past: Vec<_> = past.iter().map(|id| id.to_string()).collect();
+        let (far, normal, id) = c.strike(from, dir, 100.0, &past)?;
+        // To the centimetre, and which way it faces as whole numbers.
+        Some(((far * 100.0).round(), normal.round().to_array(), id.to_string()))
+    };
+    let ahead = |far, id: &str| Some((far, [0.0, 0.0, 1.0], id.to_string()));
+    assert_eq!(shot(-Vector::Z, &[]), ahead(950.0, "door"));
+    // What stands right behind it is hit where it begins, and not further inside.
+    assert_eq!(shot(-Vector::Z, &["door", "nobody knows this one"]), ahead(1050.0, "wall"));
+    assert_eq!(shot(-Vector::Z, &["door", "wall"]), None);
+    assert_eq!(shot(-Vector::Y, &["door"]), Some((100.0, [0.0, 1.0, 0.0], String::new())), "the ground has no id");
+    assert_eq!(shot(Vector::Z, &[]).unwrap().2, "car", "from its end, too");
+    assert_eq!(shot(Vector::ZERO, &[]), None, "no direction at all");
+}
+
+#[test]
+fn a_shot_flies_on_past_the_edge_of_the_realm_where_the_cursor_stops() {
+    let mut c = Client::new(&realm(json!([]))).unwrap();
+    let edge = c.world.manifest.terrain.size / 2.0;
+    let from = Vector::new(edge - 5.0, 30.0, 0.0);
+    assert!(c.ray(from, Vector::X, 50.0).is_some_and(|(far, _)| far < 6.0));
+    assert_eq!(c.strike(from, Vector::X, 50.0, &[]), None);
+    // What is there after all is hit.
+    let sign = json!({"id": "sign", "kind": "box", "pos": [edge - 2.0, 30, 0], "size": [1, 4, 4]});
+    assert!(c.add(serde_json::from_value(sign).unwrap()));
+    assert_eq!(c.strike(from, Vector::X, 50.0, &[]).unwrap().2, "sign");
 }
 
 #[test]

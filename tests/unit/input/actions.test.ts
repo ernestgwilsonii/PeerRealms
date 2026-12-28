@@ -6,11 +6,11 @@ import {
   actionIds,
   actions,
   type Context,
+  common,
   isAction,
   LISTED,
   meet,
   PAD,
-  today,
   works,
 } from '../../../web/src/input/actions.ts'
 
@@ -50,9 +50,11 @@ const pairs = actionIds.flatMap((a, i) => actionIds.slice(i + 1).map(b => [a, b]
 const together = (a: ActionId, b: ActionId) => {
   const both = [actions[a], actions[b]]
   if (!both[0].in.some(context => both[1].in.includes(context))) return false
-  const matter = [...new Set(both.flatMap(({ needs, unless }) => [needs, unless]))].filter(ability => !!ability)
+  const matter = [...new Set(both.flatMap(({ needs = [], unless = [] }) => [needs, unless].flat()))]
   return Array.from({ length: 2 ** matter.length }, (_, bits) => matter.filter((_, i) => bits & (1 << i))).some(there =>
-    both.every(({ needs, unless }) => (!needs || there.includes(needs)) && !(unless && there.includes(unless))),
+    both.every(({ needs, unless = [] }) => {
+      return (!needs || there.includes(needs)) && ![unless].flat().some(ability => there.includes(ability))
+    }),
   )
 }
 
@@ -177,10 +179,10 @@ describe('what works', () => {
     expect(split(ids).filter(id => contexts.some(context => works(id, context, others)))).toEqual([])
   })
 
-  it('is in the help as soon as some realm can do it, and not before', () => {
-    // What mechanics.ts can bring one day.
-    const later: Ability[] = ['weapons', 'inventory', 'slots', 'carry', 'secondary']
-    expect(new Set(today)).toEqual(new Set(abilities.filter(ability => !later.includes(ability))))
+  it('is in the help everywhere, except for what only few realms can do', () => {
+    // What mechanics.ts can bring.
+    const rare: Ability[] = ['weapons', 'inventory', 'slots', 'carry', 'secondary']
+    expect(new Set(common)).toEqual(new Set(abilities.filter(ability => !rare.includes(ability))))
   })
 
   it('lets you look around, open the menu and talk to others wherever you play', () => {

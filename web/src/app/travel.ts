@@ -33,6 +33,11 @@ const ELSEWHERE = new Error('This realm is open in another tab')
 
 /** How near a PeerGate must be, in metres, before we connect. */
 const NEAR = 13
+/**
+ * To make the realm behind it takes so long that a moving view stops for a moment. So we wait until you have not looked
+ * around for so long, in milliseconds, unless you are as near as this, in metres.
+ */
+const [RESTS, HERE] = [250, 6]
 /** Nothing in a realm moves faster by itself, in metres per second. */
 const FASTEST = 60
 /** A short way to where the host puts you is shown as a glide, which takes so long, in milliseconds. */
@@ -218,6 +223,7 @@ export class Travel {
       this.controls.reborn(0)
       await this.view.prepare(next)
       before?.dispose()
+      this.view.forget()
       this.arrive(next)
     } catch (e) {
       if (ready?.session !== this.session) ready?.session.leave()
@@ -258,6 +264,8 @@ export class Travel {
       },
       answer: (request, why) => this.onAnswer(request, why),
       horn: car => this.sound.horn(car.group.position.distanceTo(s.position)),
+      fires: (what, at, mine) => this.sound.weapons?.fire(what, ...(mine ? [] : this.heard(s, at))),
+      lands: (on, at) => this.sound.weapons?.land(on, ...this.heard(s, at)),
     }
     s.onClosed = (why, reload) => void this.comeBack(s, why, reload)
   }
@@ -322,7 +330,8 @@ export class Travel {
       } else if (gate.state !== 'closed') gate.set('closed')
     }
     if (nearest && this.warm?.gate !== nearest) {
-      if ((this.retry.get(address) ?? 0) < now) this.warmUp(nearest, address)
+      const unseen = best < HERE || now - this.controls.look.looked > RESTS
+      if (unseen && (this.retry.get(address) ?? 0) < now) this.warmUp(nearest, address)
     } else if (this.warm && !nearest && now - this.warm.since > 6000) this.coolDown()
     const { warm, last } = this
     // Whoever was put somewhere else has not walked there, and through no PeerGate in between.
@@ -375,6 +384,13 @@ export class Travel {
       },
       () => this.shut(warm),
     )
+  }
+
+  /** How far away something is, and on which side you hear it, from -1 on your left to 1. */
+  private heard({ position }: Session, at: THREE.Vector3): [far: number, side: number] {
+    const { yaw } = this.controls
+    const [x, z] = [at.x - position.x, at.z - position.z]
+    return [position.distanceTo(at), (x * Math.cos(yaw) - z * Math.sin(yaw)) / Math.max(1, Math.hypot(x, z))]
   }
 
   private coolDown() {

@@ -4,14 +4,20 @@ import type { Builder } from '../game/build.ts'
 import type { Session } from '../game/session.ts'
 import type { Controls } from '../input/controls.ts'
 import { bodyFrom } from '../input/stance.ts'
-import { ChaseCamera, firstPerson, RoadView } from './camera.ts'
-import { showStatus } from './hud.ts'
+import { ChaseCamera, figureOn, firstPerson, RoadView } from './camera.ts'
+import { crosshair, showStatus } from './hud.ts'
 import type { Play } from './play.ts'
 import type { Sound } from './sound.ts'
 import type { Travel } from './travel.ts'
 import type { View } from './view.ts'
 
 const STEP = 1 / 60
+/** Whoever aims sees everything so much larger. */
+const LARGER = 1.7
+/** A shot throws the view up so far, in radians, for as long as you feel it. */
+const KICK = 0.006
+/** How wide the crosshair is open, in pixels: as you walk about, when you aim, after a shot, and for a slack bow. */
+const [OPEN, AIMED, FIRED, SLACK] = [12, 8, 9, 10]
 
 export class Loop {
   /** For automated tests: walks around by itself. */
@@ -26,6 +32,7 @@ export class Loop {
   private told?: Session
   private chase = new ChaseCamera()
   private road = new RoadView()
+  private larger = 1
   private travel: Travel
   private view: View
   private controls: Controls
@@ -40,6 +47,7 @@ export class Loop {
     this.builder = builder
     this.sound = sound
     this.play = play
+    controls.figure = () => this.figure()
     // No more pictures are drawn once the page is hidden, so this is the last chance to say that you stand still.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.halt()
@@ -52,7 +60,15 @@ export class Loop {
   }
 
   start() {
-    this.view.renderer.setAnimationLoop(() => this.frame())
+    this.view.renderer.setAnimationLoop(time => this.frame(time))
+  }
+
+  /** Where your own figure is on the screen: nowhere in a car, or when you see through its eyes. */
+  private figure() {
+    const { travel, view, controls, play, chase } = this
+    const s = travel.session
+    if (!s?.self || s.driving || firstPerson(controls) || chase.inside) return
+    return figureOn(controls.viewport.stage, view.camera, s.position, play.body.ducked)
   }
 
   /** Tells the host that you do nothing any more. Else it would let you walk on for a moment. */
@@ -61,12 +77,13 @@ export class Loop {
     this.told = undefined
   }
 
-  private frame() {
+  /** `time` is that of the picture, in milliseconds. By the time we get round to it, it can be a few later. */
+  private frame(time = performance.now()) {
     const { travel, view, controls } = this
-    this.clock.update()
-    const dt = this.clock.getDelta()
+    this.clock.update(time)
+    const dt = Math.max(0, this.clock.getDelta())
     // Also in the menu: a gamepad has to be asked, and it leads through that as well.
-    controls.frame(dt)
+    controls.frame(dt, time)
     const s = travel.session
     this.onFrame(s)
     if (!s?.objects || travel.busy || s.closed) return this.halt()
@@ -83,8 +100,20 @@ export class Loop {
     this.road.turn(controls.look, calm ? undefined : car, dt, now, controls.looks(now))
     const alpha = this.accumulator / STEP
     const eyes = firstPerson(controls) || this.chase.inside
+    const { doing, weapon } = (!this.play.builds && controls.mechanics) || {}
+    s.hands(doing && { ...doing, pitch: controls.pitch, own: eyes })
     if (!s.update(dt, this.now, alpha, view.camera, controls.yaw, eyes, view.quality)) return
-    this.chase.place(view.camera, s, controls, dt, this.play.body.ducked, calm)
+    const aims = !car && !!weapon && controls.trigger.aims
+    const holds = doing && doing.what !== 'nothing' ? (aims ? 'aims' : 'ready') : undefined
+    this.chase.place(view.camera, s, controls, dt, { low: this.play.body.ducked, calm, holds })
+    this.larger += ((aims ? LARGER : 1) - this.larger) * (calm ? 1 : Math.min(1, dt * 12))
+    view.enlarge(this.larger)
+    const kick = s.self?.kick ?? 0
+    if (kick && !calm && !car) view.camera.rotateX(KICK * kick)
+    const slack = weapon?.mode === 'charged' ? 1 - (doing?.draw ?? 0) : 0
+    crosshair(weapon && !car ? (aims ? AIMED : OPEN) + FIRED * kick + SLACK * slack : undefined)
+    s.self?.within(eyes ? view.camera.position : undefined)
+    s.shooting?.update(dt, view.camera, view.height)
     this.play.frame(s)
     this.builder.update(s, view.camera)
     this.sound.engines(s, controls.yaw, this.gas)

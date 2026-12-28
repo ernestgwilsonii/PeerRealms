@@ -12,6 +12,10 @@ import type { Way } from './stance.ts'
 /** Screens that are higher than wide, and the others. */
 export type Held = 'upright' | 'sideways'
 
+/** Whom the buttons on the screen are for. With two thumbs, the better one has the buttons. Alone, it has everything. */
+export type Hand = 'right' | 'left'
+const other = { right: 'left', left: 'right' } as const
+
 /** The two sticks of a gamepad, to the right and down: which axis, and whether it counts the wrong way round. */
 export type Axes = readonly (readonly [axis: number, sign: 1 | -1])[]
 /** What the player has shown us of a gamepad that the browser does not know. */
@@ -114,12 +118,14 @@ const pads = (v: unknown) =>
 const sections = {
   touch: (v: unknown) => {
     const [upright, sideways] = [side(part(part(v, 'side'), 'upright')), side(part(part(v, 'side'), 'sideways'))]
+    const oneThumb = flag(false)(part(v, 'oneThumb'))
     return {
       side: { upright, sideways },
-      sameSide: flag(true)(part(v, 'sameSide')) && upright === sideways,
+      // One thumb has the stick on its own side, and with two it is on the other one.
+      sameSide: flag(true)(part(v, 'sameSide')) && (oneThumb || upright === sideways),
       stick: one<'floating' | 'fixed'>('floating', 'fixed')(part(v, 'stick')),
       edgeSprint: flag(true)(part(v, 'edgeSprint')),
-      oneThumb: flag(false)(part(v, 'oneThumb')),
+      oneThumb,
       aimByTouch: way(part(v, 'aimByTouch')),
     }
   },
@@ -233,18 +239,45 @@ export class Preferences {
     return this.now.side[held]
   }
 
-  /** With "the same side in both", the other way of holding follows. */
   setSide(held: Held, to: Side) {
-    this.change({ side: this.now.sameSide ? { upright: to, sideways: to } : { ...this.now.side, [held]: to } })
+    this.setHand(held, this.forHand(held, to))
   }
 
   swap(held: Held) {
-    this.setSide(held, this.sideOf(held) === 'left' ? 'right' : 'left')
+    this.setHand(held, other[this.handOf(held)])
   }
 
-  /** From now on both ways of holding agree, on the side that is in use. */
+  /** The side on which the stick is for this hand, and the other way round. */
+  private forHand(held: Held, hand: Hand, { oneThumb } = this.now): Side {
+    return oneThumb && held === 'upright' ? hand : other[hand]
+  }
+
+  /** Whom the screen is laid out for, when it is held like this. */
+  handOf(held: Held): Hand {
+    return this.forHand(held, this.sideOf(held))
+  }
+
+  /** With "the same side in both", the other way of holding follows. */
+  setHand(held: Held, hand: Hand) {
+    const both = this.now.sameSide ? { upright: hand, sideways: hand } : { [held]: hand }
+    this.change(this.forHands(both))
+  }
+
+  /** From now on both ways of holding agree, on the hand that is in use. */
   setSameSide(same: boolean, held: Held) {
-    const to = this.sideOf(held)
-    this.change({ sameSide: same, ...(same ? { side: { upright: to, sideways: to } } : {}) })
+    const hand = this.handOf(held)
+    this.change({ sameSide: same, ...(same ? this.forHands({ upright: hand, sideways: hand }) : {}) })
+  }
+
+  /** The stick goes to the side of the hand that plays, so that a right-handed player stays one. */
+  setOneThumb(oneThumb: boolean) {
+    const upright = this.handOf('upright')
+    this.change({ oneThumb, ...this.forHands({ upright }, { ...this.now, oneThumb }) })
+  }
+
+  private forHands(hands: Partial<Record<Held, Hand>>, wish = this.now): Pick<Settings, 'side'> {
+    const side = { ...wish.side }
+    for (const [held, hand] of Object.entries(hands) as [Held, Hand][]) side[held] = this.forHand(held, hand, wish)
+    return { side }
   }
 }
