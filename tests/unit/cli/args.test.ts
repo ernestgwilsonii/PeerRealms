@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { needDashes, readArgs } from '../../../cli/lib/args.mjs'
 import { Misuse } from '../../../cli/lib/problem.mjs'
 
-const takes = { words: 2, lan: false, open: true, port: 7777, biome: 'meadow' }
-const usual = { words: [], lan: false, open: true, port: 7777, biome: 'meadow' }
+const takes = { words: 2, lan: false, open: true, port: 15150, biome: 'meadow' }
+const usual = { words: [], lan: false, open: true, port: 15150, biome: 'meadow' }
 
 describe('what is typed after a command', () => {
   it('may be nothing: every option has its usual value', () => {

@@ -54,7 +54,7 @@ export class Player {
 
   /**
    * `address` is the realm to go to. Without one they stay on the start page. Everything is drawn plainly, which is
-   * quick. For a picture to show, ask the site for more: http://localhost:7777/?quality=medium
+   * quick. For a picture to show, ask the site for more: http://localhost:15150/?quality=medium
    */
   static async open(site, name, address, screen = { viewport: { width: 960, height: 540 } }) {
     const engine = engineOf(playwright)

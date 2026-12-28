@@ -9,7 +9,7 @@ import { needPort, startServer } from '../lib/server.mjs'
 export const usage = 'npm start -- [--lan] [--port n] [--no-open] [--practice]'
 export const about =
   'run the central server; --lan lets phones on your Wi-Fi in, --practice plays on copies, with a place to try the controls'
-export const takes = { lan: false, open: true, port: 7777, practice: false }
+export const takes = { lan: false, open: true, port: 15150, practice: false }
 
 export default async function serve({ lan, open, port, practice }) {
   const rust = hasRust()

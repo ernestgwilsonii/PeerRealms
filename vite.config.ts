@@ -102,11 +102,11 @@ export default defineConfig({
     license: { fileName: packages },
   },
   server: {
-    port: 7780,
+    port: 15153,
     strictPort: true, // never drift onto, or get confused with, another app
     // Without a central server the page falls back to the Realm files above.
     proxy: central() ? { '/api': central(), '/ws/': { target: central(), ws: true } } : {},
   },
-  // Otherwise it would copy the proxy, and on port 7777 pass every question on to itself.
+  // Otherwise it would copy the proxy, and on port 15150 pass every question on to itself.
   preview: { proxy: {} },
 })

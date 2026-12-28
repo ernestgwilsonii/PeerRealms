@@ -108,15 +108,15 @@ async fn a_server_for_this_computer_only_does_not_answer_other_websites() {
     let server = Server::start().await;
     std::fs::write(server.dir.path().join("web/index.html"), "the page").unwrap();
     for (host, page, status) in [
-        ("localhost:7777", None, 200),
-        ("127.0.0.1", Some("http://localhost:7780"), 200),
-        ("[::1]:7777", Some("http://[::1]:7777"), 200),
-        ("evil.example:7777", None, 403),
-        ("evil.example:7777", Some("http://evil.example:7777"), 403),
+        ("localhost:15150", None, 200),
+        ("127.0.0.1", Some("http://localhost:15153"), 200),
+        ("[::1]:15150", Some("http://[::1]:15150"), 200),
+        ("evil.example:15150", None, 403),
+        ("evil.example:15150", Some("http://evil.example:15150"), 403),
         ("localhost.evil.example", None, 403),
-        ("localhost:7777", Some("https://evil.example"), 403),
-        ("localhost:7777", Some("https://127.0.0.1.evil.example"), 403),
-        ("localhost:7777", Some("null"), 403),
+        ("localhost:15150", Some("https://evil.example"), 403),
+        ("localhost:15150", Some("https://127.0.0.1.evil.example"), 403),
+        ("localhost:15150", Some("null"), 403),
     ] {
         let origin = page.map(|page| format!("Origin: {page}\r\n")).unwrap_or_default();
         for path in ["/", "/api/realms"] {

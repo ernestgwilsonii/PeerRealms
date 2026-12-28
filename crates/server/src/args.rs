@@ -4,7 +4,7 @@ use std::path::PathBuf;
 pub const HELP: &str = "\
 peerrealms-server [options]
 
-  --port <number>     where to listen (7777)
+  --port <number>     where to listen (15150)
   --bind <address>    who can connect: 127.0.0.1 only this computer (the default),
                       0.0.0.0 everyone who can reach it
   --proxy             a web server or tunnel on this computer lets others in, so
@@ -29,7 +29,7 @@ impl Default for Args {
     fn default() -> Self {
         // Open to this computer only: letting others in has to be asked for.
         let (realms, web) = ("realms".into(), "web/dist".into());
-        Self { port: 7777, bind: "127.0.0.1".into(), proxy: false, realms, web }
+        Self { port: 15150, bind: "127.0.0.1".into(), proxy: false, realms, web }
     }
 }
 
@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn without_options_only_this_computer_can_connect() {
         let args = parse("").unwrap().unwrap();
-        assert_eq!((args.bind.as_str(), args.port, args.proxy), ("127.0.0.1", 7777, false));
+        assert_eq!((args.bind.as_str(), args.port, args.proxy), ("127.0.0.1", 15150, false));
         assert_eq!((args.realms, args.web), ("realms".into(), "web/dist".into()));
     }
 

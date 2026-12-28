@@ -50,7 +50,7 @@ the rest: the order of work, what plays and looks well, and what goes wrong with
    quotes is one of them:
 
    ```bash
-   node tools/sheet.mjs http://localhost:7777/ my-realm target/looks.jpg phone " " "at=12,1,-20 turn=90" "at=0,100,-6 tilt=-40 zoom=60"
+   node tools/sheet.mjs http://localhost:15150/ my-realm target/looks.jpg phone " " "at=12,1,-20 turn=90" "at=0,100,-6 tilt=-40 zoom=60"
    ```
 
    `at=x,y,z` puts you on whatever lies below that point: `y` 100 is the ground outside, 1 the floor of a house.

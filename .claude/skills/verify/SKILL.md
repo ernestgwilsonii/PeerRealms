@@ -24,21 +24,21 @@ Skip this only when nobody can notice the change: a comment, a test, a document.
 1. Say in one sentence what a player, a builder or somebody at the command line notices now and did not before.
 2. If it changes how something looks, take a picture from before as well. Is the change there already? Take it away for
    a moment with `git stash push -u <its files>`, and bring it back with `git stash pop`. The page of `npm run dev`, on
-   port 7780, follows by itself. That of `npm start` needs `npm run build:web` after each of the two, or the picture
+   port 15153, follows by itself. That of `npm start` needs `npm run build:web` after each of the two, or the picture
    still shows the change. If git says "No local changes to save", the change is committed. Then leave out the `pop`,
    which would bring back something older, and use `git switch --detach <commit before it>` and `git switch -` instead.
    A sheet holds hour and weather still, and also takes the path of a Realm file in `target`:
 
    ```bash
-   node tools/sheet.mjs http://localhost:7780/ meadow target/before.jpg phone "at=0,1,6 turn=180 near time=12"
+   node tools/sheet.mjs http://localhost:15153/ meadow target/before.jpg phone "at=0,1,6 turn=180 near time=12"
    ```
 
 3. Make sure the new code runs. `npm run dev` follows by itself. A page from `npm start` stays the old one until
    `npm run build:web` and a reload, and new Rust code needs a new start.
-4. Look, and save the picture in `target`, which git ignores. With `npm run dev` the port is 7780:
+4. Look, and save the picture in `target`, which git ignores. With `npm run dev` the port is 15153:
 
    ```bash
-   node tools/shot.mjs "http://localhost:7777/#realm:stunts" target/after.png 4
+   node tools/shot.mjs "http://localhost:15150/#realm:stunts" target/after.png 4
    ```
 
    It ends with an error if it did not get in (`never entered:` and why) or if something broke on the page (`PAGE` and
@@ -132,6 +132,6 @@ Ask the person before you push or open a pull request.
   internet could be reached. Run one for this computer only, `BIND=127.0.0.1 npm run realms -- relay`, and the story
   with `PEERREALMS_RELAY=ws://127.0.0.1:7790` in front. If it passes now, your change is not to blame.
 - **No Rust here.** `npm run test:e2e` refuses, but with `npm start` running these two play without a server:
-  `node tests/e2e/run.mjs http://localhost:7777/ journeys computers`. CI does the Rust part.
+  `node tests/e2e/run.mjs http://localhost:15150/ journeys computers`. CI does the Rust part.
 - **A story that passes alone fails after others.** Everything stays where somebody has left it, moved cars too. Each story
   has a practice ground of its own, `realm:practice-` with its name, and only `npm run test:e2e` makes them, new each time.

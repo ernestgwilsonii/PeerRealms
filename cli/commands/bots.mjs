@@ -8,7 +8,7 @@ export const takes = { words: 3 }
 export default function bots({ words }) {
   const [address = '', ...numbers] = words
   if (!/^(wss?|p2p):/.test(address))
-    throw new Misuse('Bots need the address of a Realm, such as ws://localhost:7777/ws/meadow')
+    throw new Misuse('Bots need the address of a Realm, such as ws://localhost:15150/ws/meadow')
   for (const n of numbers) if (!(n > 0)) throw new Misuse(`"${n}" is not a number of bots or seconds.`)
   startNode('host/bots.mjs', words)
 }

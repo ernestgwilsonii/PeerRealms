@@ -18,8 +18,8 @@ npm ci
 npm run dev
 ```
 
-The game opens at http://localhost:7780. Saving a TypeScript file, a style or a Realm file updates it at once. For a second
-copy of the project beside it there is `npm run dev -- --port 7860`.
+The game opens at http://localhost:15153. Saving a TypeScript file, a style or a Realm file updates it at once. For a second
+copy of the project beside it there is `npm run dev -- --port 15180`.
 
 **Rust** is needed only for the central server (`crates/server`) and to change the rules of the game
 (`crates/core`). Everything else works without it, because the compiled core is in the repository.
@@ -59,7 +59,7 @@ reaches. Programs that the tests start as processes of their own (`host`, `cli`)
 CI runs everything that needs no browser on every pull request, on Linux, Windows and macOS. Please run the
 browser tests yourself when you change something people see, or anything about connections. They are told as
 stories, in `tests/e2e/stories`, and `npm run test:e2e -- cars` plays a single one. Two of them can do without Rust, on a
-page that is running already: `node tests/e2e/run.mjs http://localhost:7777/ journeys computers`. `CHANNEL=chrome` or
+page that is running already: `node tests/e2e/run.mjs http://localhost:15150/ journeys computers`. `CHANNEL=chrome` or
 `CHANNEL=msedge` in front plays in the browser that is installed, and `ENGINE=webkit` in
 [Safari's relative](docs/device-tests.md#in-safaris-relative). In PowerShell: `$env:ENGINE='webkit'; npm run test:e2e`.
 `npm start -- --practice` lets you play yourself where the stories about the controls take place, and keeps nothing of what
@@ -141,7 +141,7 @@ want to change one of those.
 **See what you did.** With `npm run dev` running:
 
 ```bash
-node tools/shot.mjs "http://localhost:7780/#realm:meadow" target/shot.png 6 phone
+node tools/shot.mjs "http://localhost:15153/#realm:meadow" target/shot.png 6 phone
 ```
 
 This opens a Realm for six seconds, saves a picture, and prints the frame rate, the number of draw calls and any
@@ -152,7 +152,7 @@ rates: the page draws fewer pixels to hold its frame rate, and other programs di
 The next command shows one Realm several times in one picture: at another hour, in other weather, from above.
 
 ```bash
-node tools/sheet.mjs http://localhost:7780/ meadow target/sheet.jpg phone "time=12" "time=18.5 weather=rain" "at=0,1,0 tilt=-40 zoom=60"
+node tools/sheet.mjs http://localhost:15153/ meadow target/sheet.jpg phone "time=12" "time=18.5 weather=rain" "at=0,1,0 tilt=-40 zoom=60"
 ```
 
 The comment at the top of each tool says what else it can do. These can be added to an address, before the `#`:
@@ -176,7 +176,7 @@ that no longer exist, but not a step that has become wrong.
 **Try it with a crowd.** This sends twenty test players to a Realm for ten seconds and reports how they fared:
 
 ```bash
-npm run realms -- bots ws://localhost:7777/ws/meadow 20 10
+npm run realms -- bots ws://localhost:15150/ws/meadow 20 10
 ```
 
 **Try hosting without your own key and Realms.** `npm run host` uses the key in your home folder, saves what visitors build

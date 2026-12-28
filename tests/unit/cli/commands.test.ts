@@ -471,8 +471,8 @@ describe('a mistake', () => {
     [['dance'], 'There is no command "dance". See: npm run realms -- help'],
     [['toString'], 'There is no command "toString". See: npm run realms -- help'],
     [
-      ['serve', '7778'],
-      '"7778" is not expected here.\nUsage: npm start -- [--lan] [--port n] [--no-open] [--practice]',
+      ['serve', '15151'],
+      '"15151" is not expected here.\nUsage: npm start -- [--lan] [--port n] [--no-open] [--practice]',
     ],
     [['serve', '--port', '99999'], '99999 is not a port. Choose a number from 1 to 65535.'],
     [['relay', 'abc'], 'abc is not a port. Choose a number from 1 to 65535.'],

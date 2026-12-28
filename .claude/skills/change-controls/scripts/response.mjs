@@ -5,7 +5,7 @@
  *   node .claude/skills/change-controls/scripts/response.mjs [site]
  *
  * It counts from the moment at which the browser has the touch until the end of the first picture in which the view, the
- * place or the height has changed. The site is http://localhost:7777/ if you name none. Take the page that players get:
+ * place or the height has changed. The site is http://localhost:15150/ if you name none. Take the page that players get:
  * the one of `npm run dev` is slower. SLOW=4 in front makes the processor four times slower, as in a weak phone, and
  * GPU=fast takes the strong graphics card. A real phone adds the time of its glass and its screen.
  */
@@ -15,7 +15,7 @@ import { Player } from '../../../../tests/e2e/player.mjs'
 import { needSite } from '../../../../tools/browser.mjs'
 
 const TIMES = 24
-const start = process.argv[2] ?? 'http://localhost:7777/'
+const start = process.argv[2] ?? 'http://localhost:15150/'
 await needSite(start)
 
 /** Runs in the page: gets ready to time the next event of this type, until this has changed. */

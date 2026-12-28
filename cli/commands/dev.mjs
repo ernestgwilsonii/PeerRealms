@@ -8,7 +8,7 @@ import { needPort, startServer, waitFor } from '../lib/server.mjs'
 
 export const usage = 'npm run dev -- [--lan] [--port n] [--no-open]'
 export const about = 'play and edit; everything reloads by itself'
-export const takes = { lan: false, open: true, port: 7780 }
+export const takes = { lan: false, open: true, port: 15153 }
 
 /** What the rules and the central server are compiled from. */
 const rustParts = ['crates', 'Cargo.toml', 'Cargo.lock'].map(part => join(root, part))

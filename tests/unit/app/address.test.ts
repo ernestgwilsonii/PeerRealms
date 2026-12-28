@@ -4,10 +4,10 @@ import '../../helpers/core.ts'
 
 const KEY = 'AbCdEfGhIjKlMnOpQrStUv'
 const garden = `p2p:garden~${KEY}`
-beforeEach(() => vi.stubGlobal('location', new URL('http://localhost:7780/')))
+beforeEach(() => vi.stubGlobal('location', new URL('http://localhost:15153/')))
 
 describe('what people type or paste', () => {
-  test.each(['realm:neon', garden, 'wss://example.org/ws/plaza', 'ws://192.168.1.20:7777/ws/plaza'])(
+  test.each(['realm:neon', garden, 'wss://example.org/ws/plaza', 'ws://192.168.1.20:15150/ws/plaza'])(
     '%s is an address already',
     address => {
       expect(parseAddress(address)).toBe(address)
@@ -16,9 +16,9 @@ describe('what people type or paste', () => {
 
   test.each([
     ['an invite link', `https://ann.github.io/PeerRealms/#${garden}`, garden],
-    ['a link to this site', 'http://localhost:7780/?quality=low#realm:meadow', 'realm:meadow'],
+    ['a link to this site', 'http://localhost:15153/?quality=low#realm:meadow', 'realm:meadow'],
     ["a link to a friend's server", 'https://ann.example/#realm:meadow', 'wss://ann.example/ws/meadow'],
-    ['a link to a server on your Wi-Fi', 'http://192.168.1.20:7777/#realm:x', 'ws://192.168.1.20:7777/ws/x'],
+    ['a link to a server on your Wi-Fi', 'http://192.168.1.20:15150/#realm:x', 'ws://192.168.1.20:15150/ws/x'],
     ['the end of a link', '#realm:meadow', 'realm:meadow'],
     ['spaces and a line break around it', `  ${garden}\n`, garden],
     ['a link that a chat app has encoded', `https://example.org/#p2p%3Agarden%7E${KEY}`, garden],
@@ -64,7 +64,7 @@ describe('an address on a server', () => {
   test.each([
     ['wss://far.example/ws/garden', 'far.example', 'wss://far.example/ws/garden'],
     ['wss://FAR.example:443/ws/garden', 'far.example', 'wss://far.example/ws/garden'],
-    ['ws://192.168.1.20:7777/ws/garden', '192.168.1.20:7777', 'ws://192.168.1.20:7777/ws/garden'],
+    ['ws://192.168.1.20:15150/ws/garden', '192.168.1.20:15150', 'ws://192.168.1.20:15150/ws/garden'],
   ])('%s is on %s', (address, host, href) => expect(onServer(address)).toMatchObject({ host, href }))
 
   test.each([garden, 'realm:meadow', 'mine:meadow', 'https://far.example/ws/garden', 'wss://', 'garden', ''])(

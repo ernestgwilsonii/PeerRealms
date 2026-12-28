@@ -82,32 +82,32 @@ async function run(name: string, ...typed: string[]) {
   return computer.started
 }
 /** With --proxy the server also answers under other names than localhost, for a tunnel or for Vite. */
-const server = (bind: string, more = '', port = 7777) =>
+const server = (bind: string, more = '', port = 15150) =>
   `server --bind ${bind} --port ${port} --realms ${realmsDir}${more}`
 /** The page that reloads as you save, and where it finds that server. */
-const vite = (port = 7780) => `PEERREALMS_SERVER=http://127.0.0.1:${port - 3} vite.js --port ${port}`
+const vite = (port = 15153) => `PEERREALMS_SERVER=http://127.0.0.1:${port - 3} vite.js --port ${port}`
 
 describe('who gets in', () => {
   it('to "npm start" is this computer only, and your Wi-Fi with --lan', async () => {
-    expect(await run('serve')).toEqual([server('127.0.0.1'), 'browser http://localhost:7777/'])
+    expect(await run('serve')).toEqual([server('127.0.0.1'), 'browser http://localhost:15150/'])
     expect(await run('serve', '--lan', '--no-open')).toEqual([server('0.0.0.0')])
   })
 
   it('to "npm run dev" is this computer only, and your Wi-Fi with --lan, through Vite', async () => {
-    expect(await run('dev')).toEqual([server('127.0.0.1'), vite(), 'browser http://localhost:7780/'])
+    expect(await run('dev')).toEqual([server('127.0.0.1'), vite(), 'browser http://localhost:15153/'])
     expect(await run('dev', '--lan', '--no-open')).toEqual([server('127.0.0.1', ' --proxy'), `${vite()} --host`])
   })
 
   it('to "npm run dev" is the same without Rust, and the page hears of no server', async () => {
     computer.rust = false
-    expect(await run('dev', '--no-open')).toEqual(['vite.js --port 7780'])
-    expect(await run('dev', '--lan', '--no-open')).toEqual(['vite.js --port 7780 --host'])
+    expect(await run('dev', '--no-open')).toEqual(['vite.js --port 15153'])
+    expect(await run('dev', '--lan', '--no-open')).toEqual(['vite.js --port 15153 --host'])
   })
 
   it('to a shared link is whoever has it, but nobody beside the tunnel', async () => {
     const [behind, tunnel] = await run('share')
     expect(behind).toBe(server('127.0.0.1', ' --proxy'))
-    expect(tunnel).toMatch(/^cloudflared tunnel .* --url http:\/\/127\.0\.0\.1:7777$/)
+    expect(tunnel).toMatch(/^cloudflared tunnel .* --url http:\/\/127\.0\.0\.1:15150$/)
     // Without settings of its own it would open a tunnel that is already set up here, for something else.
     const settings = join(home, '.peerrealms', 'quick-tunnel.yml')
     expect(tunnel).toContain(` --config ${settings} `)
@@ -116,13 +116,13 @@ describe('who gets in', () => {
 })
 
 it('"npm run dev" can run several times, for a copy each, and every page finds its own server', async () => {
-  expect(await run('dev', '--port', '7860')).toEqual([
-    server('127.0.0.1', '', 7857),
-    vite(7860),
-    'browser http://localhost:7860/',
+  expect(await run('dev', '--port', '15180')).toEqual([
+    server('127.0.0.1', '', 15177),
+    vite(15180),
+    'browser http://localhost:15180/',
   ])
   expect(computer.tried[0].advice).toBe(
-    'Stop that one, or, if it does not run in this folder, start on another port: npm run dev -- --port 7880',
+    'Stop that one, or, if it does not run in this folder, start on another port: npm run dev -- --port 15200',
   )
 })
 
@@ -136,7 +136,7 @@ it('a relay for this computer only tries its port nowhere else, or the firewall 
 
 it('"npm start -- --lan" on a taken port tells you how to let phones in on another one', async () => {
   await run('serve', '--lan')
-  expect(computer.tried).toMatchObject([{ advice: 'To start on another port: npm start -- --lan --port 7778' }])
+  expect(computer.tried).toMatchObject([{ advice: 'To start on another port: npm start -- --lan --port 15151' }])
 })
 
 describe('the link that "share" shows', () => {
@@ -178,21 +178,21 @@ it('"npm start -- --practice" plays on copies as well', async () => {
   const [start, folder] = behind.split(' --realms ')
   const copied = readdirSync(folder)
   for (const [event, clean] of listen.mock.calls) if (event === 'exit') clean()
-  expect(start).toBe('server --bind 0.0.0.0 --port 7777')
+  expect(start).toBe('server --bind 0.0.0.0 --port 15150')
   expect(folder).not.toBe(realmsDir)
   expect(copied).toEqual([...readdirSync(realmsDir), ...readdirSync('tests/fixtures/realms')].sort())
   expect(existsSync(folder)).toBe(false)
   expect(computer.tried).toMatchObject([
-    { advice: 'To start on another port: npm start -- --lan --practice --port 7778' },
+    { advice: 'To start on another port: npm start -- --lan --practice --port 15151' },
   ])
 })
 
 describe('a taken port is found before anything is built, which can take minutes', () => {
   it.each([
-    ['serve', 7777],
-    ['share', 7777],
-    ['dev', 7777],
-    ['dev', 7780],
+    ['serve', 15150],
+    ['share', 15150],
+    ['dev', 15150],
+    ['dev', 15153],
     ['test', 7799],
   ])('by %s, which needs %i', async (name, port) => {
     computer.taken = port

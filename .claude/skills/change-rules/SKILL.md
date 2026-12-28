@@ -22,7 +22,7 @@ use [change-looks](../change-looks/SKILL.md), for keys and buttons [change-contr
    between them.
 3. **Change the rule.** Run the tests with a word in their name, then all of them, without the word:
    `cargo test -p peerrealms-core --lib jump`. The first time takes minutes, later ones seconds.
-4. **See it.** Run `npm run dev -- --no-open` in the background and give the person http://localhost:7780. How you look
+4. **See it.** Run `npm run dev -- --no-open` in the background and give the person http://localhost:15153. How you look
    yourself is in [run-peerrealms](../run-peerrealms/SKILL.md). Every saved `.rs` file is compiled: `The new rules are
    running.` means that the open page has them too, `The old rules stay.` that it failed.
 5. **Finish.** Stop `npm run dev`, which leaves only a quick core in `web/core`. Then, in this order, because any change

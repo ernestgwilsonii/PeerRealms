@@ -96,8 +96,8 @@ you when a TURN server refuses its password.
 
    ```bash
    npm run build:web
-   npx vite preview --base /sub/ --port 7810     # in the background. Git Bash needs MSYS_NO_PATHCONV=1 in front
-   node .claude/skills/run-peerrealms/scripts/wave.mjs http://localhost:7810/sub/
+   npx vite preview --base /sub/ --port 15160     # in the background. Git Bash needs MSYS_NO_PATHCONV=1 in front
+   node .claude/skills/run-peerrealms/scripts/wave.mjs http://localhost:15160/sub/
    ```
 
 3. When the page is online, and not before, write its address into `page` in `web/public/network.json`. From then on
@@ -110,7 +110,7 @@ you when a TURN server refuses its password.
    visitors build. Then start it:
 
    ```bash
-   PEERREALMS_ADMIN='...' target/release/peerrealms-server --proxy --port 7777 --realms ../my-realms
+   PEERREALMS_ADMIN='...' target/release/peerrealms-server --proxy --port 15150 --realms ../my-realms
    ```
 
    In PowerShell put `$env:PEERREALMS_ADMIN = '...';` in front instead. In the place of the three dots comes a new

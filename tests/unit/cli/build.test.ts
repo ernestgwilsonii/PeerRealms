@@ -74,7 +74,7 @@ describe('"npm run build", after somebody has changed a Realm', () => {
   it('makes a page that works at any address, also below a path as on GitHub Pages', () => {
     const named = [...project.read('web/dist/index.html').matchAll(/ (?:src|href)="([^":]+)"/g)].map(m => m[1])
     expect(named).toContainEqual(expect.stringMatching(/\.js$/))
-    for (const site of ['http://localhost:7777/', 'https://ann.github.io/PeerRealms/'])
+    for (const site of ['http://localhost:15150/', 'https://ann.github.io/PeerRealms/'])
       for (const address of named) {
         const file = new URL(address, site).href.replace(site, '')
         expect(existsSync(join(project.folder, 'web/dist', file)), file).toBe(true)

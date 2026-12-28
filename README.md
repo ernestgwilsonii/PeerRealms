@@ -79,7 +79,7 @@ npm ci
 npm start
 ```
 
-Your browser opens http://localhost:7777. Type a name, choose a character and pick a Realm. Press Ctrl+C in the terminal
+Your browser opens http://localhost:15150. Type a name, choose a character and pick a Realm. Press Ctrl+C in the terminal
 to stop. To get a newer version later, stop it first, then type `git pull`, `npm ci` and `npm start`.
 
 These commands work in Command Prompt, PowerShell and any Mac or Linux terminal. If PowerShell says that running scripts is
@@ -185,7 +185,7 @@ npm run realms -- share        # a temporary public https link; needs cloudflare
 - `share` uses a free [Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
   and stops when you press Ctrl+C. While it runs, anyone with the link can come in.
 - To run your own server for good, build it with `npm run build` and start
-  `target/release/peerrealms-server --proxy --port 7777` from the project folder (in Command Prompt with backslashes),
+  `target/release/peerrealms-server --proxy --port 15150` from the project folder (in Command Prompt with backslashes),
   behind a web server on the same computer that adds https and passes WebSockets on. nginx needs
   [extra lines](https://nginx.org/en/docs/http/websocket.html) for that. Give it a host name of its own, because it does not
   work in a subfolder. `--help` lists the options.
@@ -307,7 +307,7 @@ A skill is a text to read. Some have small scripts beside them, but no skill run
 ## Develop
 
 ```bash
-npm run dev            # http://localhost:7780, reloads as you save
+npm run dev            # http://localhost:15153, reloads as you save
 npm run check          # style, types and unit tests, in about half a minute
 ```
 
@@ -343,7 +343,7 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | PowerShell: "running scripts is disabled"             | Use Command Prompt, or type `npm.cmd` instead of `npm`                                                                                    |
 | `npm start` says that PeerRealms is already running   | Open the address in the message, or stop the other one with Ctrl+C in its window                                                          |
-| `npm start` says that a port is taken                 | Another program uses 7777. Close it, or use `npm start -- --port 7800`                                                                    |
+| `npm start` says that a port is taken                 | Another program uses 15150. Close it, or use `npm start -- --port 15160`                                                                  |
 | Rust says that a linker was not found                 | It needs the C tools of your system. Ubuntu and Debian: `sudo apt install build-essential`. Mac: `xcode-select --install`. Windows: the Visual Studio C++ build tools, which the installer of Rust offers |
 | A phone on your Wi-Fi cannot open the page            | Use `npm start -- --lan`, allow the server in your firewall for private networks, and check that the phone is on the same Wi-Fi           |
 | **Create** works, but inviting friends does not, on a phone | The page was opened with http. Peer-to-peer links need https: use the [public page][page], or [put your own online](#put-the-page-online)  |

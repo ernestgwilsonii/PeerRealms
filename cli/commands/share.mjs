@@ -9,7 +9,7 @@ import { needPort, startServer } from '../lib/server.mjs'
 
 export const usage = 'npm run realms -- share [--port n]'
 export const about = 'the same, on a temporary public https link with a QR code'
-export const takes = { port: 7777 }
+export const takes = { port: 15150 }
 
 export default async function share({ port }) {
   if (!hasRust()) throw new Problem('A public link leads to the central server, and that needs Rust: https://rustup.rs')

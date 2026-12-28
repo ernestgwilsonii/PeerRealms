@@ -16,7 +16,7 @@ Type all commands in the project folder. Ask before you install anything: Node.j
    npm start -- --no-open
    ```
 
-3. Wait until its output says `On this computer:  http://localhost:7777/`, or until it ends and its last lines say why.
+3. Wait until its output says `On this computer:  http://localhost:15150/`, or until it ends and its last lines say why.
    With Rust on the computer the first start compiles for some minutes. Do not look for the word `error` meanwhile:
    names of packages contain it.
 4. Give the person the link and the first steps: type a name, pick a Realm, walk with W A S D, click on the picture to
@@ -26,15 +26,15 @@ Type all commands in the project folder. Ask before you install anything: Node.j
    [host-realms](../host-realms/SKILL.md).
 
 **The port is taken.** If the message says `PeerRealms is already running`, give the person the address in it, and do not
-stop that game, because somebody may be in it. If another program has the port: `npm start -- --no-open --port 7810`.
+stop that game, because somebody may be in it. If another program has the port: `npm start -- --no-open --port 15160`.
 
 **To try the controls, or to build without a trace.** `npm start -- --practice --no-open` plays on copies of the Realms and
 throws them away at the end. It has one more, "Practice Ground", with a marked floor, a PeerGate, a low roof and cars. It
 needs Rust.
 
 **You are changing the code.** Stop `npm start`, use `npm run dev -- --no-open` and wait for `Ctrl+C stops.` Changes
-show by themselves at http://localhost:7780/ (127.0.0.1 may not answer). http://localhost:7777/ keeps the last build. If
-somebody else uses one of these two ports, add `--port 7860`: it moves both, the server to 7857.
+show by themselves at http://localhost:15153/ (127.0.0.1 may not answer). http://localhost:15150/ keeps the last build. If
+somebody else uses one of these two ports, add `--port 15180`: it moves both, the server to 15177.
 
 ## Stop
 
@@ -52,7 +52,7 @@ has the same words: if you end only that one, the game goes on.
 ## Take a picture
 
 ```bash
-node tools/shot.mjs "http://localhost:7777/#realm:snow" target/snow.png 6 phone
+node tools/shot.mjs "http://localhost:15150/#realm:snow" target/snow.png 6 phone
 ```
 
 Look at the picture before you say anything about it. Git ignores `target/`, so pictures and scripts can stay there.
@@ -69,7 +69,7 @@ Look at the picture before you say anything about it. Git ignores `target/`, so 
 text out. Each wish in quotes is one picture, and all of them come into one file:
 
 ```bash
-node tools/sheet.mjs http://localhost:7777/ snow target/sheet.jpg phone "time=18" "time=18.5" "at=0,1,0 tilt=-40 zoom=60"
+node tools/sheet.mjs http://localhost:15150/ snow target/sheet.jpg phone "time=18" "time=18.5" "at=0,1,0 tilt=-40 zoom=60"
 ```
 
 - `time=18` is sunset, or a grey day under clouds, and `time=18.5` night, with the lamps lit.
@@ -97,7 +97,7 @@ Save this as `target/car.mjs` and run `node target/car.mjs`:
 ```js
 import { Player } from '../tests/e2e/player.mjs'
 
-const site = 'http://localhost:7777/?quality=medium'
+const site = 'http://localhost:15150/?quality=medium'
 const ann = await Player.open(site, 'Ann', 'realm:stunts')
 try {
   console.log('inside', await ann.arrives('Stunt Yard')) // the title here, the name of the file above
@@ -114,7 +114,7 @@ try {
 Two people at once, one waving to the other, with or without a central server:
 
 ```bash
-node .claude/skills/run-peerrealms/scripts/wave.mjs http://localhost:7777/
+node .claude/skills/run-peerrealms/scripts/wave.mjs http://localhost:15150/
 ```
 
 Then look at `target/wave.png`. For anything else that needs two people, copy from [the script](scripts/wave.mjs).

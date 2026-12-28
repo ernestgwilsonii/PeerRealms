@@ -111,7 +111,7 @@ describe('a Realm file that somebody saves', () => {
 
   it.each([
     ['is loaded by the page, as there is no central server that would send it', ''],
-    ['is left to the central server', 'http://127.0.0.1:7777'],
+    ['is left to the central server', 'http://127.0.0.1:15150'],
   ])('%s', async (_, central) => {
     vi.stubEnv('PEERREALMS_SERVER', central)
     const server = { middlewareMode: true, ws: false, watch: { usePolling: true, interval: 20 } } as const
@@ -192,8 +192,8 @@ describe('"npm run dev"', () => {
     expect(['127.0.0.1', '::1']).toContain(address)
   })
 
-  it('is at port 7780 and never moves to the next one, where you would not look for the page', async () => {
-    expect(config.server!.port).toBe(7780)
+  it('is at port 15153 and never moves to the next one, where you would not look for the page', async () => {
+    expect(config.server!.port).toBe(15153)
     const port = await listen(createServer())
     await expect(open({ port, host: '127.0.0.1' })).rejects.toThrow(`Port ${port} is already in use`)
   })
