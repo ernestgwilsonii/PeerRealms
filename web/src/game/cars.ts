@@ -16,12 +16,15 @@ const SPORT: Spot3[] = [
   [-0.98, RADIUS, 1.314],
   [0.98, RADIUS, 1.314],
 ]
-/** Where the hips go: driver first. The sports car seats its driver in the middle. */
+/**
+ * Where the hips go: driver first. The sports car seats its driver in the middle. The second one gets out on the
+ * right and the others on the left, see car.rs, so nobody has to climb over anybody.
+ */
 const seats: Record<string, Spot3[]> = {
   sport: [
     [0, 0.27, -0.45],
-    [-0.5, 0.27, 0.12],
     [0.5, 0.27, 0.12],
+    [-0.5, 0.27, 0.12],
   ],
   sedan: [
     [-0.38, 0.36, 0],
@@ -40,6 +43,7 @@ const seats: Record<string, Spot3[]> = {
   ],
 }
 seats.taxi = seats.sedan
+const names: Record<string, string> = { sport: 'Sports car', sedan: 'Sedan', suv: 'SUV', taxi: 'Taxi', van: 'Van' }
 const paints = ['#b3121d', '#0f4c9c', '#d8dade', '#15181d', '#d99a0b', '#0d6b4f']
 export const bodies = ['sport', 'sedan', 'suv', 'taxi', 'van']
 
@@ -75,6 +79,15 @@ export class Car {
     )
     this.last.copy(this.group.position)
     this.yaw = this.heading()
+  }
+
+  get name() {
+    return names[this.style]
+  }
+
+  /** What people call each seat. The one who drives has the first. */
+  get seatNames() {
+    return ['driver seat', ...(this.style === 'sport' ? ['right seat', 'left seat'] : ['passenger seat', 'back seat'])]
   }
 
   seat(n: number) {

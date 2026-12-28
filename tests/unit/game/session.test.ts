@@ -154,7 +154,12 @@ test('getting into a car puts you behind its wheel, and it goes where you steer'
   const [there, here] = [ben, ann].map(v => v.session.objects.cars.get('car')!.group.position)
   expect(here.z).toBeLessThan(-6)
   expect(there.z).toBeLessThan(-6)
-  // Nobody jumps out of a car that drives. So off the gas, and the brake.
+  // Nobody jumps out of a car that drives.
+  ann.session.send({ t: 'use' })
+  await realm.pass(0.5)
+  expect(ann.session.driving?.seat).toBe(0)
+  expect(ann.told).toContainEqual(['note', 'Slow down to get out'])
+  // Off the gas, and the handbrake.
   Object.assign(ann.keys, { z: 0, buttons: 1 })
   await realm.pass(3)
   ann.session.send({ t: 'use' })

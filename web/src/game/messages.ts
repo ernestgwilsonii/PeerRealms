@@ -7,7 +7,16 @@ import { clean_text } from '../../core/peerrealms_core.js'
 import type { PlayerInfo } from './types.ts'
 
 export type FromHost =
-  | { t: 'welcome'; id: number; realm: string; players: PlayerInfo[]; orbsDown: string[]; canBuild: boolean }
+  | {
+      t: 'welcome'
+      id: number
+      realm: string
+      players: PlayerInfo[]
+      orbsDown: string[]
+      canBuild: boolean
+      /** What the host understands besides the oldest messages. Empty when it is an older one. */
+      can: string[]
+    }
   | { t: 'join'; p: PlayerInfo }
   | { t: 'leave'; id: number }
   | { t: 'chat'; id: number; text: string }
@@ -16,7 +25,15 @@ export type FromHost =
   | { t: 'del'; id: string }
   | { t: 'orb'; id: string; up: boolean; by: number; score: number }
   | { t: 'pong'; at: number }
+  /** To a question of ours that had this number. `why` when the answer is no. */
+  | { t: 'answer'; request: number; why?: Refusal }
+  /** Somebody in this car, by its slot, sounds the horn. */
+  | { t: 'horn'; car: number }
   | { t: 'reload' | 'bye'; text: string }
+
+/** Why a host says no. */
+const refusals = ['taken', 'far', 'moving', 'blocked', 'gone'] as const
+export type Refusal = (typeof refusals)[number]
 
 const number = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0)
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
@@ -62,6 +79,7 @@ export function read(json: string): FromHost | undefined {
         players: list(m.players).flatMap(p => player(p) ?? []),
         orbsDown: list(m.orbsDown).filter(id => typeof id === 'string'),
         canBuild: m.canBuild === true,
+        can: list(m.can).filter(what => typeof what === 'string'),
       }
     case 'join': {
       const p = player(m.p)
@@ -87,6 +105,14 @@ export function read(json: string): FromHost | undefined {
         : undefined
     case 'pong':
       return Number.isFinite(m.at) ? { t: m.t, at: m.at as number } : undefined
+    case 'answer': {
+      const { ok, why } = m
+      const answer = { t: m.t, request: number(m.request) } as const
+      // A reason that we do not know, from a newer host, still means no.
+      return ok === true ? answer : { ...answer, why: refusals.find(r => r === why) ?? 'gone' }
+    }
+    case 'horn':
+      return { t: m.t, car: number(m.car) }
     case 'reload':
       return { t: m.t, text: words(m.text, 200) || 'This realm was updated' }
     case 'bye':

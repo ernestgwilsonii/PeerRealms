@@ -7,11 +7,11 @@ import { hint } from '../../../web/src/app/hud.ts'
 import { remember, savedRealm, savedRealms, saveRealm, settle, store } from '../../../web/src/app/store.ts'
 import type { Travel } from '../../../web/src/app/travel.ts'
 import { person } from '../../../web/src/game/avatars.ts'
-import { Controls } from '../../../web/src/game/controls.ts'
+import type { Controls } from '../../../web/src/input/controls.ts'
 import { defaultNetwork, linkTo } from '../../../web/src/net/p2p.ts'
 import { biomes, newRealm } from '../../../web/src/shared/new-realm.ts'
 import { core } from '../../helpers/core.ts'
-import { openPage, siteFiles } from './setup.ts'
+import { controlsOfPage, openPage, siteFiles, walking } from './setup.ts'
 
 // Models never load here, so say that yours has arrived.
 vi.mock(import('../../../web/src/game/avatars.ts'), async original => ({ ...(await original()), person: vi.fn() }))
@@ -31,7 +31,7 @@ beforeEach(() => {
   went = []
   const enter = async (address: string) => void went.push(address)
   travel = { enter, hasServer: false, hasGuests: false, network: defaultNetwork }
-  controls = new Controls($('view'))
+  controls = controlsOfPage()
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -291,12 +291,15 @@ describe('the big button', () => {
   test('takes you back to the realm you are in', () => {
     const home = start()
     walkIn('Garden')
-    controls.keys.add('KeyW')
+    controls.situation = () => ({ ...walking, menu: home.isOpen })
+    controls.refresh()
+    dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))
+    expect(controls.intents.holds('forward')).toBe(true)
     home.open()
     expect($('hud').hidden).toBe(true)
     // You do not walk on while you read.
     expect(controls.enabled).toBe(false)
-    expect(controls.keys.size).toBe(0)
+    expect(controls.intents.holds('forward')).toBe(false)
     expect(button()).toBe('Back to Garden')
     $('resume').click()
     expect($('home').hidden).toBe(true)
@@ -471,6 +474,7 @@ describe('settings', () => {
   })
 
   test('graphics follow your choice, or what this device was found to hold', () => {
+    vi.useFakeTimers()
     const reload = vi.spyOn(location, 'reload').mockImplementation(() => {})
     const choose = (level: string) => {
       field('graphics').value = level
@@ -478,13 +482,21 @@ describe('settings', () => {
     }
     store.set('quality-auto', 'low')
     start()
-    choose('high')
+    // A gamepad goes through all of them, and the page must not start again on the way.
+    for (const level of ['low', 'medium', 'high']) {
+      choose(level)
+      vi.advanceTimersByTime(300)
+    }
+    expect(reload).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
+    expect(reload).toHaveBeenCalledOnce()
     expect(store.get('quality')).toBe('high')
     expect(store.get('quality-auto')).toBe('')
     openPage()
     start()
     expect(field('graphics').value).toBe('high')
     choose('')
+    vi.advanceTimersByTime(1000)
     expect(store.keys()).not.toContain('quality')
     expect(reload).toHaveBeenCalledTimes(2)
   })

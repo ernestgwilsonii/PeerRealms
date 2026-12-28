@@ -49,7 +49,14 @@ vi.mock(import('../../../cli/lib/server.mjs'), async original => ({
     if (port === computer.taken) throw new Error('taken')
   },
 }))
-vi.mock('playwright', () => ({ chromium: { executablePath: () => process.execPath } }))
+// Nobody knows whether the page has been built here.
+vi.mock(import('../../../cli/lib/practice.mjs'), async original => ({
+  ...(await original()),
+  practicePage: () => 'page',
+}))
+vi.mock('playwright', () => ({
+  chromium: { name: () => 'chromium', launch() {}, executablePath: () => process.execPath },
+}))
 vi.mock('qrcode', () => ({ default: { toString: async (link: string) => `QR code of ${link}` } }))
 // "npm run dev" copies the server, and then looks after the Rust code for ever.
 vi.mock(import('node:fs'), async original => ({ ...(await original()), copyFileSync() {} }))
@@ -160,12 +167,29 @@ it('the browser tests build in a copy of your Realms, and throw it away', async 
   const [behind, players] = await run('test', 'cars')
   const [start, folder] = behind.split(' --realms ')
   const copied = readdirSync(folder)
+  const grounds = readdirSync('tests/e2e/stories').map(story => `practice-${story.replace('.mjs', '.json')}`)
   // The command ends.
   for (const [event, clean] of listen.mock.calls) if (event === 'exit') clean()
   expect([start, players]).toEqual(['server --bind 127.0.0.1 --port 7799', 'run.mjs http://127.0.0.1:7799/ cars'])
   expect(folder).not.toBe(realmsDir)
-  expect(copied).toEqual(readdirSync(realmsDir))
+  // With those that only the tests have, and a practice ground for each story.
+  expect(copied).toEqual([...readdirSync(realmsDir), ...readdirSync('tests/fixtures/realms'), ...grounds].sort())
   expect(existsSync(folder)).toBe(false)
+})
+
+it('"npm start -- --practice" plays on copies as well, on a page of its own', async () => {
+  const listen = vi.spyOn(process, 'on')
+  const [behind] = await run('serve', '--lan', '--practice', '--no-open')
+  const [start, folder, page] = behind.split(/ --realms | --web /)
+  const copied = readdirSync(folder)
+  for (const [event, clean] of listen.mock.calls) if (event === 'exit') clean()
+  expect([start, page]).toEqual(['server --bind 0.0.0.0 --port 7777', 'page'])
+  expect(folder).not.toBe(realmsDir)
+  expect(copied).toEqual([...readdirSync(realmsDir), ...readdirSync('tests/fixtures/realms')].sort())
+  expect(existsSync(folder)).toBe(false)
+  expect(computer.tried).toMatchObject([
+    { advice: 'To start on another port: npm start -- --lan --practice --port 7778' },
+  ])
 })
 
 describe('a taken port is found before anything is built, which can take minutes', () => {

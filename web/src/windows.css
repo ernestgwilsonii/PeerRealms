@@ -1,0 +1,418 @@
+/* Lists and settings over the game, and the diagnostics. */
+
+#sheet,
+#settings {
+  padding: 0;
+  max-height: none;
+  overflow: hidden;
+  flex-direction: column;
+}
+#sheet[open],
+#settings[open] {
+  display: flex;
+}
+#sheet {
+  width: min(520px, calc(100vw - 1rem));
+  max-height: min(620px, calc(100dvh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+}
+#sheet:focus {
+  outline: 0;
+}
+#settings {
+  width: min(720px, calc(100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  height: min(780px, calc(100dvh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+}
+/* Near the thumbs on a phone. */
+@media (pointer: coarse) {
+  #sheet {
+    margin-bottom: 0.5rem;
+  }
+}
+:is(#sheet, #settings) header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1rem 0.5rem;
+}
+:is(#sheet, #settings) h2 {
+  margin: 0;
+}
+header button {
+  flex: none;
+}
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.2rem 1rem 0.6rem;
+  overflow-x: auto;
+  flex: none;
+  scrollbar-width: none;
+}
+.tabs button {
+  flex: none;
+  padding: 0.4rem 0.8rem;
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#sheet .note,
+#settings .note {
+  margin: 0;
+  padding: 0 1rem 0.6rem;
+  color: #ffd68a;
+}
+#sheet .note:empty,
+#settings .note:empty {
+  display: none;
+}
+#sheet .fine {
+  padding: 0 1rem 1rem;
+}
+.lines,
+.body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.2rem 1rem 1rem;
+}
+.lines {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 0.5rem;
+}
+/* A phone held sideways is low, but it has room for more than one column. */
+@media (max-height: 480px) and (min-width: 560px) {
+  #sheet {
+    width: min(760px, calc(100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  }
+  .lines {
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  }
+}
+.lines button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  text-align: left;
+  min-height: 48px;
+}
+.lines button[aria-pressed="true"] {
+  border-color: #a794ff;
+  box-shadow: inset 4px 0 0 #a794ff;
+}
+.lines button[aria-disabled="true"] {
+  border-style: dashed;
+  color: var(--dim);
+}
+.lines :is(span, small) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lines small {
+  grid-column: 1 / -1;
+  color: var(--dim);
+}
+.lines [data-color] span::before {
+  content: "";
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: 0.6em;
+  vertical-align: -0.25em;
+  border: 1px solid #ffffff80;
+  border-radius: 5px;
+  background: var(--c);
+}
+.lines kbd {
+  font: inherit;
+  font-size: 0.86rem;
+  color: var(--dim);
+}
+.body {
+  flex: 1;
+}
+.body > * {
+  margin: 0 0 1rem;
+}
+.body > button {
+  width: 100%;
+}
+.slide {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.2rem 1rem;
+}
+.slide > label {
+  font-size: 1rem;
+  color: var(--ink);
+}
+.slide > input {
+  grid-column: 1 / -1;
+}
+.body h3 {
+  font-size: 1rem;
+  margin: 1.4rem 0 0.5rem;
+}
+.choose {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.choose legend {
+  padding: 0 0 0.45rem;
+}
+.choose label {
+  position: relative;
+  flex: 1 1 7rem;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  color: var(--ink);
+  background: #262c3e;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  padding: 0.6rem;
+  min-height: 48px;
+  cursor: pointer;
+}
+.choose label:has(:checked) {
+  border-color: #a794ff;
+  box-shadow: inset 0 0 0 2px #a794ff;
+}
+.choose label:has(:focus-visible) {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.choose label input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.body label.check {
+  color: var(--ink);
+  font-size: 1rem;
+}
+.body label.check input {
+  flex: none;
+}
+.keys {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+.keys dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.keys dd button {
+  min-width: 48px;
+  padding: 0.3rem 0.6rem;
+}
+/* The little pictures of a phone. */
+.phone {
+  fill: #0000;
+  stroke: #a4abc0;
+  stroke-width: 5;
+}
+.phone.upright {
+  height: 132px;
+}
+.phone.sideways {
+  height: 72px;
+}
+.phone .glass {
+  fill: #0f121b;
+  stroke-width: 8;
+}
+.phone .walk {
+  fill: #a794ff40;
+  stroke: none;
+}
+.phone .stick {
+  fill: #a794ff;
+  stroke: none;
+}
+.phone .button {
+  fill: #4a5270;
+  stroke: none;
+}
+.phone text {
+  fill: #fff;
+  stroke: none;
+  font-size: 56px;
+}
+/* The two sticks of a gamepad, where they are, and how far they may move before that counts. */
+.sticks {
+  display: flex;
+  gap: 1rem;
+}
+.sticks div {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+.sticks div::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  width: var(--dead, 12px);
+  height: var(--dead, 12px);
+  margin: calc(var(--dead, 12px) / -2);
+  background: #3a4260;
+}
+.sticks div i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+.sticks div i.counts {
+  background: #fff;
+}
+
+/* Moving the buttons. How they look is in hud.css. Behind them is only the realm. */
+body:has(#editor[open]) :is(#home, #settings, #hud) {
+  visibility: hidden;
+}
+#editor {
+  inset: 0;
+  width: 100vw;
+  height: var(--screen);
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #10131c80;
+  overflow: hidden;
+  touch-action: var(--fingers, none);
+}
+#editor::backdrop {
+  background: none;
+}
+#editor button[data-slot] {
+  opacity: var(--solid, 0.85);
+  cursor: move;
+}
+#editor button[data-slot].chosen {
+  border-color: #a794ff;
+  box-shadow: 0 0 0 3px #a794ff80;
+}
+#editor button[data-slot].bad {
+  border: 3px dashed #ff8f8f;
+  background: #7a3040;
+}
+.zone {
+  position: absolute;
+  border: 2px dashed #ffffff40;
+  border-radius: 14px;
+  pointer-events: none;
+}
+.zone.walk {
+  background: #a794ff1c;
+  border-color: #a794ff90;
+}
+.zone.free {
+  background: #6fe3a01a;
+  border-color: #6fe3a070;
+}
+.panel {
+  position: absolute;
+  left: 50%;
+  top: calc(max(8px, env(safe-area-inset-top)) + 112px);
+  transform: translateX(-50%);
+  width: min(300px, calc(100vw - 1rem));
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+/* Sideways it goes above the stick, where no button is. */
+@media (max-height: 480px) {
+  .panel {
+    top: calc(max(8px, env(safe-area-inset-top)) + 56px);
+  }
+}
+.panel.low {
+  top: auto;
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + 8px);
+}
+.panel > p {
+  margin: 0;
+  font-size: 0.84rem;
+  min-height: 2.4em;
+}
+/* Out of the way while something is dragged. Only what it says about that stays readable. */
+.panel.faint {
+  background: none;
+  border-color: #0000;
+  pointer-events: none;
+}
+.panel.faint > :not(p) {
+  opacity: 0.2;
+}
+.panel.faint > p {
+  background: #10131ce0;
+  border-radius: 8px;
+  padding: 0.2rem 0.4rem;
+}
+.panel .row > * {
+  flex: 1;
+  padding: 0.3rem 0.5rem;
+  width: auto;
+}
+.panel button:disabled {
+  opacity: 0.4;
+}
+
+#debug {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#debug pre {
+  position: absolute;
+  left: max(6px, env(safe-area-inset-left));
+  top: 26%;
+  max-width: min(560px, 94vw);
+  margin: 0;
+  padding: 0.4rem;
+  white-space: pre-wrap;
+  font:
+    10px / 1.3 ui-monospace,
+    monospace;
+  color: #d8ffd8;
+  background: #000a;
+}
+#debug .zone.safe {
+  border-color: #ffd68a;
+}
+#debug .zone.button {
+  border-color: #ff8f8f;
+}
+#debug .zone.finger {
+  border-radius: 50%;
+  border: 3px solid #fff;
+}

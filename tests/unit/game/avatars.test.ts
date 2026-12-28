@@ -2,9 +2,10 @@
 /** People as you see them, yourself and others: which way they face, how they stand and sit, and what they do. */
 import * as THREE from 'three/webgpu'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { Avatar } from '../../../web/src/game/avatars.ts'
 import { levels } from '../../../web/src/game/quality.ts'
 import { core } from '../../helpers/core.ts'
-import { cameraAt, drawn, gameFiles, moves, online, openRealm, people, standIns, type Visit } from './setup.ts'
+import { arrive, cameraAt, drawn, gameFiles, moves, online, openRealm, people, standIns, type Visit } from './setup.ts'
 
 beforeEach(async () => {
   await standIns()
@@ -44,6 +45,11 @@ const faces = (who: THREE.Object3D) => {
 }
 /** How high somebody's hips are, in metres. */
 const hips = (who: THREE.Object3D) => who.getObjectByName('Bip01')!.getWorldPosition(new THREE.Vector3()).y
+/** The move that somebody's body is in. */
+const move = (who: THREE.Object3D) => {
+  const height = (hips(who) - who.position.y + core.stand_height()) * 100
+  return Object.keys(moves).find(m => Math.abs(moves[m] - height) < 0.5)
+}
 
 describe('which way people face', () => {
   test('is where they look when they arrive, and where they walk from then on', async () => {
@@ -112,17 +118,28 @@ test.each(['Wave', 'Dance', 'Cheer', 'Yes', 'No', 'Clap'].map((name, i) => [name
   'a gesture is what its key promises, for you and for everybody (%s)',
   async (name, gesture) => {
     const { realm, ann, ben } = await together()
-    /** The move that somebody's body is in. */
-    const move = (who: THREE.Object3D) => {
-      const height = (hips(who) - who.position.y + core.stand_height()) * 100
-      return Object.keys(moves).find(m => Math.abs(moves[m] - height) < 0.5)
-    }
     expect([move(people(ann)[0]), move(people(ben)[1])]).toEqual(['Idle', 'Idle'])
     ann.session.playEmote(gesture)
     await realm.pass(0.5)
     expect([move(people(ann)[0]), move(people(ben)[1])]).toEqual([name, name])
   },
 )
+
+// crouch.test.ts has the characters that can bend. The one here is all hips.
+test('whoever ducks stands or walks, and a body without legs stays upright instead of breaking', async () => {
+  const ann = new Avatar({ id: 1, name: 'Ann', color: '#ff8800', look: 'Female_Adult_01', score: 0 })
+  await arrive()
+  let z = 0
+  /** What the body does after half a second of this. */
+  const after = (anim: number, speed: number) => {
+    for (let i = 0; i < 30; i++) {
+      z += speed / 60
+      ann.update(1 / 60, 0, core.stand_height(), z, 0, anim, new THREE.Vector3(5, 2, z), false)
+    }
+    return move(ann.group)
+  }
+  expect([after(7, 0), after(8, 2.5), after(1, 2.5), after(0, 0)]).toEqual(['Idle', 'Walk', 'Jog', 'Idle'])
+})
 
 test('names float over others who are near, and never over yourself, on foot and in a car', async () => {
   const { ann, ben, getIn } = await together({ objects: [{ id: 'car', kind: 'car', pos: [2.5, 0.1, 0] }] })

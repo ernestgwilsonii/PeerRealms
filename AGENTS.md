@@ -13,6 +13,7 @@ another agent, read the one that fits before you start.
 - [make-realm](.claude/skills/make-realm/SKILL.md): make or change a Realm
 - [add-models](.claude/skills/add-models/SKILL.md): 3D models, characters and photo-scanned surfaces
 - [change-rules](.claude/skills/change-rules/SKILL.md): movement, cars, traffic, Realm files, messages
+- [change-controls](.claude/skills/change-controls/SKILL.md): keys, buttons on the screen, sticks, gamepads, settings
 - [change-looks](.claude/skills/change-looks/SKILL.md): light, weather, shapes, screens, sound, speed on phones
 - [verify](.claude/skills/verify/SKILL.md): prove that a change works, and write its test
 

@@ -13,7 +13,7 @@ browsers and Node.js, and to native code for the server.
 ```mermaid
 flowchart LR
   subgraph V["Visitor: a browser"]
-    P["Page (TypeScript, three.js)<br>draws, listens to keys and touch"]
+    P["Page (TypeScript, three.js)<br>draws, listens to fingers, keys and gamepads"]
     C["Core: Client<br>predicts, corrects, smooths"]
     P --- C
   end
@@ -174,6 +174,94 @@ standing.
 
 Things at rest are sent in turn, a tenth of them each time, so a lost packet or a late arrival always
 sorts itself out.
+
+## Controls
+
+Everything between a finger, a key or a stick and a step of the simulation is in `web/src/input`. What people see of it, the
+buttons, lists and windows, is in `web/src/app`. [controls.md](controls.md) is the guide for players.
+
+```mermaid
+flowchart LR
+  T["touch.ts<br>fingers"] --> I
+  K["keyboard.ts"] --> I
+  M["mouse.ts"] --> I
+  G["gamepad.ts"] --> I
+  A["actions.ts, bindings.ts<br>what each key means where"] -.-> I
+  I["intents.ts<br>who holds or pressed what"] --> C["controls.ts"]
+  T -- drags --> L["look.ts<br>the view"]
+  M -- movement --> L
+  C -- "sticks and arrow keys" --> L
+  C -- "for each step: where to, and buttons" --> S["Session, Client"]
+  I -- "once for each press" --> P["app/play.ts<br>lists, seats, building, horn"]
+```
+
+- **One list.** `actions.ts` has everything that a player can do: what it is called, where it works, what a Realm needs for
+  it, and the usual key, mouse button and gamepad button. The help, the settings, the hints, a test for keys that would do
+  two things at once and the tables in controls.md come from it.
+- **One situation at a time.** `context.ts` decides between walking, building, driving, riding along, a list, the chat, a
+  window, travelling and a hidden page. When it changes, everything that is held is let go of, and whatever is still down
+  means nothing until it is pressed again. `Intents.round` counts these changes. That is how a trigger never becomes a
+  pedal. Only from walking to building and back you walk on. While the answer about a seat is on its way, the Host sees to
+  it ([messages](#messages)).
+- **A finger keeps its role** from where it came down until it is lifted: the stick, the view or a button. All of them are
+  caught by `#play`, which is always there, so a button that disappears takes no finger with it. No button waits for a
+  `click`, because browsers send none for a second finger while the first one is down.
+- **A way is not a speed.** What a finger or the mouse has moved is added up and used once. Sticks and arrow keys are
+  multiplied by the time that has passed. So the view turns alike at every frame rate.
+- **One writer each.** What you do to look around turns the view through `look.ts` and nowhere else, and only
+  `Controls.read` tells the simulation where you go. Turning never moves you, and walking never turns you. Two helpers turn
+  the view besides: the camera behind a moving car (`RoadView` in `web/src/app/camera.ts`) and the choice **One thumb**
+  (`Controls.frame`). Both wait while you look around yourself.
+- **Buttons have reserved places.** `layout.ts` works them out from two corners, the one of the thumb that walks and the one
+  of the thumb that acts, so swapped sides are a mirror image. A place stays empty when its button has nothing to do. A
+  button does what it said when your finger came down, or nothing.
+- **Asking is not doing.** Getting into a car sends `sit` with a number of its own, and the page shows what the Host answers
+  ([messages](#messages)). `requests.ts` sends one request for one tap. What is within reach comes from `cars_near` in the
+  core for cars, walls included, and from `web/src/app/interact.ts` for PeerGates.
+- **Settings** are checked when they are read (`settings.ts`), because they may be old or broken. What makes no sense gets
+  its usual value.
+
+**Show what the controls are doing**, under **Comfort** in the settings, draws the areas and fingers over the game and writes
+beside it what came in, what became of it and what the simulation was told. `?debug` in the address does the same. Compare
+these three to see where something goes wrong.
+
+### Something new to do
+
+1. Give it an entry in `actions.ts`, and say in `does` in `web/src/app/play.ts` what happens. It is in the help and the
+   settings now, and in the list "Actions" if that is its way by touch. If not every Host can do it, it `needs` a name from
+   `Ability`, which also has to be in `today` and in what the Host says it can do.
+2. A button of its own needs its words in `buttonsFor` and its rank in `placesFor` (both in `web/src/app/buttons.ts`), and
+   its place in `layout.ts`.
+3. Let the tests say what is missing: `npx vitest run --project unit tests/unit/input tests/unit/app tests/unit/docs`.
+
+### What no Realm has yet
+
+Weapons, tools, things to carry, doors and containers do not exist in any Realm. The controls for them are ready and tested:
+move, aim and fire with two thumbs, reload, other ways to fire, a lamp or another tool with a button **Use** where Fire would
+be, a bag with groups, piles and quick slots, doors that open once for one tap. But as long as a Realm has nothing of this,
+nobody sees any of it, because a button that does nothing is worse than none.
+
+Not even the controls are there for a weapon on a car. It needs a situation of its own in `context.ts` and `actions.ts`, with
+keys and buttons that are no pedals.
+
+To add one, give `Controls.mechanics` an object of the type `Mechanics` ([mechanics.ts](../web/src/input/mechanics.ts)).
+[armoury.ts](../tests/fixtures/armoury.ts) is a small one for the tests, and the browser story `armoury` plays with it. The
+rules behind it belong into `crates/core`, with messages of their own, because only the Host may decide who hits, takes or
+loses something.
+
+| What | By touch | Keyboard and mouse | Gamepad |
+| ---- | -------- | ------------------ | ------- |
+| Fire, or use what you hold | Fire, and slide to aim | Left click or F | RT |
+| Aim | Aim | Right click or X | LT |
+| Reload | Reload | R | Y |
+| Previous weapon | The arrows beside the weapon | Wheel up or [ | LB |
+| Next weapon | The arrows beside the weapon | Wheel down or ] | RB |
+| Change how your weapon fires | Actions | Actions | Actions |
+| Second ability | Actions | B | D-pad Left |
+| What you carry | Bag | I | View |
+| Put down what is in your hands | Drop | G | D-pad Down |
+| Choose a quick slot | Actions | Actions | D-pad Right |
+| Quick slots 1 to 10 | | 1 to 9, and 0 | |
 
 ## A city from a few numbers
 

@@ -172,8 +172,10 @@ export class Visit {
       (what: string) =>
       (...how: unknown[]) =>
         void this.told.push([what, ...how])
-    const [chat, came, left, note, orb] = ['chat', 'came', 'left', 'note', 'orb'].map(hear)
-    session.events = { chat, came, left, note, orb }
+    const [chat, came, left, note, orb, answer, horn] = ['chat', 'came', 'left', 'note', 'orb', 'answer', 'horn'].map(
+      hear,
+    )
+    session.events = { chat, came, left, note, orb, answer, horn }
     session.onClosed = hear('closed')
   }
 

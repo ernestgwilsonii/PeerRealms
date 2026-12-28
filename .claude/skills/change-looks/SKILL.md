@@ -1,6 +1,6 @@
 ---
 name: change-looks
-description: Changes what people see and hear in PeerRealms, from the light of each hour, sky, haze, weather and mountains to surfaces, shapes, small effects, sound, and the buttons and words over the game. Also finds out what makes it slow or choppy on a phone. Compares pictures and numbers from before and after. Use when it is too dark or too bright, when the evening, night, fog, hills or colours look wrong or fake, for wishes like fireflies, falling leaves, louder rain, the shape of a new thing to build, a new button or other text on the screen, or when it lags, stutters or got slower. For the hour, weather or fog of a single Realm use make-realm.
+description: Changes what people see and hear in PeerRealms, from the light of each hour, sky, haze, weather and mountains to surfaces, shapes, small effects, sound, and how the buttons and words over the game look. Also finds out what makes it slow or choppy on a phone. Compares pictures and numbers from before and after. Use when it is too dark or too bright, when the evening, night, fog, hills or colours look wrong or fake, for wishes like fireflies, falling leaves, louder rain, the shape of a new thing to build, other text or colours on the screen, or when it lags, stutters or got slower. For the hour, weather or fog of a single Realm use make-realm, and for what a button does or where it is use change-controls.
 ---
 
 # Change what people see and hear
@@ -95,7 +95,9 @@ Players asked for this: bright and easy to read, a distance they can believe, sm
 
 ## Buttons and words over the game
 
-They are in `web/index.html`, `web/src/style.css` and `web/src/app/hud.ts`, windows in `web/src/app/dialogs.ts`.
+What they look like is in `web/src/hud.css`, lists and windows in `web/src/windows.css`, and both share the colours at the
+top of `web/src/style.css`. What stands on a button comes from `web/src/app/buttons.ts`, the lines about the Realm from
+`web/src/app/hud.ts`. Where buttons are and what they do: [change-controls](../change-controls/SKILL.md).
 
 - Short words on the button, the full sentence in `ariaLabel`, beginning with the same words. `showStatus` writes
   twice a second: never into `#log` or `#hint`, which screen readers read out at each change.
@@ -104,9 +106,8 @@ They are in `web/index.html`, `web/src/style.css` and `web/src/app/hud.ts`, wind
 - Look at it in `city`, the only example with a map, on `small` with
   `"hud" "hud name=WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"`, then on `upright` and `phone`.
   `"hud js: document.getElementById('b-share').click()"` opens a window. The sheet prints what a screen reader finds.
-- `node tests/e2e/run.mjs http://localhost:7780/ phone` plays the story of a phone on the running page. It proves that
-  nothing covers anything else in the Stunt Yard, which has a short name and no map. A button that has grown to two
-  lines passes too.
+- `npm run test:e2e -- phone` proves on eleven screens that no button covers another one and that all words fit, but in a
+  Realm with a short name and without a map.
 
 ## It got slower
 

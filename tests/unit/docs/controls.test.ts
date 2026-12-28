@@ -1,0 +1,149 @@
+/** What the documents say about keys and buttons is compared with the list from which the game itself is made. */
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it, test } from 'vitest'
+import {
+  type Ability,
+  type ActionId,
+  actionIds,
+  actions,
+  type Group,
+  today,
+  useful,
+} from '../../../web/src/input/actions.ts'
+import { Bindings } from '../../../web/src/input/bindings.ts'
+import { type Using, ways } from '../../../web/src/input/names.ts'
+import { usual } from '../../../web/src/input/settings.ts'
+import { root } from '../../helpers/core.ts'
+
+const read = (file: string) => readFileSync(join(root, file), 'utf8')
+const documents = Object.fromEntries(
+  ['README.md', 'docs/controls.md', 'docs/architecture.md'].map(file => [file, read(file)]),
+)
+
+/** The first table after a heading, line by line, without its two top lines. */
+function tableAfter(heading: string, file: string) {
+  const text = documents[file]
+  const start = text.indexOf(`\n${heading}\n`)
+  if (start < 0) throw new Error(`${file} has no heading "${heading}"`)
+  const lines = text.slice(start + heading.length + 2).split('\n')
+  const top = lines.findIndex(line => line.startsWith('|'))
+  const rows = lines.slice(top)
+  const end = rows.findIndex(line => !line.startsWith('|'))
+  return rows.slice(2, end)
+}
+
+const chosen = { keys: usual.keys, pad: usual.pad }
+const [plain, mac] = [false, true].map(
+  ctrl =>
+    new Bindings(
+      () => chosen,
+      () => ctrl,
+    ),
+)
+
+/** What a table says about an action: by touch, with keys and the mouse, and with an Xbox gamepad. */
+function cells(id: ActionId, can: (ability: Ability) => boolean) {
+  const how = (device: Using['device'], bindings = plain) => ways(id, { device, brand: 'xbox' }, bindings, can)
+  const keys = how('keys')
+  const onlyThere = how('keys', mac).filter(way => !keys.includes(way))
+  return [
+    actions[id].label,
+    how('touch').join(' or '),
+    [...keys, ...onlyThere.map(way => `${way} on a Mac`)].join(' or '),
+    how('pad').join(' or '),
+  ]
+}
+/** The lines as they belong into the document. When one of these tests fails, copy them from what it prints. */
+const rows = (ids: ActionId[], can: (ability: Ability) => boolean) =>
+  ids.map(id => `| ${cells(id, can).join(' | ')} |`.replace(/\|(?= {2}\|)/g, '|').replaceAll('|  |', '| |'))
+
+const of = (group: Group) => actionIds.filter(id => actions[id].group === group)
+
+describe('docs/controls.md', () => {
+  const now = (ability: Ability) => today.includes(ability)
+
+  it.each(['Walking', 'Looking', 'World', 'Building', 'Driving', 'People'] as const)(
+    'says what everything does: %s',
+    group => {
+      const expected = rows(
+        of(group).filter(id => useful(id, () => false)),
+        now,
+      )
+      expect(tableAfter(`### ${group}`, 'docs/controls.md').join('\n')).toBe(expected.join('\n'))
+    },
+  )
+
+  it('leaves out only what no Realm has yet, which is in docs/architecture.md, and what goes on in lists', () => {
+    const missing = actionIds.filter(id => !documents['docs/controls.md'].includes(`\n| ${actions[id].label} |`))
+    const expected = actionIds.filter(id => !useful(id, () => false) || actions[id].group === 'Lists')
+    expect(missing).toEqual(expected)
+  })
+
+  it('names buttons and settings as the page does', () => {
+    const folder = 'web/src/app'
+    const parts = readdirSync(join(root, folder)).map(file => `${folder}/${file}`)
+    const page = ['web/index.html', 'web/src/input/actions.ts', ...parts].map(read).join('\n')
+    /** Safari's own words. */
+    const foreign = ['Hide Toolbar']
+    const bold = [...documents['docs/controls.md'].matchAll(/\*\*([^*\n]+)\*\*/g)].map(m => m[1])
+    // The others are links, or the first words of a paragraph.
+    const names = bold.filter(name => !/^\[|[.:]$/.test(name))
+    expect(names.length).toBeGreaterThan(30)
+    expect(names.filter(name => !page.includes(name) && !foreign.includes(name))).toEqual([])
+  })
+})
+
+test('docs/architecture.md says what the controls have ready for Realms that do not exist yet', () => {
+  const ids = actionIds.filter(id => !useful(id, () => false) && !/^slot\d/.test(id))
+  const expected = [...rows(ids, () => true), '| Quick slots 1 to 10 | | 1 to 9, and 0 | |']
+  expect(tableAfter('### What no Realm has yet', 'docs/architecture.md').join('\n')).toBe(expected.join('\n'))
+  const slots = Array.from({ length: 10 }, (_, i) => plain.keys(`slot${i + 1}` as ActionId)[0])
+  expect(slots.map(key => key.slice(-1)).join('')).toBe('1234567890')
+})
+
+describe('the short table in README.md', () => {
+  const table = tableAfter('## Play and join', 'README.md').map(line =>
+    line
+      .split('|')
+      .slice(1, -1)
+      .map(cell => cell.trim()),
+  )
+  const about: Record<string, ActionId[]> = {
+    Walk: ['forward', 'left', 'back', 'right'],
+    'Look around': ['turnLeft'],
+    Sprint: ['sprint'],
+    Jump: ['jump'],
+    'Duck, and stand up again': ['duck'],
+    'Do what a button says': ['interact'],
+    'Choose what to do': ['choose'],
+    Drive: ['gas', 'brake', 'steerLeft', 'steerRight', 'handbrake', 'boost', 'horn', 'exit', 'seat'],
+    'The list of all actions': ['more'],
+    Build: ['build', 'place', 'remove', 'turnPiece'],
+    Camera: ['nearer', 'farther', 'eyes', 'recenter'],
+    Talk: ['chat'],
+    'Wave and more': ['wave', 'clap'],
+    'Back to the start': ['respawn'],
+    Menu: ['menu'],
+  }
+
+  it('has a line for each of these', () => expect(table.map(([what]) => what)).toEqual(Object.keys(about)))
+
+  it.each(table)('names the keys and buttons that there are: %s', (what, keys, _touch, pad) => {
+    const can = (ability: Ability) => today.includes(ability)
+    /** Whether the cell has this name in it, and not only as a part of another word. */
+    const says = (cell: string, way: string) =>
+      new RegExp(`(?<![\\w-])${way.replace(/ (up|down)$/, '')}(?![\\w-])`, 'i').test(cell)
+    for (const id of about[what])
+      for (const [device, cell] of [
+        ['keys', keys],
+        ['pad', pad],
+      ] as const) {
+        const all = ways(id, { device, brand: 'xbox' }, plain, can)
+        expect(
+          all.some(way => says(cell, way)),
+          `${actions[id].label}: ${all.join(' or ')}`,
+        ).toBe(true)
+      }
+  })
+})

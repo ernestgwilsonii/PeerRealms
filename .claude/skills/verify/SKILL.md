@@ -6,8 +6,8 @@ description: Proves that a change to PeerRealms does what it should. Runs the ga
 # Verify a change
 
 A change is verified when you have seen it work in the running game and the checks that fit it are green. You need
-both, because no test looks at the picture: with a slip that painted every car black, all 1,300 tests of `npm run check`
-stayed green.
+both, because no test looks at the picture: with a slip that painted every car black, all tests of `npm run check` stayed
+green.
 
 If you have seen it work yourself since the last edit and only want to commit, parts 2 and 4 are enough. "I tried it"
 from the person does not count: they looked at the case they had in mind. If CI on GitHub is red, read [ci.md](ci.md).
@@ -49,7 +49,7 @@ Skip this only when nobody can notice the change: a comment, a test, a document.
    | You changed                   | Look also |
    | ----------------------------- | --------- |
    | How something is drawn        | With `?webgl` and with `?quality=low`, before the `#`: the stories play only at low quality and never with WebGL 2. At noon and at night. With things that leave out the field you changed, such as `color`: then `defaults` in `materials.ts` decides |
-   | Buttons, panels, controls     | With `phone` as the last word (held sideways), and story `phone` (held upright, three sizes) |
+   | Buttons, panels, controls     | With `phone` as the last word (held sideways), and the stories in [change-controls](../change-controls/SKILL.md#the-way-to-work): they try eleven sizes of screens, and thumbs, keys and a gamepad |
    | What others see: moving, cars | With two players: stories `central-server` and `cars`, or a script of your own |
    | Connections, or the rules     | Wherever a Realm can run: stories `central-server`, `browser-tab`, and `computers` for `npm run host` |
    | A command                     | Run it, once right and once with a mistake. `new` writes into the real `realms` folder |
@@ -131,6 +131,7 @@ Ask the person before you push or open a pull request.
 - **The first `FAIL` is "a stranger joins it directly" or "a visitor joins computer one".** Maybe no relay on the
   internet could be reached. Run one for this computer only, `BIND=127.0.0.1 npm run realms -- relay`, and the story
   with `PEERREALMS_RELAY=ws://127.0.0.1:7790` in front. If it passes now, your change is not to blame.
-- **No Rust here.** `npm run test:e2e` refuses, but with `npm start` running these three play without a server:
-  `node tests/e2e/run.mjs http://localhost:7777/ phone journeys computers`. CI does the Rust part. With Rust, this
-  is the quick way to repeat any story, but `central-server` leaves a block in `realms/meadow.json`.
+- **No Rust here.** `npm run test:e2e` refuses, but with `npm start` running these two play without a server:
+  `node tests/e2e/run.mjs http://localhost:7777/ journeys computers`. CI does the Rust part.
+- **A story that passes alone fails after others.** Everything stays where somebody has left it, moved cars too. Each story
+  has a practice ground of its own, `realm:practice-` with its name, and only `npm run test:e2e` makes them, new each time.

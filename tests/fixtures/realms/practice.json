@@ -1,0 +1,76 @@
+{
+  "peerrealms": 1,
+  "name": "Practice Ground",
+  "sky": {
+    "time": 13,
+    "fog": 0.1,
+    "weather": "clear"
+  },
+  "terrain": {
+    "biome": "meadow",
+    "size": 120,
+    "height": 0,
+    "seed": 3,
+    "flat": 60,
+    "water": -100
+  },
+  "spawn": [0, 1, -4],
+  "rules": {
+    "build": "everyone",
+    "max_players": 16
+  },
+  "objects": [
+    { "kind": "box", "pos": [-20, 0.01, 0], "size": [0.08, 0.05, 40], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, -20], "size": [40, 0.05, 0.08], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [-15, 0.01, 0], "size": [0.08, 0.05, 40], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, -15], "size": [40, 0.05, 0.08], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [-10, 0.01, 0], "size": [0.08, 0.05, 40], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, -10], "size": [40, 0.05, 0.08], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [-5, 0.01, 0], "size": [0.08, 0.05, 40], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, -5], "size": [40, 0.05, 0.08], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, 0], "size": [0.2, 0.05, 40], "color": "#ffcf4d", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, 0], "size": [40, 0.05, 0.2], "color": "#ff7a5c", "material": "plaster" },
+    { "kind": "box", "pos": [5, 0.01, 0], "size": [0.08, 0.05, 40], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, 5], "size": [40, 0.05, 0.08], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [10, 0.01, 0], "size": [0.08, 0.05, 40], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, 10], "size": [40, 0.05, 0.08], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [15, 0.01, 0], "size": [0.08, 0.05, 40], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, 15], "size": [40, 0.05, 0.08], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [20, 0.01, 0], "size": [0.08, 0.05, 40], "color": "#e8edf5", "material": "plaster" },
+    { "kind": "box", "pos": [0, 0.01, 20], "size": [40, 0.05, 0.08], "color": "#e8edf5", "material": "plaster" },
+    {
+      "kind": "peergate",
+      "id": "gate",
+      "pos": [0, 0, -12],
+      "text": "The Other Side",
+      "to": "realm:other",
+      "color": "#7c5cff"
+    },
+    {
+      "kind": "box",
+      "pos": [-12, 1.5, 0],
+      "size": [4, 0.3, 8],
+      "color": "#8d8678",
+      "material": "concrete",
+      "id": "roof"
+    },
+    { "kind": "box", "pos": [-13.8, 0.68, -3.8], "size": [0.3, 1.35, 0.3], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [-13.8, 0.68, 3.8], "size": [0.3, 1.35, 0.3], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [-10.2, 0.68, -3.8], "size": [0.3, 1.35, 0.3], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [-10.2, 0.68, 3.8], "size": [0.3, 1.35, 0.3], "color": "#8d8678", "material": "concrete" },
+    { "kind": "car", "id": "car", "pos": [9, 0, 0], "color": "#c0392b", "text": "sedan" },
+    { "kind": "car", "id": "sports", "pos": [9, 0, 9], "color": "#e0b030" },
+    { "kind": "car", "id": "boxed", "pos": [16, 0, -8], "color": "#1f6fd0", "text": "suv" },
+    { "kind": "box", "pos": [14.2, 0.5, -8], "size": [1.1, 1, 6], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [17.8, 0.5, -8], "size": [1.1, 1, 6], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [16, 0.5, -4.6], "size": [4.7, 1, 0.9], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [16, 2.55, -8], "size": [4.7, 0.3, 6], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [13.8, 1.2, -10.8], "size": [0.25, 2.4, 0.25], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [13.8, 1.2, -5.2], "size": [0.25, 2.4, 0.25], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [18.2, 1.2, -10.8], "size": [0.25, 2.4, 0.25], "color": "#8d8678", "material": "concrete" },
+    { "kind": "box", "pos": [18.2, 1.2, -5.2], "size": [0.25, 2.4, 0.25], "color": "#8d8678", "material": "concrete" },
+    { "kind": "crate", "pos": [15.4, 0.55, -11.2], "size": [1.1, 1.1, 1.1] },
+    { "kind": "crate", "pos": [16.6, 0.55, -11.2], "size": [1.1, 1.1, 1.1] },
+    { "kind": "sign", "pos": [0, 2.2, 18], "size": [7, 1.4, 0.15], "rot": [0, 180, 0], "text": "Practice Ground" }
+  ]
+}

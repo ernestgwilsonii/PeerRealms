@@ -37,10 +37,26 @@ export const palette: Piece[] = [
   { kind: 'peergate', name: 'PeerGate', icon: '🚪', size: [3, 4, 0.4], base: true },
 ]
 
+/** To choose by name, for pieces that can have any colour. With a mouse there is a field for all the others. */
+export const colors = {
+  Sand: '#d9d4c8',
+  White: '#f5f5f2',
+  Grey: '#8b9099',
+  Black: '#24262c',
+  Red: '#c9433d',
+  Orange: '#e28a35',
+  Yellow: '#e8ca4c',
+  Green: '#5b9f56',
+  Blue: '#3f80c6',
+  Purple: '#8558c2',
+  Pink: '#e28cb2',
+  Brown: '#8a5f3d',
+}
+
 export class Builder {
   on = false
   piece = palette[0]
-  color = '#d9d4c8'
+  color = colors.Sand
   turn = 0
   private ghost: THREE.Mesh
   private at = new THREE.Vector3()

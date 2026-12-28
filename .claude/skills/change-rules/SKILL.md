@@ -10,7 +10,7 @@ The rules are Rust, in `crates/core`, and run twice: in the Host, which decides,
 
 Look first whether a Realm file can do it already ([fields](../../../docs/realm-files.md#the-realm-itself),
 [kinds](../../../docs/realm-files.md#kinds)): then [make-realm](../make-realm/SKILL.md) is enough. For looks and sound
-use [change-looks](../change-looks/SKILL.md).
+use [change-looks](../change-looks/SKILL.md), for keys and buttons [change-controls](../change-controls/SKILL.md).
 
 ## From the idea to the commit
 
@@ -86,6 +86,12 @@ stay as they are. The step reads it from `self.manifest`, and every page gets it
 - `hello`, `ping`, `pong`, `reload` and `bye` never reach the core. `web/src/net/host-runner.ts` and
   `crates/server/src` each handle them, and pass everything else on.
 
+**Something that people can ask for**, by a message or a button of the simulation. A Host from before does not know it, and
+a button that does nothing is worse than none. Add its name to `can` in the welcome (`host.rs`), and to `Ability` and
+`today` in `web/src/input/actions.ts`: then the page shows its button, and only where the Host can do it. For what one
+wants and only one can get, copy `sit`: the Host answers each request by its number, and a second one with the same number
+does nothing.
+
 **One more value in the snapshot**, for what changes all the time or what the next step depends on. `Host::snapshot` in
 `host.rs` writes it, `Client::read` in `client.rs` reads it, a function in `wasm.rs` gives it to the page.
 
@@ -119,6 +125,13 @@ seconds of walking over open ground.
   alone do not raise the number.
 - It counts nothing: the rules are fine, it is the picture.
 
+## Somebody is somewhere else all at once
+
+Into a car, out of it, back to the start: for such a change use `starts` in `host.rs`, and never set `body` yourself. What they
+hold at that moment was meant for the place before, and does nothing until they let go of it. Otherwise the car drives off
+under whoever ran up to it, and the brake becomes a jump. A new button needs its bit in `Input::held` in `sim.rs`, which also
+says what the flags in the snapshot mean.
+
 ## Up the stairs, but not over the fence
 
 `way_up` in `crates/core/src/sim.rs` decides what is a step. With a small change there people soon climb fences, or hang on
@@ -126,6 +139,10 @@ stairs, but only in ways that nobody thinks of at first: slantwise along a wall,
 way, running, or from another starting place. `WAYS` and the tests beside it in `crates/core/src/tests/movement.rs` try
 these, so give each new shape to them. All of it runs 60 times a second for every person: one more move for whoever leans
 on a wall nearly doubled what 100 of them cost the Host.
+
+A car finds the ground with `footing` in `car.rs`: a hill from above, everything that is built only from just over its wheels.
+From above it would climb houses, and from the wheels alone it sinks into steep hills. The tests in
+`crates/core/src/tests/cars.rs` try slopes, ridges, kerbs and the foot of a cliff.
 
 ## Old pages and new Hosts
 

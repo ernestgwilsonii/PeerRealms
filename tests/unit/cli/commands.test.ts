@@ -118,6 +118,7 @@ describe('without Rust', () => {
 
   it.each([
     [['serve', '--lan'], 'Letting phones on your Wi-Fi in takes the central server'],
+    [['serve', '--practice'], 'The practice ground takes the central server'],
     [['share'], 'A public link leads to the central server'],
     [['test'], 'The browser tests play on the central server'],
   ])('%s explains that it cannot', (args, why) => expectProblem(args, `${why}, and that needs Rust: https://rustup.rs`))
@@ -469,7 +470,10 @@ describe('a mistake', () => {
   it.each([
     [['dance'], 'There is no command "dance". See: npm run realms -- help'],
     [['toString'], 'There is no command "toString". See: npm run realms -- help'],
-    [['serve', '7778'], '"7778" is not expected here.\nUsage: npm start -- [--lan] [--port n] [--no-open]'],
+    [
+      ['serve', '7778'],
+      '"7778" is not expected here.\nUsage: npm start -- [--lan] [--port n] [--no-open] [--practice]',
+    ],
     [['serve', '--port', '99999'], '99999 is not a port. Choose a number from 1 to 65535.'],
     [['relay', 'abc'], 'abc is not a port. Choose a number from 1 to 65535.'],
     [['list', '--all'], 'There is no option --all.\nUsage: npm run realms -- list'],

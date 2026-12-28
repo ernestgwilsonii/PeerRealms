@@ -1,19 +1,27 @@
 // @vitest-environment happy-dom
 import QRCode from 'qrcode'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { ask, invite } from '../../../web/src/app/dialogs.ts'
+import { ask, howMany, invite, sure } from '../../../web/src/app/dialogs.ts'
 import { $ } from '../../../web/src/app/dom.ts'
 import type { Travel } from '../../../web/src/app/travel.ts'
-import { Controls } from '../../../web/src/game/controls.ts'
+import type { Controls } from '../../../web/src/input/controls.ts'
 import { defaultNetwork } from '../../../web/src/net/p2p.ts'
 import { core } from '../../helpers/core.ts'
 import { soon } from '../../helpers/soon.ts'
-import { moveTo, openPage } from './setup.ts'
+import { ground, key } from '../input/setup.ts'
+import { controlsOfPage, moveTo, openPage, walking } from './setup.ts'
 
 const relay = vi.hoisted(() => ({ answers: true }))
 vi.mock(import('../../../web/src/net/p2p.ts'), async original => ({
   ...(await original()),
   findsRelay: async () => relay.answers,
+}))
+const phone = vi.hoisted(() => ({ held: false }))
+vi.mock(import('../../../web/src/game/quality.ts'), async original => ({
+  ...(await original()),
+  get isTouch() {
+    return phone.held
+  },
 }))
 
 const GARDEN = 'wss://far.example/ws/garden'
@@ -22,10 +30,13 @@ const DIARY = 'p2p:diary-1a2b~AbCdEfGhIjKlMnOpQrStUv'
 let controls: Controls
 beforeEach(() => {
   openPage()
-  controls = new Controls($('view'))
-  controls.enabled = true
   $('home').hidden = true
+  controls = controlsOfPage()
+  // As in play.ts.
+  controls.situation = () => ({ ...walking, menu: dialog().open || !$('home').hidden })
+  controls.refresh()
   relay.answers = true
+  phone.held = false
 })
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -165,18 +176,36 @@ describe('the invitation', () => {
     const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
     // Browsers on a computer can share too, but there a link to paste is worth more.
     Object.defineProperty(navigator, 'share', { value: () => {}, configurable: true })
-    controls.keys.add('KeyW')
+    const walks = () => controls.read(ground).z !== 0
+    key('keydown', 'KeyW')
+    expect(walks()).toBe(true)
+    // The mouse turned the view until now.
+    controls.mouse.state = 'locked'
+    document.exitPointerLock = () => void Object.assign(controls.mouse, { state: 'free' })
     const closed = invite(server, controls)
     await opened()
-    expect(controls.enabled).toBe(false)
-    expect(controls.keys.size).toBe(0)
+    expect([controls.enabled, walks(), controls.mouse.state]).toEqual([false, false, 'free'])
     await press('Copy link')
     await soon(() => expect(dialog().textContent).toContain('Copied'))
     expect(copy).toHaveBeenCalledWith(`http://localhost:3000/#${GARDEN}`)
     await press('Close')
     await closed
     Reflect.deleteProperty(navigator, 'share')
-    expect(controls.enabled).toBe(true)
+    // The key may still be held, and has to be pressed again.
+    expect([controls.enabled, walks()]).toEqual([true, false])
+    key('keydown', 'KeyW')
+    expect(walks()).toBe(true)
+  })
+
+  test('goes to whatever a phone shares links with, and it is no mistake to think better of it there', async () => {
+    phone.held = true
+    const share = vi.fn().mockRejectedValue(new DOMException('', 'AbortError'))
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    void invite(server, controls)
+    await opened()
+    await press('Share link')
+    expect(share).toHaveBeenCalledWith({ title: '<b>Garden</b>', url: `http://localhost:3000/#${GARDEN}` })
+    Reflect.deleteProperty(navigator, 'share')
   })
 
   test('does not set you walking behind the start page, if that has come up meanwhile', async () => {
@@ -307,5 +336,80 @@ describe('building a PeerGate', () => {
     inputs()[0].value = 'Mind the step'
     await press('Place it')
     expect(await answer).toEqual({ text: 'Mind the step' })
+  })
+})
+
+describe('a question before something is lost', () => {
+  const ask = () => sure('Drop <b>old crown</b>?', 'Drop', controls)
+
+  test.each<[string, () => unknown, boolean]>([
+    ['Drop', () => press('Drop'), true],
+    ['Cancel', () => press('Cancel'), false],
+    ['Esc, which closes the window', () => dialog().close(), false],
+  ])('is answered with %s', async (_, reply, yes) => {
+    const answer = ask()
+    expect([dialog().open, controls.enabled]).toEqual([true, false])
+    await reply()
+    expect([await answer, dialog().open, controls.enabled]).toEqual([yes, false, true])
+  })
+
+  test('has the harmless answer first, where the browser puts the focus, and shows names as words', () => {
+    void ask()
+    expect(dialog().querySelector('h2')?.textContent).toBe('Drop <b>old crown</b>?')
+    expect([...dialog().querySelectorAll('button')].map(b => b.textContent)).toEqual(['Cancel', 'Drop'])
+  })
+
+  test('is also the name of the window, or those who only hear it would hear no more than "Cancel"', () => {
+    void ask()
+    const by = dialog().getAttribute('aria-labelledby')
+    expect(by ? $(by).textContent : dialog().getAttribute('aria-label')).toBe('Drop <b>old crown</b>?')
+  })
+
+  test('comes to an end, even if another window opens before it is answered', async () => {
+    const ends: string[] = []
+    void ask().then(yes => ends.push(`crown: ${yes}`))
+    // An invitation can be ready a few seconds after somebody has asked for it.
+    void sure('Leave?', 'Leave', controls).then(yes => ends.push(`leave: ${yes}`))
+    for (let i = 0; i < 2; i++) await press('Cancel')
+    await new Promise(r => setTimeout(r))
+    expect(ends.sort()).toEqual(['crown: false', 'leave: false'])
+  })
+})
+
+describe('how many of a pile', () => {
+  const ask = () => howMany('Split: how many of apples?', 5, 'Split', controls)
+  const count = () => dialog().querySelector('input')!
+  const step = (name: string) => [...dialog().querySelectorAll('button')].find(b => b.ariaLabel === name)!.click()
+
+  test('is all of them at first, and then what you choose between one and all', async () => {
+    const answer = ask()
+    expect([count().value, count().ariaLabel]).toEqual(['5', 'Split: how many of apples?'])
+    const after = (...ways: string[]) =>
+      ways.map(way => {
+        step(`One ${way}`)
+        return count().value
+      })
+    expect(after('more', 'less', 'less', 'less', 'less', 'less')).toEqual(['5', '4', '3', '2', '1', '1'])
+    // Somebody may have emptied it to type, and then take the buttons all the same.
+    count().value = ''
+    expect(after('less', 'more')).toEqual(['1', '2'])
+    await press('Split')
+    expect([await answer, controls.enabled]).toEqual([2, true])
+  })
+
+  test.each(['', '0', '6', '2.5'])('is asked for until it is a number that there can be, and not "%s"', async typed => {
+    const answered = vi.fn()
+    void ask().then(answered)
+    count().value = typed
+    await press('Split')
+    expect([dialog().open, answered.mock.calls]).toEqual([true, []])
+  })
+
+  test('is none when you think better of it, with a button or with Esc', async () => {
+    for (const leave of [() => press('Cancel'), () => dialog().close()]) {
+      const answer = ask()
+      await leave()
+      expect(await answer).toBeUndefined()
+    }
   })
 })

@@ -1,0 +1,545 @@
+/* What you see while you are in a realm: the picture, and the words and buttons over it. */
+
+/*
+ * Only a style sheet can read how much a camera, a bar or a round corner covers. input/viewport.ts reads it from the
+ * padding. The rest makes the size change also when a distance goes from the left to the right side.
+ */
+#safe {
+  position: fixed;
+  visibility: hidden;
+  pointer-events: none;
+  box-sizing: content-box;
+  width: env(safe-area-inset-left);
+  height: env(safe-area-inset-top);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+/*
+ * The game. Fingers in here belong to it alone: the browser neither scrolls nor zooms. But a page that was zoomed in
+ * elsewhere has to be zoomed out again here. Every part of the game says so itself, because each can only take away.
+ */
+.zoomed {
+  --fingers: pinch-zoom;
+}
+#play {
+  position: fixed;
+  inset: 0;
+  height: var(--screen);
+  overflow: hidden;
+  touch-action: var(--fingers, none);
+}
+#view {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: var(--fingers, none);
+  outline: 0;
+}
+
+/* One column: the top row, the map, and the lines of the chat in what is left. The rest lies over it. */
+#hud {
+  --foot: max(0.8rem, env(safe-area-inset-bottom));
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  pointer-events: none;
+  touch-action: var(--fingers, none);
+  padding: max(0.8rem, env(safe-area-inset-top)) max(0.9rem, env(safe-area-inset-right)) var(--foot)
+    max(0.9rem, env(safe-area-inset-left));
+  text-shadow: 0 1px 3px #000a;
+}
+/* The realm's name is beside the buttons, or below them when there is no room. */
+#top {
+  align-self: stretch;
+  display: flex;
+  flex-flow: row-reverse wrap;
+  align-items: start;
+  gap: 0.4rem;
+}
+#where {
+  display: grid;
+  margin-right: auto;
+  background: #10131c99;
+  border-radius: 10px;
+  padding: 0.35rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+#stats {
+  font-size: 0.8rem;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+#actions {
+  display: flex;
+  gap: 0.4rem;
+  pointer-events: auto;
+}
+#actions button {
+  background: #10131caa;
+  border-color: #ffffff2a;
+  padding: 0.4rem 0.8rem;
+}
+#map {
+  flex: none;
+  margin-top: 0.5rem;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 2px solid #ffffff66;
+  box-shadow: 0 2px 10px #0006;
+  opacity: 0.92;
+}
+/* The last line stays above the chat. When there is no room for all of them, the oldest are cut off. */
+#log {
+  flex: 1;
+  min-height: 0;
+  margin: 0.5rem 0 3.6rem;
+  overflow: hidden;
+  width: min(380px, 100vw - 15rem);
+  font-size: 0.92rem;
+  display: grid;
+  align-content: end;
+  gap: 0.15rem;
+}
+#log p {
+  margin: 0;
+  justify-self: start;
+  background: #10131c88;
+  border-radius: 8px;
+  padding: 0.1rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+#log .note {
+  color: #cfd5e6;
+  font-style: italic;
+}
+#cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px;
+  border-radius: 50%;
+  background: #fffc;
+  box-shadow: 0 0 0 1px #0006;
+}
+/* Below it, what you look at and what is special about you. */
+#middle {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 14px);
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  width: max-content;
+  max-width: min(60vw, 320px);
+  text-align: center;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+#target:not(:empty),
+#state:not(:empty) {
+  background: #10131c99;
+  border-radius: 8px;
+  padding: 0.1rem 0.6rem;
+}
+#hint {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  background: #10131ccc;
+  border-radius: 10px;
+  padding: 0.5rem 0.9rem;
+  opacity: 0;
+  transition: opacity 0.2s;
+  text-align: center;
+  width: max-content;
+  /* Beside the map. */
+  max-width: calc(100vw - 350px);
+}
+#hint.on {
+  opacity: 1;
+}
+/* Only in a page that is zoomed in: at the top of what you see of it, and as big as ever. See input/viewport.ts. */
+#zoomed {
+  display: none;
+  position: fixed;
+  left: calc(var(--seen-x) * 1px);
+  top: calc(var(--seen-y) * 1px);
+  width: calc(var(--seen-w) * var(--seen-scale) * 1px);
+  transform: scale(calc(1 / var(--seen-scale)));
+  transform-origin: 0 0;
+  z-index: 1;
+  margin: 0;
+  padding: max(0.8rem, env(safe-area-inset-top)) 1rem 0.8rem;
+  background: #10131cd9;
+  text-align: center;
+  font-weight: 600;
+}
+.zoomed #zoomed {
+  display: block;
+}
+#grab {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 5rem);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(34rem, 86vw);
+  background: #10131cd9;
+  border-color: #ffffff55;
+  pointer-events: auto;
+}
+/* While somebody builds, the pieces are down there. */
+#grab:has(~ #palette:not([hidden])) {
+  top: auto;
+  bottom: calc(50% + 3rem);
+}
+@media (max-height: 700px) {
+  /* There is no room for both. */
+  #hint.on ~ #grab:has(~ #palette:not([hidden])) {
+    visibility: hidden;
+  }
+}
+#chat {
+  position: absolute;
+  left: max(0.9rem, env(safe-area-inset-left));
+  bottom: var(--foot);
+  width: min(320px, 46vw);
+  pointer-events: auto;
+}
+#chat input {
+  background: #10131c88;
+  border-color: #ffffff22;
+}
+#chat ::placeholder {
+  color: #eef0f7d0;
+}
+#palette {
+  position: absolute;
+  left: 50%;
+  bottom: var(--foot);
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 1.4rem));
+  background: #10131ce0;
+  border: 1px solid #ffffff22;
+  border-radius: 14px;
+  padding: 0.5rem;
+  pointer-events: auto;
+  text-shadow: none;
+}
+#pieces {
+  display: flex;
+  gap: 0.3rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+#pieces button {
+  flex: 0 0 auto;
+  display: grid;
+  justify-items: center;
+  font-size: 0.74rem;
+  padding: 0.3rem 0.55rem;
+  min-width: 62px;
+}
+#pieces button b {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+/* Chosen is also a line under the word, for eyes that see no colours. */
+:is(#pieces, #actions) button[aria-pressed="true"] {
+  background: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#tools {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+  align-items: center;
+}
+#tools button {
+  flex: 1;
+  padding: 0.3rem;
+}
+
+/* What the keys do here, on a computer: one or two buttons below the middle. */
+#pads {
+  position: absolute;
+  left: 0.9rem;
+  right: 0.9rem;
+  bottom: calc(var(--foot) + 3.6rem);
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+}
+#pads button {
+  pointer-events: auto;
+  background: #10131cd9;
+  border: 1px solid #ffffff66;
+  font-weight: 600;
+}
+#pads kbd {
+  font: inherit;
+  font-size: 0.8em;
+  margin-left: 0.6em;
+  padding: 0.05em 0.45em;
+  border: 1px solid #ffffff66;
+  border-radius: 5px;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+/* Switched on is also a line under the word, and not to be had is also a dashed edge, for eyes that see no colours. */
+#pads button:is([aria-pressed="true"], [data-lit]) {
+  background: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#pads button[aria-disabled="true"] {
+  border-style: dashed;
+  color: #ffffffb8;
+}
+#pads button[aria-busy="true"] {
+  animation: waits 0.8s infinite alternate;
+}
+#pads button.down {
+  background: var(--accent);
+  outline: 3px solid #ffffffc0;
+}
+@keyframes waits {
+  to {
+    border-color: #fff;
+    background: #4b3aa0;
+  }
+}
+/* Above the pieces. */
+#hud.building #chat {
+  bottom: calc(var(--foot) + 8.8rem);
+}
+#hud.building #log {
+  margin-bottom: 12.2rem;
+}
+#hud.building #pads {
+  bottom: calc(var(--foot) + 10.4rem);
+}
+
+#stick {
+  position: absolute;
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  margin: calc(var(--r) * -1);
+  border-radius: 50%;
+  border: 2px solid #ffffff66;
+  background: #10131c40;
+}
+#stick.held {
+  background: #ffffff26;
+  border-color: #ffffffb0;
+}
+#stick i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  border-radius: 50%;
+  background: #ffffffa0;
+  box-shadow: 0 0 0 1px #0006;
+}
+/* A layer of its own at both sides keeps an iPhone from taking a thumb there for a swipe back to the last page. */
+#hud .edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 20px;
+  pointer-events: auto;
+  touch-action: var(--fingers, none);
+  transform: translateZ(0);
+  display: none;
+}
+#hud .edge + .edge {
+  left: auto;
+  right: 0;
+}
+
+/* A low window on a computer: the map goes to the right, because the chat needs the left side. */
+@media (max-height: 480px) {
+  #map {
+    position: absolute;
+    right: 0.9rem;
+    top: 3.8rem;
+    width: 104px;
+    height: 104px;
+  }
+  /* A long name goes below the buttons. There it ends before the map. */
+  #where {
+    max-width: calc(100% - 104px - 0.5rem);
+  }
+  #hud.building #map {
+    display: none;
+  }
+}
+@media (max-width: 700px) and (min-height: 481px) {
+  #hint {
+    top: max(34%, 14.8rem);
+    max-width: 86vw;
+  }
+}
+
+/* With fingers, input/layout.ts says where everything is, and app/overlay.ts puts it there. */
+#hud.touch {
+  display: block;
+  padding: 0;
+}
+#hud.touch #top {
+  display: contents;
+}
+#hud.touch :is(#actions, #palette, #grab, #chat, .left-out) {
+  display: none;
+}
+#hud.touch :is(#where, #map, #log) {
+  position: absolute;
+  margin: 0;
+}
+#hud.touch #where {
+  align-content: center;
+  padding: 0 0.6rem;
+  overflow: hidden;
+  line-height: 1.25;
+  font-size: 0.92rem;
+}
+#hud.touch #where > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#hud.touch #log {
+  font-size: 0.84rem;
+}
+/* What it covers can still be pressed. With one thumb the buttons come up to the middle, so it goes above them. */
+#hud.touch #hint {
+  z-index: 1;
+}
+#hud.one-thumb #hint {
+  top: calc(max(8px, env(safe-area-inset-top)) + 8rem);
+}
+#hud.touch .edge {
+  display: block;
+}
+#hud.touch #pads {
+  position: static;
+  display: block;
+}
+#hud.touch :is(#pads, #stick) {
+  opacity: var(--solid, 0.85);
+}
+[data-slot] {
+  --round: 14px;
+  --letters: 13px;
+}
+:is([data-slot="jump"], [data-slot="duck"], [data-slot="main"], [data-slot="stick"]) {
+  --round: 50%;
+}
+:is([data-slot="previous"], [data-slot="next"]) {
+  --letters: 24px;
+}
+/* Its name and how many rounds there are. */
+[data-slot="item"] {
+  --letters: 12px;
+}
+/* The editor shows them as they will be. Where a word does not fit, `fit` in app/overlay.ts makes its letters smaller. */
+#hud.touch #pads button,
+#editor button[data-slot] {
+  position: absolute;
+  min-height: 0;
+  padding: 2px;
+  border: 2px solid #ffffff70;
+  border-radius: var(--round);
+  background: #10131cb0;
+  font-size: var(--letters);
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: pre-line;
+  overflow: hidden;
+  text-shadow: 0 1px 2px #000c;
+  touch-action: var(--fingers, none);
+}
+#hud.touch #pads button:is([aria-pressed="true"], [data-lit], .down) {
+  background: var(--accent);
+}
+#hud.touch #pads button[aria-disabled="true"] {
+  border-style: dashed;
+}
+/* On a tablet with a keyboard. An arrow and the key for it fit side by side into the smallest button. */
+#hud.touch #pads kbd {
+  font-size: 11px;
+  margin: 0;
+  padding: 0 0.35em;
+}
+/* So big that it can be seen round a thumb. */
+#hud.touch #pads button.down {
+  outline: 4px solid #ffffffc0;
+  outline-offset: 2px;
+}
+/* The keyboard of a phone covers the lower half, so there you write at the top. Until then there is no field. */
+#hud.touch #chat.open {
+  display: block;
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  bottom: auto;
+  top: calc(max(8px, env(safe-area-inset-top)) + 4px);
+  width: auto;
+}
+#hud.touch #chat.open input {
+  background: #10131cf0;
+  border-color: #ffffff66;
+}
+#hud.touch:has(#chat.open) :is(#where, #pads, #stick) {
+  visibility: hidden;
+}
+
+.contrast #hud.touch :is(#pads, #stick) {
+  opacity: 1;
+}
+.contrast
+  #hud
+  :is(#pads button, #actions button, #grab, #where, #hint, #target:not(:empty), #state:not(:empty), #log p) {
+  background: #000;
+  border-color: #fff;
+  color: #fff;
+}
+.contrast #hud #pads button:is([aria-pressed="true"], [data-lit], .down) {
+  background: #fff;
+  color: #000;
+  text-shadow: none;
+}
+.contrast #hud #stick {
+  border: 3px solid #fff;
+  background: #0008;
+}
+.contrast #hud #stick i {
+  background: #fff;
+}
+.contrast #hud #cross {
+  width: 10px;
+  height: 10px;
+  margin: -5px;
+  background: #fff;
+  box-shadow: 0 0 0 3px #000;
+}
+@media (prefers-reduced-motion: reduce) {
+  #hint {
+    transition: none;
+  }
+  #pads button[aria-busy="true"] {
+    animation: none;
+    border-color: #fff;
+  }
+}

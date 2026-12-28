@@ -31,7 +31,7 @@ export class Sound {
   }
 
   /** A single note that fades away. */
-  tone(hz: number, seconds: number, delay = 0) {
+  tone(hz: number, seconds: number, delay = 0, loud = 1) {
     if (!wanted()) return
     try {
       this.audio ??= new AudioContext()
@@ -39,7 +39,7 @@ export class Sound {
       const g = this.audio.createGain()
       const at = this.audio.currentTime + delay
       o.frequency.value = hz
-      g.gain.setValueAtTime(0.09, at)
+      g.gain.setValueAtTime(0.09 * loud, at)
       g.gain.exponentialRampToValueAtTime(0.0001, at + seconds)
       o.connect(g).connect(this.audio.destination)
       o.start(at)
@@ -47,6 +47,13 @@ export class Sound {
     } catch {
       /* no sound is fine */
     }
+  }
+
+  /** A car's horn, `far` metres away. */
+  horn(far: number) {
+    const loud = Math.min(1, 6 / Math.max(6, far))
+    if (loud < 0.05) return
+    for (const hz of [392, 494]) this.tone(hz, 0.5, 0, loud)
   }
 
   thunder(delay: number, loud: number) {

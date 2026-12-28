@@ -11,7 +11,32 @@
 import { join as path } from 'node:path'
 import { Player } from './player.mjs'
 
-const all = ['central-server', 'journeys', 'cars', 'phone', 'city', 'browser-tab', 'computers']
+const all = [
+  'central-server',
+  'journeys',
+  'cars',
+  'taps',
+  'thumbs',
+  'one-thumb',
+  'phone',
+  'settings',
+  'options',
+  'own-keys',
+  'desk',
+  'no-mouse',
+  'gamepad',
+  'armoury',
+  'only-thumbs',
+  'only-keys',
+  'only-gamepad',
+  'rates',
+  'seats',
+  'held',
+  'long',
+  'city',
+  'browser-tab',
+  'computers',
+]
 const [site, ...wanted] = process.argv.slice(2)
 const unknown = wanted.filter(story => !all.includes(story))
 if (!site || unknown.length) {
@@ -42,6 +67,7 @@ for (const story of wanted.length ? wanted : all) {
     await play({ site, check, join, picture })
   } catch (e) {
     check('the story reaches its end', false, e.stack)
+    for (const player of players) await picture(player, `${story}-ends-${player.name}`)
   }
   for (const { name, errors, browser } of players) {
     if (errors.length) check(`${name}'s page has no errors`, false, errors)

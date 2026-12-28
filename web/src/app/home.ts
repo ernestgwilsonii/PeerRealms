@@ -1,8 +1,8 @@
 /** The start page: who you are, where you can go, making a realm of your own, and settings. */
 import { clean_realm } from '../../core/peerrealms_core.js'
 import { loadPeople, person } from '../game/avatars.ts'
-import type { Controls } from '../game/controls.ts'
 import type { Quality } from '../game/quality.ts'
+import type { Controls } from '../input/controls.ts'
 import { linkTo, relaysIn } from '../net/p2p.ts'
 import { type Biome, newRealm, slugify } from '../shared/new-realm.ts'
 import { parseAddress } from './address.ts'
@@ -16,6 +16,9 @@ export interface Listed extends Place {
   description: string
   biome: string
 }
+
+/** After this long without another choice the page starts again, in milliseconds. */
+const PAUSE = 800
 
 const dots: Record<string, string> = {
   meadow: '#7fb554',
@@ -57,13 +60,17 @@ export class Home {
     this.settings()
   }
 
+  get isOpen() {
+    return !$('home').hidden
+  }
+
   /** `error` says why you are back here, when it was not your own idea. */
   open(error = '') {
     const s = this.travel.session
-    const already = !$('home').hidden
-    this.controls.enabled = false
-    this.controls.release()
+    const already = this.isOpen
     $('home').hidden = false
+    this.controls.release()
+    this.controls.refresh()
     $('hud').hidden = true
     $('error').hidden = !error
     $('error').textContent = error
@@ -79,20 +86,23 @@ export class Home {
     const s = this.travel.session
     if (this.invited) void this.travel.enter(this.invited)
     else if (s?.closed) void this.travel.enter(s.address)
-    else if (s) this.close()
+    else if (s) {
+      this.close()
+      this.controls.play()
+    }
   }
 
   close() {
     this.invited = ''
     $('home').hidden = true
     $('hud').hidden = false
-    this.controls.enabled = true
+    this.controls.refresh()
   }
 
   /** A realm would not let you in, or you gave up waiting: then `why` is empty. In another realm, a hint is enough. */
   failed(why: string) {
     const s = this.travel.session
-    if (!s || s.closed || !$('home').hidden) this.open(why)
+    if (!s || s.closed || this.isOpen) this.open(why)
     else if (why) hint(why)
   }
 
@@ -151,11 +161,14 @@ export class Home {
   private settings() {
     const graphics = $<HTMLSelectElement>('graphics')
     graphics.value = store.get('quality')
+    let soon: ReturnType<typeof setTimeout>
     graphics.onchange = () => {
       store.remove('quality-auto')
       if (graphics.value) store.set('quality', graphics.value)
       else store.remove('quality')
-      location.reload()
+      // With keys or a gamepad they pass all the others on the way to the one they want.
+      clearTimeout(soon)
+      soon = setTimeout(() => location.reload(), PAUSE)
     }
     const sound = $<HTMLInputElement>('sound')
     sound.checked = store.get('sound') !== 'off'

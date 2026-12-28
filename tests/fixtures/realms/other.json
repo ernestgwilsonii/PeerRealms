@@ -1,0 +1,32 @@
+{
+  "peerrealms": 1,
+  "name": "The Other Side",
+  "sky": {
+    "time": 13,
+    "fog": 0.1,
+    "weather": "clear"
+  },
+  "terrain": {
+    "biome": "meadow",
+    "size": 120,
+    "height": 0,
+    "seed": 3,
+    "flat": 60,
+    "water": -100
+  },
+  "spawn": [0, 1, 0],
+  "rules": {
+    "build": "everyone",
+    "max_players": 16
+  },
+  "objects": [
+    {
+      "kind": "peergate",
+      "id": "gate",
+      "pos": [0, 0, -10],
+      "text": "Practice Ground",
+      "to": "realm:practice",
+      "color": "#35c2a0"
+    }
+  ]
+}

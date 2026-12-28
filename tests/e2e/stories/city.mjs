@@ -36,10 +36,14 @@ export default async function city({ check, join, picture }) {
   await shareCity(check, cal, cat)
   check('people walk about', (await cal.page.evaluate(() => peerrealms.session.town.walkers.length)) > 0)
   check('you can stop a car and take it', await stopCar(cal))
-  const { place: start } = await cal.look()
-  await cal.hold(['KeyS'], 1500)
-  await wait(400)
-  const { place: end } = await cal.look()
-  check('and drive it away', apart(start, end) > 2, [start, end])
+  const drives = async key => {
+    const { place: start } = await cal.look()
+    await cal.hold([key], 1500)
+    await wait(400)
+    return apart(start, (await cal.look()).place)
+  }
+  // When it stopped, the next car may have come up right behind it. In front there was only you.
+  const back = await drives('KeyS')
+  check('and drive it away', back > 2 || (await drives('KeyW')) > 2, back)
   await picture(cat, 'city')
 }

@@ -3,8 +3,9 @@ import * as THREE from 'three/webgpu'
 import { Client, stand_height } from '../../core/peerrealms_core.js'
 import type { Link } from '../net/link.ts'
 import { Avatar } from './avatars.ts'
+import type { Car } from './cars.ts'
 import { drop } from './drop.ts'
-import { type FromHost, read } from './messages.ts'
+import { type FromHost, type Refusal, read } from './messages.ts'
 import { Objects } from './objects.ts'
 import type { Quality } from './quality.ts'
 import { Scenery } from './scenery.ts'
@@ -20,6 +21,9 @@ export interface Events {
   /** The host tells you something, such as why you may not build here. */
   note(text: string): void
   orb(mine: boolean, score: number): void
+  /** The host answers a request of ours, by its number. `why` when it says no. */
+  answer(request: number, why?: Refusal): void
+  horn(car: Car): void
 }
 
 export class Session {
@@ -28,6 +32,8 @@ export class Session {
   id = 0
   realm!: RealmFile
   canBuild = false
+  /** What the host can do besides what every host can: 'duck', 'seats', 'horn'. */
+  can: ReadonlySet<string> = new Set()
   scene = new THREE.Scene()
   client!: Client
   objects!: Objects
@@ -42,7 +48,10 @@ export class Session {
   onClosed: (why: string, reload: boolean) => void = () => {}
   events?: Events
   position = new THREE.Vector3()
-  driving?: { seat: number; heading: number; speed: number }
+  /** The car you are in, by its slot. */
+  driving?: { car: number; seat: number; heading: number; speed: number }
+  /** The seats in which others sit. */
+  private others = new Map<Car, Set<number>>()
   private avatars = new Map<number, Avatar>()
   private self?: Avatar
   private timer: ReturnType<typeof setInterval>
@@ -93,6 +102,7 @@ export class Session {
     this.realm = JSON.parse(this.client.realm())
     this.id = m.id
     this.canBuild = m.canBuild
+    this.can = new Set(m.can)
     this.orbsDown = m.orbsDown
     for (const p of m.players) this.players.set(p.id, p)
   }
@@ -177,6 +187,14 @@ export class Session {
       case 'note':
         this.events?.note(m.text)
         break
+      case 'answer':
+        this.events?.answer(m.request, m.why)
+        break
+      case 'horn': {
+        const car = this.objects.carIn(m.car)
+        if (car) this.events?.horn(car)
+        break
+      }
     }
   }
 
@@ -198,9 +216,10 @@ export class Session {
     for (let n = 0; n < things; n++, j += 8)
       this.objects.move(v[j], v[j + 1], v[j + 2], v[j + 3], v[j + 4], v[j + 5], v[j + 6], v[j + 7])
     const ride = this.client.car()
-    this.driving = ride.length ? { seat: ride[1], heading: ride[2], speed: ride[3] } : undefined
+    this.driving = ride.length ? { car: ride[0], seat: ride[1], heading: ride[2], speed: ride[3] } : undefined
     const feet = stand_height()
     this.objects.mine = this.driving && this.objects.carAt(x, y - feet, z)
+    this.others.clear()
     this.objects.update(t, this.position, dt, view, firstPerson)
     const me = this.players.get(this.id)
     if (me) {
@@ -223,6 +242,7 @@ export class Session {
       }
       a.showTag(true)
       const car = v[i + 5] >= 4 && v[i + 5] < 7 ? this.objects.carAt(v[i + 1], v[i + 2] - feet, v[i + 3]) : undefined
+      if (car) this.others.set(car, new Set(this.others.get(car)).add(v[i + 5] - 4))
       if (car) a.ride(dt, car, v[i + 5] - 4, eye)
       else a.update(dt, v[i + 1], v[i + 2], v[i + 3], v[i + 4] + Math.PI, v[i + 5], eye, n < q.avatarShadows)
     }
@@ -257,6 +277,11 @@ export class Session {
     }
     this.scenery.follow(this.position, dt, eye, at => this.client.ray(at.x, at.y, at.z, 0, 1, 0, 40).length > 0)
     return true
+  }
+
+  /** The seats of this car that somebody else is in. */
+  taken(car: Car): ReadonlySet<number> {
+    return this.others.get(car) ?? new Set()
   }
 
   /** Gesture 0 to 5: you see it at once, the others when the host has heard of it. */

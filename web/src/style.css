@@ -5,6 +5,14 @@
   --panel: #171b27;
   --line: #2c3245;
   --accent: #6a48f0;
+  /* How high the screen is. */
+  --screen: 100dvh;
+}
+/* On the Home Screen of an iPhone the other unit is too short, by the height of the status bar. */
+@media (display-mode: standalone) {
+  :root {
+    --screen: 100lvh;
+  }
 }
 * {
   box-sizing: border-box;
@@ -22,6 +30,15 @@ body {
     sans-serif;
   overscroll-behavior: none;
 }
+/* Near a selected text an iPhone loses touches, and a page with nothing to select has no such text. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
 [hidden] {
   /* biome-ignore lint/complexity/noImportantStyles: #home is a grid by its id, which would win over the attribute. */
   display: none !important;
@@ -33,19 +50,24 @@ body {
   color: var(--dim);
   opacity: 1;
 }
-#view {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-  outline: 0;
-}
 button,
 input,
 select {
   font: inherit;
   color: inherit;
+}
+/* With smaller letters an iPhone zooms the page when somebody writes, and leaves it that way. */
+input,
+select {
+  font-size: 16px;
+}
+/* A press belongs to the button, whatever becomes of the words on it. */
+button * {
+  pointer-events: none;
+}
+/* Two quick taps are two presses. An iPhone would zoom in. Two fingers still can. */
+:is(button, a, label, input, select, summary) {
+  touch-action: manipulation;
 }
 button {
   background: #262c3e;
@@ -72,7 +94,12 @@ select {
   padding: 0.55rem 0.75rem;
   min-height: 44px;
   width: 100%;
+  -webkit-user-select: text;
   user-select: text;
+}
+input[type="range"] {
+  padding: 0;
+  accent-color: #a794ff;
 }
 input[type="color"] {
   width: 56px;
@@ -95,7 +122,9 @@ select:focus-visible {
   overflow: auto;
   display: grid;
   place-items: start center;
-  padding: max(1.2rem, env(safe-area-inset-top)) 1rem max(1.2rem, env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+  padding: max(1.2rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1.2rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   background: linear-gradient(#10131ccc, #10131cee);
 }
 .card {
@@ -144,10 +173,20 @@ label.check {
   gap: 0.6rem;
   min-height: 44px;
 }
+select + label.check {
+  margin-top: 0.5rem;
+}
 label.check input {
   width: 22px;
   min-height: 22px;
   accent-color: #a794ff;
+}
+/* A thumb needs more room than the arrow of a mouse. This has to come after the usual sizes. */
+@media (any-pointer: coarse) {
+  :is(button, select, input:not([type="checkbox"], [type="radio"])),
+  label.check {
+    min-height: 48px;
+  }
 }
 #error {
   background: #3b1d24;
@@ -156,8 +195,10 @@ label.check input {
   padding: 0.6rem 0.8rem;
   margin: 1rem 0 0;
 }
-#resume {
+#resume,
+#b-controls {
   margin-top: 1rem;
+  width: 100%;
 }
 #realms,
 #mine {
@@ -209,230 +250,16 @@ label.check input {
 #create select {
   width: auto;
 }
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.2rem;
+}
 .links a {
-  display: inline-block;
-  padding: 0.8rem 0;
-}
-
-/* One column: the top row, the map, and the lines of the chat in what is left. The rest lies over it. */
-#hud {
-  --foot: max(0.8rem, env(safe-area-inset-bottom));
-  position: fixed;
-  inset: 0;
   display: flex;
-  flex-direction: column;
-  align-items: start;
-  pointer-events: none;
-  padding: max(0.8rem, env(safe-area-inset-top)) max(0.9rem, env(safe-area-inset-right)) var(--foot)
-    max(0.9rem, env(safe-area-inset-left));
-  text-shadow: 0 1px 3px #000a;
-  user-select: none;
-  -webkit-user-select: none;
-}
-/* The realm's name is beside the buttons, or below them when there is no room. */
-#top {
-  align-self: stretch;
-  display: flex;
-  flex-flow: row-reverse wrap;
-  align-items: start;
-  gap: 0.4rem;
-}
-#where {
-  display: grid;
-  margin-right: auto;
-  background: #10131c99;
-  border-radius: 10px;
-  padding: 0.35rem 0.75rem;
-  overflow-wrap: anywhere;
-}
-#stats {
-  font-size: 0.8rem;
-  opacity: 0.85;
-  font-variant-numeric: tabular-nums;
-}
-#actions {
-  display: flex;
-  gap: 0.4rem;
-  pointer-events: auto;
-}
-#actions button {
-  background: #10131caa;
-  border-color: #ffffff2a;
-  padding: 0.4rem 0.8rem;
-}
-#actions button[aria-pressed="true"] {
-  background: var(--accent);
-}
-#hint {
-  position: absolute;
-  left: 50%;
-  top: 18%;
-  transform: translateX(-50%);
-  background: #10131ccc;
-  border-radius: 10px;
-  padding: 0.5rem 0.9rem;
-  opacity: 0;
-  transition: opacity 0.2s;
-  text-align: center;
-  width: max-content;
-  /* Beside the map. */
-  max-width: calc(100vw - 350px);
-}
-#hint.on {
-  opacity: 1;
-}
-/* On a phone, below it. */
-@media (max-width: 700px) and (min-height: 481px) {
-  #hint {
-    top: max(34%, 14.8rem);
-    max-width: 86vw;
-  }
-}
-/* The last line stays above the chat. When there is no room for all of them, the oldest are cut off. */
-#log {
-  flex: 1;
-  min-height: 0;
-  margin: 0.5rem 0 3.6rem;
-  overflow: hidden;
-  width: min(380px, 100vw - 15rem);
-  font-size: 0.92rem;
-  display: grid;
-  align-content: end;
-  gap: 0.15rem;
-}
-@media (max-width: 520px) {
-  #log {
-    width: calc(100vw - 9rem);
-  }
-}
-#log p {
-  margin: 0;
-  justify-self: start;
-  background: #10131c88;
-  border-radius: 8px;
-  padding: 0.1rem 0.5rem;
-  overflow-wrap: anywhere;
-}
-#log .note {
-  color: #cfd5e6;
-  font-style: italic;
-}
-#chat {
-  position: absolute;
-  left: max(0.9rem, env(safe-area-inset-left));
-  bottom: var(--foot);
-  width: min(320px, 46vw);
-  pointer-events: auto;
-}
-#chat input {
-  background: #10131c88;
-  border-color: #ffffff22;
-}
-#chat ::placeholder {
-  color: #eef0f7d0;
-}
-#cross {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  margin: -3px;
-  border-radius: 50%;
-  background: #fffc;
-  box-shadow: 0 0 0 1px #0006;
-}
-#palette {
-  position: absolute;
-  left: 50%;
-  bottom: var(--foot);
-  transform: translateX(-50%);
-  width: min(720px, calc(100vw - 1.4rem));
-  background: #10131ce0;
-  border: 1px solid #ffffff22;
-  border-radius: 14px;
-  padding: 0.5rem;
-  pointer-events: auto;
-  text-shadow: none;
-}
-#pieces {
-  display: flex;
-  gap: 0.3rem;
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-#pieces button {
-  flex: 0 0 auto;
-  display: grid;
-  justify-items: center;
-  font-size: 0.74rem;
-  padding: 0.3rem 0.55rem;
-  min-width: 62px;
-}
-#pieces button b {
-  font-size: 1.25rem;
-  line-height: 1.3;
-}
-#pieces button[aria-pressed="true"] {
-  background: var(--accent);
-}
-#tools {
-  display: flex;
-  gap: 0.4rem;
-  margin-top: 0.45rem;
   align-items: center;
-}
-#tools button {
-  flex: 1;
-  padding: 0.3rem;
-}
-/* Above the pieces. */
-.building #chat {
-  bottom: calc(var(--foot) + 8.8rem);
-}
-.building #log {
-  margin-bottom: 12.2rem;
-}
-#stick {
-  display: none;
-  position: fixed;
-  width: 124px;
-  height: 124px;
-  margin: -62px;
-  border-radius: 50%;
-  border: 2px solid #ffffff55;
-  background: #ffffff14;
-}
-#stick i {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 52px;
-  height: 52px;
-  margin: -26px;
-  border-radius: 50%;
-  background: #ffffff88;
-}
-#jump {
-  display: none;
-  position: absolute;
-  right: calc(1.4rem + env(safe-area-inset-right));
-  bottom: calc(1.6rem + env(safe-area-inset-bottom));
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
-  background: #ffffff2b;
-  border: 2px solid #ffffff66;
-  pointer-events: auto;
-  touch-action: none;
-}
-@media (pointer: coarse) {
-  #jump {
-    display: block;
-  }
-  .building #jump {
-    bottom: calc(var(--foot) + 10.7rem);
-  }
+  min-width: 48px;
+  min-height: 48px;
 }
 
 #fade {
@@ -446,9 +273,11 @@ label.check input {
   pointer-events: none;
   transition: opacity 0.28s;
 }
+/* Thumbs that come down here are already waiting for the next realm. The page must not zoom under them. */
 #fade.on {
   opacity: 1;
   pointer-events: auto;
+  touch-action: var(--fingers, none);
 }
 #fade p {
   font-size: 1.2rem;
@@ -471,6 +300,9 @@ dialog {
   border: 1px solid var(--line);
   border-radius: 16px;
   width: min(440px, calc(100vw - 2rem));
+  /* In the middle of what no camera, clock or bar covers. */
+  inset-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   padding: 1.3rem;
 }
 dialog::backdrop {
@@ -479,6 +311,9 @@ dialog::backdrop {
 dialog h2 {
   margin-top: 0;
   font-size: 1.2rem;
+  /* People give things and places long names. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 dialog img {
   display: block;
@@ -518,17 +353,9 @@ code {
   -webkit-user-select: all;
 }
 @media (prefers-reduced-motion: reduce) {
-  #hint,
   #fade {
     transition: none;
   }
-}
-details {
-  margin-top: 1rem;
-}
-summary {
-  cursor: pointer;
-  padding: 0.7rem 0;
 }
 #name:placeholder-shown {
   border-color: #55608a;
@@ -568,70 +395,4 @@ summary {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-#use {
-  position: absolute;
-  left: 50%;
-  bottom: calc(5.4rem + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  padding: 0.7rem 1.4rem;
-  background: #10131cd9;
-  border: 1px solid #ffffff55;
-  border-radius: 999px;
-  font-weight: 600;
-  pointer-events: auto;
-}
-@media (pointer: coarse) {
-  #use {
-    left: auto;
-    right: calc(7.4rem + env(safe-area-inset-right));
-    bottom: calc(2.4rem + env(safe-area-inset-bottom));
-    transform: none;
-  }
-}
-.building #use {
-  bottom: calc(var(--foot) + 11.2rem);
-}
-/* On a phone held upright the chat ends where it would begin. There it goes above Jump. */
-@media (pointer: coarse) and (max-width: 520px) {
-  #use {
-    right: calc(1.4rem + env(safe-area-inset-right));
-    bottom: calc(1.6rem + 84px + 1rem + env(safe-area-inset-bottom));
-  }
-  .building #use {
-    bottom: calc(var(--foot) + 11.7rem + 84px);
-  }
-}
-
-#map {
-  flex: none;
-  margin-top: 0.5rem;
-  width: 150px;
-  height: 150px;
-  border-radius: 50%;
-  border: 2px solid #ffffff66;
-  box-shadow: 0 2px 10px #0006;
-  opacity: 0.92;
-}
-@media (max-width: 520px), (max-height: 480px) {
-  #map {
-    width: 104px;
-    height: 104px;
-  }
-}
-/* On a phone held sideways, the chat needs the left side, and Jump the right one while you build. */
-@media (max-height: 480px) {
-  #map {
-    position: absolute;
-    right: max(0.9rem, env(safe-area-inset-right));
-    top: 3.8rem;
-  }
-  /* A long name goes below the buttons. There it ends before the map. */
-  #where {
-    max-width: calc(100% - 104px - 0.5rem);
-  }
-  .building #map {
-    display: none;
-  }
 }

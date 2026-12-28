@@ -6,15 +6,47 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as THREE from 'three/webgpu'
 import { vi } from 'vitest'
+import { store } from '../../../web/src/app/store.ts'
+import { Controls } from '../../../web/src/input/controls.ts'
 import { HostRunner } from '../../../web/src/net/host-runner.ts'
 import { type Hello, type Link, pair } from '../../../web/src/net/link.ts'
 import { core, root } from '../../helpers/core.ts'
 import { StandInWorker } from '../../helpers/worker.ts'
 
-/** The body of the real web/index.html, without its script. */
+/** What the controls of this page listen to. */
+const listeners: { at: EventTarget; how: Parameters<typeof removeEventListener> }[] = []
+
+/** The body of the real web/index.html, without its script. The page before stops listening, as in a browser. */
 export function openPage() {
+  for (const { at, how } of listeners.splice(0)) at.removeEventListener(...how)
   const html = readFileSync(join(root, 'web/index.html'), 'utf8')
   document.body.innerHTML = html.split(/<\/?body>/)[1].replace(/<script.*<\/script>/, '')
+}
+
+/** The controls as web/src/main.ts makes them, for a page that is open. */
+export function controlsOfPage() {
+  const spies = [globalThis, document].map(at => {
+    const listen = at.addEventListener
+    return vi.spyOn(at, 'addEventListener').mockImplementation((...how: Parameters<typeof listen>) => {
+      listeners.push({ at, how })
+      listen.apply(at, how)
+    })
+  })
+  const [root, probe] = ['play', 'safe'].map(id => document.getElementById(id)!)
+  const controls = new Controls({ root, probe, shelf: store })
+  for (const spy of spies) spy.mockRestore()
+  return controls
+}
+
+/** What goes on in the page while you are in a realm, on foot and with nothing in the way. */
+export const walking = {
+  away: false,
+  inside: true,
+  travelling: false,
+  menu: false,
+  typing: false,
+  list: false,
+  building: false,
 }
 
 type HappyDOM = { setURL(url: string): void; waitUntilComplete(): Promise<void> }

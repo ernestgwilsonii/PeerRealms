@@ -309,6 +309,11 @@ export class Objects {
     copy.batch.dirty = true
   }
 
+  /** The car that the host means by this slot. */
+  carIn(slot: number) {
+    return this.cars.get(this.slots.get(slot) ?? '')
+  }
+
   /** The car standing at this spot: the one a passenger is sitting in. */
   carAt(x: number, y: number, z: number) {
     let best: Car | undefined,

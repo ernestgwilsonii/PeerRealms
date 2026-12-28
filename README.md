@@ -59,7 +59,7 @@ Stunt Yard.
 | Principle            | What works now                                                                                                                                                        | What does not yet                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Decentralized        | A Realm runs in a browser tab or on any computer, and visitors connect straight to it                                                                                 | The page has to be loaded from somewhere, and peers find each other through public relays, or one of your own |
-| Platform independent | One page for Windows, macOS, Linux, iPhone, iPad and Android                                                                                                          | Played so far on Windows and iPhone. Reports from other devices are welcome                                   |
+| Platform independent | One page for Windows, macOS, Linux, iPhone, iPad and Android, with thumbs, keys, mouse or gamepad                                                                     | Played so far on Windows, and on an iPhone before the controls were made anew. [What has been tried](docs/device-tests.md) |
 | Interconnected       | PeerGates join Realms in the same place, on different computers and on servers                                                                                        |                                                                                                               |
 | Autonomous           | Every Realm has its own land, weather, rules and builders                                                                                                             | Rules cover building and the number of players, not custom games                                              |
 | Discoverable         | The start page lists the Realms of the place you opened and those you visited before                                                                                  | A directory of the whole network. For now, other Realms are found by link, by address or through a PeerGate   |
@@ -92,27 +92,38 @@ what you build in one of the Realms on the list is gone when you leave.
 ## Play and join
 
 Open the [public page][page] or [your own copy](#quick-start), type a name and pick a Realm. On the public page it opens
-in your tab, as a copy of your own: press **Invite** to bring friends into it. To reach other people's Realms there is:
+in your tab, as a copy of your own: press **Invite** to bring friends into it. On a phone, everything that has no button of
+its own is under **Actions**, this too. To reach other people's Realms there is:
 
 - **A link** somebody sent you, or a QR code. Open it in any current browser, on a phone or a computer, type a name and
   press **Join this realm**.
 - **An address** such as `p2p:meadow~kQ3...`. Paste it into **Visit a friend's realm** on the start page.
 - **A PeerGate.** Walk through it. On the other side, one leads back.
 
-|                | Computer                                          | Phone or tablet                       | Gamepad       |
-| -------------- | ------------------------------------------------- | ------------------------------------- | ------------- |
-| Walk           | W A S D or the arrow keys                         | Left thumb                            | Left stick    |
-| Look           | Mouse, after a click on the picture. Esc frees it | Right thumb                           | Right stick   |
-| Run            | Shift                                             | Push the left thumb far               | Right trigger |
-| Jump           | Space                                             | **Jump**                              | A             |
-| Use a car      | E, to get in or out                               | **Drive** and **Get out**             | X             |
-| Drive          | W and S go and brake, A and D steer, Shift is faster, Space drifts | Left thumb, and **Brake** to drift | Left stick |
-| Closer, further | Mouse wheel. V looks through your own eyes       |                                       |               |
-| Build          | B, choose a piece, click to aim and click to place. Right click or X removes, R turns | **Build**, then **Place**, **Remove**, **Turn** | |
-| Talk           | Enter or T                                        | The line at the bottom                |               |
-| Wave and more  | 1 to 6: wave, dance, cheer, yes, no, clap         |                                       |               |
-| Back to the start | Backspace                                      |                                       |               |
-| Menu           | M                                                 | **Menu**                              |               |
+| | Computer | Phone or tablet | Gamepad (Xbox names) |
+| --- | --- | --- | --- |
+| Walk | W A S D | Left thumb: it brings the stick with it | Left stick |
+| Look around | Mouse, after a click on the picture. Or the arrow keys | Right thumb: drag | Right stick |
+| Sprint | Shift | Push the stick to its rim | L3: press the left stick |
+| Jump | Space | **Jump** | A |
+| Duck, and stand up again | C | **Duck** | B |
+| Do what a button says | E: get into a car, go through a PeerGate | That button | X |
+| Choose what to do | Q | **Other** | D-pad Up |
+| Drive | W and S go and brake, A and D steer, Space is the handbrake, Shift is faster, H is the horn, E gets out, Q changes seats | The stick steers. **Go**, **Brake**, **Handbrake**, **Boost**, **Horn**, **Get out**, **Seats** | Left stick steers, RT and LT go and brake, A is the handbrake, L3 is faster, Y is the horn, X gets out, D-pad Up changes seats |
+| The list of all actions | O | **Actions** | View |
+| Build | B. Choose a piece and click on the picture to aim. Left click or F places, right click or X removes, R turns | **Actions**, then **Build**. **Place**, **Remove**, **Turn** | **Actions**, then **Build**. RT places, LT removes, Y turns |
+| Camera | Wheel: nearer and farther. N: through your own eyes. V: straight ahead | **Actions** | R3: straight ahead. The rest is in **Actions** |
+| Talk | Enter or T | **Actions** | **Actions** |
+| Wave and more | 1 to 6: wave, dance, cheer, nod, shake your head, clap | **Actions** | **Actions** |
+| Back to the start | Backspace | **Actions** | **Actions** |
+| Menu | Esc, P or M | **Menu** | Menu |
+
+**Rather with the stick under the other thumb?** Press **Menu**, then **Controls and help**, then **Swap sides**. Keys,
+buttons, speeds and sizes can be changed there too, and set back. **[docs/controls.md](docs/controls.md)** has every key and
+button, playing with one hand, more room on an iPhone, and what to do when something does not react.
+
+The public page is renewed by hand, so for a while it can be older than this text. If a phone shows no button **Actions**
+there, it still has the controls from before. Your own copy has what is described here.
 
 The menu also has the graphics setting, if the automatic choice does not suit your device, and turns the sound off. In a
 city, the round map in the corner shows the streets, cars, players and PeerGates around you.
@@ -130,7 +141,7 @@ The same Realm file works in all three.
 ### From a browser tab
 
 1. On the start page, under **Make your own**, type a name, choose a landscape and press **Create**.
-2. Press **Invite** and send the link, or let a phone scan the code.
+2. Press **Invite**, on a phone **Actions** and then **Invite friends**. Send the link, or let another phone scan the code.
 3. Keep the tab open while they play. You may go on to other Realms yourself: yours stays open until the last friend has
    left it.
 
@@ -246,8 +257,8 @@ A PeerGate's `to` can be another of your Realms (`realm:neon`), a Realm on someb
 (`wss://example.org/ws/neon`). **[docs/realm-files.md](docs/realm-files.md)** explains every field, and how to lay out a whole
 city with traffic from six numbers.
 
-You can also build inside a Realm, with B or the **Build** button. The central server and `npm run host` save what people
-build into its file. A Realm that you made in the browser is kept there.
+You can also build inside a Realm, with B or with **Build**, which is under **Actions** on a phone. The central server and
+`npm run host` save what people build into its file. A Realm that you made in the browser is kept there.
 
 ## Commands
 
@@ -286,7 +297,8 @@ It picks the right skill by itself. You can also type a slash and its name.
 | [`/make-realm`](.claude/skills/make-realm/SKILL.md)            | Making and changing Realms                                           |
 | [`/add-models`](.claude/skills/add-models/SKILL.md)            | Adding 3D models, characters and photographed surfaces               |
 | [`/change-rules`](.claude/skills/change-rules/SKILL.md)        | Changing how people, cars and traffic move, and what a Realm can do  |
-| [`/change-looks`](.claude/skills/change-looks/SKILL.md)        | Changing light, weather, shapes, buttons and sound                   |
+| [`/change-looks`](.claude/skills/change-looks/SKILL.md)        | Changing light, weather, shapes and sound                            |
+| [`/change-controls`](.claude/skills/change-controls/SKILL.md)  | Changing keys, buttons, touch and gamepads, and trying them          |
 | [`/verify`](.claude/skills/verify/SKILL.md)                    | Finding out whether a change works, and writing its test             |
 
 A skill is a text to read. Some have small scripts beside them, but no skill runs anything by itself.
@@ -305,6 +317,7 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
 
 - **[CONTRIBUTING.md](CONTRIBUTING.md)**: setting up, tests, where things are, and how to add something
 - **[docs/architecture.md](docs/architecture.md)**: how the parts work together, and what they say to each other
+- **[docs/device-tests.md](docs/device-tests.md)**: which devices the controls have been tried on, and how to try yours
 - **[docs/realm-files.md](docs/realm-files.md)**: everything a Realm file can hold
 
 ## Safety and privacy
@@ -333,10 +346,14 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
 | `npm start` says that a port is taken                 | Another program uses 7777. Close it, or use `npm start -- --port 7800`                                                                    |
 | Rust says that a linker was not found                 | It needs the C tools of your system. Ubuntu and Debian: `sudo apt install build-essential`. Mac: `xcode-select --install`. Windows: the Visual Studio C++ build tools, which the installer of Rust offers |
 | A phone on your Wi-Fi cannot open the page            | Use `npm start -- --lan`, allow the server in your firewall for private networks, and check that the phone is on the same Wi-Fi           |
-| **Create** works, but **Invite** does not on a phone  | The page was opened with http. Peer-to-peer links need https: use the [public page][page], or [put your own online](#put-the-page-online)  |
+| **Create** works, but inviting friends does not, on a phone | The page was opened with http. Peer-to-peer links need https: use the [public page][page], or [put your own online](#put-the-page-online)  |
 | "That realm is not online"                            | Its host has closed it, lost the connection or let the computer sleep, or there is a typing mistake in the address, where capitals count. If others get in, your network may block the relays: try another one. A page and a host of your own need the same `appId` and `relays` in `network.json` |
 | "...the networks blocked a direct connection"         | See [when someone cannot connect](#when-someone-cannot-connect)                                                                          |
 | "...its host did not answer"                          | Try again in a minute. If that does not help, reload the page, and ask the host to install the newest version                            |
+| The mouse does not turn the view                      | Click on the game first. [More about that](docs/controls.md#when-something-does-not-react)                                                |
+| The stick is under the wrong thumb                    | **Menu**, **Controls and help**, **Swap sides**                                                                                          |
+| A key or button does something odd                    | **Menu**, **Controls and help**, **Comfort**, **Reset everything**                                                                       |
+| Safari takes much of an iPhone's screen               | In its **Share** menu press **Add to Home Screen**, and open PeerRealms from there                                                       |
 | It runs slowly                                        | Choose Medium or Low under Graphics in the menu. On a laptop, plug in the charger and let the browser use the stronger graphics card     |
 | The picture stays black or flickers                   | Add `?webgl` to the address, before the `#`, to use the older graphics path                                                              |
 | Changes to Rust code have no effect                   | Stop `npm start` with Ctrl+C and start it again. `npm run dev` compiles them by itself                                                   |

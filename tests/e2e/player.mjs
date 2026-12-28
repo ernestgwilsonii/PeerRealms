@@ -3,11 +3,45 @@
  * The page offers `peerrealms` to look inside it, see the end of web/src/main.ts.
  */
 import { setTimeout as wait } from 'node:timers/promises'
-import { chromium } from 'playwright'
-import { chromiumOptions, hearErrors } from '../../tools/browser.mjs'
+import * as playwright from 'playwright'
+import { engineOf, hearErrors, optionsFor } from '../../tools/browser.mjs'
 
 /** Metres between two places, seen from above. */
 export const apart = ([x, , z], [u, , v]) => Math.hypot(x - u, z - v)
+
+/** Runs in the page, before all of its own code: it gets exactly so many pictures a second, whatever the screen does. */
+function pictures(rate) {
+  const waiting = new Map()
+  let id = 0
+  let next = performance.now()
+  globalThis.requestAnimationFrame = draw => {
+    waiting.set(++id, draw)
+    return id
+  }
+  globalThis.cancelAnimationFrame = id => waiting.delete(id)
+  // Timers in a browser are 4 ms late at times, so the last bit is waited for in small tasks that let all others go first.
+  const look = () => {
+    const now = performance.now()
+    if (now >= next) {
+      // Who is too late for one waits for the next, as with a real screen.
+      while (next <= now) next += 1000 / rate
+      const draws = [...waiting.values()]
+      waiting.clear()
+      for (const draw of draws) draw(now)
+    }
+    if (next - performance.now() > 5) setTimeout(look, 1)
+    else scheduler.postTask(look, { priority: 'background' })
+  }
+  look()
+}
+
+/** Every message to and from the central server takes so many milliseconds longer. None overtakes another. */
+const slowly = (context, delay) =>
+  context.routeWebSocket(/\/ws\//, page => {
+    const server = page.connectToServer()
+    page.onMessage(message => void setTimeout(() => server.send(message), delay))
+    server.onMessage(message => void setTimeout(() => page.send(message), delay))
+  })
 
 export class Player {
   constructor(name, browser, page) {
@@ -23,9 +57,13 @@ export class Player {
    * quick. For a picture to show, ask the site for more: http://localhost:7777/?quality=medium
    */
   static async open(site, name, address, screen = { viewport: { width: 960, height: 540 } }) {
-    const browser = await chromium.launch(chromiumOptions())
+    const engine = engineOf(playwright)
+    const browser = await engine.launch(optionsFor(engine))
     const context = await browser.newContext(screen)
     await context.addInitScript(name => localStorage.setItem('name', name), name)
+    // Not one of the browser's own: a screen that shows so many pictures a second.
+    if ('rate' in screen) await context.addInitScript(pictures, screen.rate)
+    if ('delay' in screen) await slowly(context, screen.delay)
     const player = new Player(name, browser, await context.newPage())
     await player.goes(site, address)
     return player
@@ -84,6 +122,106 @@ export class Player {
     }, yaw)
   }
 
+  /** Turns the view towards a place, and says how many metres away that is. */
+  faces(x, z) {
+    return this.page.evaluate(
+      ([x, z]) => {
+        const { controls, session } = peerrealms
+        const [dx, dz] = [x - session.position.x, z - session.position.z]
+        controls.yaw = Math.atan2(-dx, -dz)
+        return Math.hypot(dx, dz)
+      },
+      [x, z],
+    )
+  }
+
+  /** Back to the start, looking that way, until they stand there, however long the host takes to answer. */
+  async respawns(yaw = 0) {
+    await this.say({ t: 'respawn' })
+    await this.page.evaluate(yaw => peerrealms.controls.reborn(yaw), yaw)
+    await wait(400)
+    await this.sees(() => {
+      const { position, realm } = peerrealms.session
+      return Math.hypot(position.x - realm.spawn[0], position.z - realm.spawn[2]) < 3
+    })
+    await this.stands()
+  }
+
+  /** Waits until they do not move any more. A small correction by the host is shown as a glide. */
+  async stands() {
+    const place = () => this.page.evaluate(() => peerrealms.session.position.toArray())
+    let last = await place()
+    for (let i = 0; i < 40; i++) {
+      await wait(80)
+      const now = await place()
+      if (Math.hypot(...now.map((v, axis) => v - last[axis])) < 0.001) return
+      last = now
+    }
+  }
+
+  /**
+   * How fast they are over the next so many steps of the simulation, in metres per second. Its steps are the clock: how
+   * many pictures a busy computer manages meanwhile changes nothing.
+   */
+  pace(steps = 60) {
+    return this.page.evaluate(async steps => {
+      const { controls, session } = peerrealms
+      const picture = () => new Promise(requestAnimationFrame)
+      const now = () => ({ x: session.position.x, z: session.position.z, step: controls.told.step })
+      await picture()
+      const from = now()
+      const patience = performance.now() + 10_000
+      while (controls.told.step < from.step + steps && performance.now() < patience) await picture()
+      const to = now()
+      return (Math.hypot(to.x - from.x, to.z - from.z) / Math.max(1, to.step - from.step)) * 60
+    }, steps)
+  }
+
+  /**
+   * Goes from one thing to the next in a window, as somebody does who sees where the ring is. `press` takes one step:
+   * 'up', 'down', 'left' or 'right'.
+   */
+  async goesTo(what, press) {
+    const there = this.page.locator(what).first()
+    for (let i = 0; i < 80; i++) {
+      const way = await there.evaluate(e => {
+        const now = document.activeElement
+        if (now === e) return ''
+        const [a, b] = [now.getBoundingClientRect(), e.getBoundingClientRect()]
+        if (b.top >= a.bottom - 4) return 'down'
+        if (b.bottom <= a.top + 4) return 'up'
+        return b.left > a.left ? 'right' : 'left'
+      })
+      if (!way) return
+      await press(way)
+    }
+    throw new Error(`nothing leads to ${what}`)
+  }
+
+  /** From which side they see the PeerGate of the practice ground, and how far it is beside the middle of the view. */
+  gate() {
+    return this.page.evaluate(() => {
+      const { controls, session } = peerrealms
+      const gate = session.objects.gates.get('gate').group.position
+      const way = Math.atan2(session.position.x - gate.x, session.position.z - gate.z)
+      return { way, off: Math.atan2(Math.sin(way - controls.yaw), Math.cos(way - controls.yaw)) }
+    })
+  }
+
+  /** Whether this button or line, by its id, comes to say exactly that where you can see it. */
+  says(id, text) {
+    const seen = ([id, text]) => {
+      const e = document.getElementById(id)
+      return e.checkVisibility() && e.textContent.trim() === text
+    }
+    return this.sees(seen, [id, text], 4000)
+  }
+
+  /** Whether the page tells them something with these words in it. */
+  hears(words) {
+    return this.sees(words => document.getElementById('hint').textContent.includes(words), words, 4000)
+  }
+
   /**
    * Sees from this place, [x, y, z], towards another, wherever they stand themselves, and without buttons and words.
    * Call it again to move the camera. They are in the picture too, unless `peerrealms.controls.zoom` is 0.
@@ -108,7 +246,7 @@ export class Player {
   /** Real keys, on the real keyboard path. */
   async hold(keys, ms) {
     for (const key of keys) await this.page.keyboard.down(key)
-    await wait(ms)
+    await this.pace(Math.round((ms * 60) / 1000))
     for (const key of keys) await this.page.keyboard.up(key)
   }
 

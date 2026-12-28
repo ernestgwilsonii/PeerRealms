@@ -12,7 +12,7 @@ what to ask before, and how to see that it works. Type all commands in the proje
 
 | They want | Do this |
 | --- | --- |
-| To play together now | Start nothing here. In their own browser, on https://ernestgwilsonii.github.io/PeerRealms/ or on a copy that runs already, they press **Create** and then **Invite**, and [send the link](../../../README.md#from-a-browser-tab). The link stays good: it works whenever that browser has the Realm open |
+| To play together now | Start nothing here. In their own browser, on https://ernestgwilsonii.github.io/PeerRealms/ or on a copy that runs already, they press **Create** and then **Invite** (on a phone **Actions**, **Invite friends**), and [send the link](../../../README.md#from-a-browser-tab). The link stays good: it works whenever that browser has the Realm open |
 | Friends in a Realm that is a file in `realms`, or one that stays open for hours | [Open a Realm file](#open-a-realm-file) |
 | Friends to see models, characters or code that only this copy has | [Put a page online](#put-a-page-online). All of that comes from the page. A host sends its Realm file, but no models and no code |
 | A large group, or a place that is always open | [Run a server](#run-a-server), or for one evening `npm run realms -- share`, see [README](../../../README.md#from-a-central-server) |

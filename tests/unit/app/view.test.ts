@@ -68,21 +68,25 @@ describe('the picture', () => {
       scenery: { haze: uniform(0.001), blades: { count: 1000 } },
     }) as unknown as Session
 
-  test('fits the window, and shows more above and below when a phone is held upright', () => {
+  test('has the size it is told, and shows more above and below when a phone is held upright', () => {
     const view = open(levels.low)
     const size = vi.spyOn(view.renderer, 'setSize')
     const turn = (width: number, height: number) => {
-      vi.stubGlobal('innerWidth', width)
-      vi.stubGlobal('innerHeight', height)
-      dispatchEvent(new Event('resize'))
+      view.resize({ width, height })
       expect(size).toHaveBeenLastCalledWith(width, height, false)
       // What the graphics card is told, from which the angles follow.
       const { elements } = view.camera.projectionMatrix
       expect(elements[5] / elements[0]).toBeCloseTo(width / height)
       return Math.atan(1 / elements[5]) * 2
     }
+    // The page knows its size before the graphics card has answered.
+    view.resize({ width: 1024, height: 768 })
+    expect(size).not.toHaveBeenCalled()
     view.begin()
-    expect(size).toHaveBeenLastCalledWith(innerWidth, innerHeight, false)
+    expect(size).toHaveBeenLastCalledWith(1024, 768, false)
+    // A page that is not shown has none, and no picture can be made for that.
+    view.resize({ width: 0, height: 0 })
+    expect(size).toHaveBeenLastCalledWith(1024, 768, false)
     const upright = turn(390, 844)
     const sideways = turn(844, 390)
     expect(upright).toBeGreaterThan(sideways)

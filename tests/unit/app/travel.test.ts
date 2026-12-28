@@ -7,13 +7,13 @@ import { keyFor, savedRealm, saveRealm, visited } from '../../../web/src/app/sto
 import { Travel } from '../../../web/src/app/travel.ts'
 import { View } from '../../../web/src/app/view.ts'
 import { loadPeople } from '../../../web/src/game/avatars.ts'
-import { Controls } from '../../../web/src/game/controls.ts'
 import { levels } from '../../../web/src/game/quality.ts'
 import { Session } from '../../../web/src/game/session.ts'
+import type { Controls } from '../../../web/src/input/controls.ts'
 import { pair } from '../../../web/src/net/link.ts'
 import { TabHost } from '../../../web/src/net/tab-host.ts'
 import { Visitor } from '../../helpers/visitor.ts'
-import { finish, locks, moveTo, Net, openPage, siteFiles, standIns } from './setup.ts'
+import { controlsOfPage, finish, locks, moveTo, Net, openPage, siteFiles, standIns } from './setup.ts'
 
 const net = vi.hoisted(() => ({ now: undefined as unknown }))
 const ours = vi.hoisted(() => vi.fn(async () => false))
@@ -53,7 +53,7 @@ beforeEach(async () => {
   await loadPeople('low')
   const view = new View($<HTMLCanvasElement>('view'), { ...levels.low }, true)
   const you = { name: 'Ann', color: '#ff0000', look: '', admin: 'my-admin-key' }
-  controls = new Controls(view.renderer.domElement)
+  controls = controlsOfPage()
   travel = new Travel(view, controls, new Sound(), () => you)
   entered = []
   failed = []
@@ -520,8 +520,7 @@ describe('a PeerGate', () => {
     await stand('gate0', 5)
     expect(gate('gate0').state).toBe('open')
     expect(friends.crowd(GARDEN)).toBe(1)
-    await stand('gate0', -1)
-    await pass(1000)
+    await goThrough('gate0')
     expect(entered).toEqual(['Hub', 'Garden'])
     expect(friends.calls.map(c => c.address)).toEqual([HUB, GARDEN])
     expect(friends.crowd(HUB)).toBe(0)
@@ -607,6 +606,7 @@ describe('a PeerGate', () => {
   ])('connects anew when %s as you step through', async (_, end) => {
     await finish(travel.enter(HUB))
     await stand('gate0', 5)
+    await stand('gate0', 2)
     await stand('gate0', -1)
     end()
     await pass(1000)
@@ -704,6 +704,46 @@ describe('"realm:neon" of this site, for a PeerGate you build', () => {
   })
 })
 
+describe('somebody who is put somewhere else', () => {
+  /** Frames go by at this place, in metres in front of the PeerGate or behind it. */
+  const at = async (metres: number, frames = 1) => {
+    for (let i = 0; i < frames; i++) {
+      travel.session!.position.copy(gate('gate0').group.position).z += metres
+      travel.gates(travel.session!)
+      await pass(16)
+    }
+  }
+
+  test('has not walked through the PeerGate in between', async () => {
+    await finish(travel.enter(HUB))
+    await at(-6, 20)
+    expect(gate('gate0').state).toBe('open')
+    // Out of the world, and back to the start. The host decides that, and nobody asks us.
+    await at(6, 5)
+    await pass(1000)
+    expect(entered).toEqual(['Hub'])
+    // On their own feet it is as always.
+    for (let metres = 1; metres > -1; metres -= 0.1) await at(metres)
+    await pass(1000)
+    expect(entered).toEqual(['Hub', 'Garden'])
+  })
+
+  test('nor when they asked for it, and glide through it the short way to the start', async () => {
+    await finish(travel.enter(HUB))
+    await at(-1.5, 20)
+    const send = vi.spyOn(travel.session!, 'send')
+    travel.respawn()
+    expect(send.mock.calls).toEqual([[{ t: 'respawn' }]])
+    for (let metres = -1.5; metres < 1.5; metres += 0.3) await at(metres)
+    await at(1.5, 30)
+    await pass(1000)
+    expect(entered).toEqual(['Hub'])
+    for (let metres = 1; metres > -1; metres -= 0.1) await at(metres)
+    await pass(1000)
+    expect(entered, 'a moment later they can go').toEqual(['Hub', 'Garden'])
+  })
+})
+
 describe('a PeerGate that a stranger made', () => {
   test.each([
     'mine:diary',
@@ -765,12 +805,10 @@ describe('a connection that breaks', () => {
   test('is made again, and the way back is still there', async () => {
     await finish(travel.enter(HUB))
     await goThrough('gate0')
-    controls.enabled = true
     friends.cut(GARDEN)
     await pass(100)
     expect(covered()).toBe(true)
     expect($('fade-text').textContent).toBe('The server closed the connection\nReconnecting…')
-    expect(controls.enabled).toBe(false)
     await pass(3000)
     expect(entered).toEqual(['Hub', 'Garden', 'Garden'])
     expect(covered()).toBe(false)

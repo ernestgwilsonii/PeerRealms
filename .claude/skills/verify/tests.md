@@ -7,6 +7,7 @@ wrong. Copy the test in that file which is most like yours, and change it.
 | --------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------- |
 | One part of the page or the game: camera, weather   | `tests/unit/app`, `tests/unit/game`: the file named like the source | A call of that part                                   |
 | What a player sees or is told in a Realm            | `tests/unit/game`                                            | `openRealm()` in [setup.ts](../../../tests/unit/game/setup.ts) |
+| The controls: a finger, a key, a stick, a place on the screen | `tests/unit/input`: the file named like the source | `open()`, `press()`, `finger()`, `thumb()`, `pad()` in [setup.ts](../../../tests/unit/input/setup.ts), then `step()` |
 | The whole page: keys, buttons, travelling           | [page.test.ts](../../../tests/unit/app/page.test.ts)         | `visit()`, `play()`, `press()`, `tap()` in that file  |
 | What a command says or writes                       | [commands.test.ts](../../../tests/unit/cli/commands.test.ts) | `project.run(['list'])`                               |
 | What a command starts                               | [programs.test.ts](../../../tests/unit/cli/programs.test.ts) | Its `computer`: nothing is started, only written down |
@@ -44,6 +45,8 @@ wrong. Copy the test in that file which is most like yours, and change it.
 - Never a fixed pause: `await soon(() => expect(...))` for real connections, the clock of the test for time limits.
 - Remove folders and stop programs in `onTestFinished()`. Write that right after the line that makes them, before the
   first `expect`: then they also go away when the test fails.
+- What comes after the last test of a file finds no page any more: `document is not defined`, and the run fails though
+  every test passed. For timers [timers.ts](../../../tests/helpers/timers.ts) sees to that. All else you have to stop.
 - When it is green, run it alone with `--repeats=20`.
 
 ## One more step in a story
@@ -59,7 +62,11 @@ check('what Ann says reaches Bob', await bob.sees(hears, 'Ann: hello'))
   the inside: see the end of [main.ts](../../../web/src/main.ts).
 - Every story also fails when something breaks on the page of a player, or when three.js warns there about a surface.
   Both are in `errors` of the player.
-- Story `phone` checks that nothing on the screen covers anything else, but only for the ids in its list `parts`. Add
-  yours.
+- `fits()` in [layout.mjs](../../../tests/e2e/layout.mjs) checks on eleven screens that no button covers another one, lies
+  under the edge or is too small for its words. Stories `phone` and `armoury` call it for each situation. Add yours there.
+- `Thumbs`, `Keys` and `Buttons` in [hands.mjs](../../../tests/e2e/hands.mjs) do the same thing by touch, with keys and with
+  a gamepad.
+- `join('Ann', 'realm:meadow', { delay: 70 })` is somebody far away: every message takes 70 ms longer in each direction. With
+  `rate: 30` their screen shows 30 pictures a second.
 - A new story is a file in `stories` and its name in the list `all` in [run.mjs](../../../tests/e2e/run.mjs).
 - See it fail as well: break the line in the page, and run `npm run test:e2e -- <story>`.

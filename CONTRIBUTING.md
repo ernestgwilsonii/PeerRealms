@@ -4,7 +4,8 @@ Bug reports, Realms, fixes and ideas are all welcome. For anything large, open a
 does work that cannot be merged.
 
 [docs/architecture.md](docs/architecture.md) explains how the parts work together, and
-[docs/realm-files.md](docs/realm-files.md) lists everything a Realm file can hold.
+[docs/realm-files.md](docs/realm-files.md) lists everything a Realm file can hold. The help that is needed most: play on a
+real phone, and say what is wrong. [docs/device-tests.md](docs/device-tests.md#try-your-own-device) has the steps.
 
 ## Set up
 
@@ -48,7 +49,7 @@ npx playwright install --with-deps chromium   # Linux: also the libraries it nee
 | `npm run check`            | Style, types and unit tests                                        | nothing else, about half a minute |
 | `npm run test:integration` | Real hosts, relays and visitors talking to each other, and `tools/shot.mjs` if Playwright is there | a network connection, but not the internet |
 | `npm run test:rust`        | The rules of the game and the server, and the style of the Rust code | Rust                           |
-| `npm run test:e2e`         | Real browsers playing together: cars, peer-to-peer links, a phone  | Rust, Playwright, internet, a graphics card |
+| `npm run test:e2e`         | Real browsers playing together: cars, peer-to-peer links, thumbs, keys and a gamepad | Rust, Playwright, internet, a graphics card, twenty minutes |
 | `npm test`                 | All of the above                                                   | all of the above                 |
 
 `npm run format` puts the code in the right style (`npm run format:rust` for Rust), `npm run test:watch`
@@ -57,8 +58,12 @@ reaches. Programs that the tests start as processes of their own (`host`, `cli`)
 
 CI runs everything that needs no browser on every pull request, on Linux, Windows and macOS. Please run the
 browser tests yourself when you change something people see, or anything about connections. They are told as
-stories, in `tests/e2e/stories`, and `npm run test:e2e -- cars` plays a single one. Three of them can do without Rust, on a
-page that is running already: `node tests/e2e/run.mjs http://localhost:7777/ phone journeys computers`.
+stories, in `tests/e2e/stories`, and `npm run test:e2e -- cars` plays a single one. Two of them can do without Rust, on a
+page that is running already: `node tests/e2e/run.mjs http://localhost:7777/ journeys computers`. `CHANNEL=chrome` or
+`CHANNEL=msedge` in front plays in the browser that is installed, and `ENGINE=webkit` in
+[Safari's relative](docs/device-tests.md#in-safaris-relative). In PowerShell: `$env:ENGINE='webkit'; npm run test:e2e`.
+`npm start -- --practice` lets you play yourself where the stories about the controls take place, and keeps nothing of what
+you build.
 
 Two folders need a look before you commit:
 
@@ -75,7 +80,8 @@ Two folders need a look before you commit:
 | ------------------- | ---------------------------------------------------------------------------------- |
 | `crates/core`       | Rust: the rules. Realm files, physics, cars, the city and its traffic, prediction, the Host |
 | `crates/server`     | Rust: the central server                                                           |
-| `web/src/app`       | The page: start screen, travelling, sound, dialogs, the frame loop                 |
+| `web/src/app`       | The page: start screen, travelling, sound, buttons, lists and windows, the frame loop |
+| `web/src/input`     | The controls: fingers, keys, mouse, gamepads, settings, and where the buttons are   |
 | `web/src/game`      | What a Realm looks like: scenery, weather, objects, people, cars, building         |
 | `web/src/net`       | Connections: WebSocket, WebRTC, and a Realm inside a browser tab                   |
 | `web/src/shared`    | Small pieces that both the page and the commands use                               |
@@ -85,7 +91,7 @@ Two folders need a look before you commit:
 | `host`              | Opening Realms from a computer, a signalling relay, and test players               |
 | `cli`               | The `realms` command                                                               |
 | `tools`             | Building the core, testing the Rust code, making the example Realms, preparing models, pictures of the game |
-| `tests`             | `unit`, `integration` and `e2e`. The tests of the Rust code are in `crates`        |
+| `tests`             | `unit`, `integration` and `e2e`, and in `fixtures` the Realms to practise in. The tests of the Rust code are in `crates` |
 | `.claude/skills`    | Guides for coding agents, one for each kind of job                                 |
 
 ## Style
@@ -117,6 +123,9 @@ new surface into `materials.ts`, with its usual colour in `defaults` there. If i
 foot and not its centre, it also needs `base: true` in `palette` and its name in `onFoot` in `cli/lib/realm-check.mjs`.
 If it must not hang in the air, name it in `heavy` there. Tests go through `KINDS` and fail without its solid shape, its
 picture and its row in the table, and when that row says something else about its foot. Nothing reminds you of the rest.
+
+**Add something that players can do, or another key.** [Something new to do](docs/architecture.md#something-new-to-do) has the
+places. It needs a way for thumbs, for keys and for a gamepad.
 
 **Add a model, a character or a surface.** [3D models](docs/realm-files.md#3d-models) has the commands, and the skill
 [add-models](.claude/skills/add-models/SKILL.md) every step, with where to find free ones and what goes into `CREDITS.md`.
@@ -153,6 +162,7 @@ The comment at the top of each tool says what else it can do. These can be added
 | `?webgl`                             | WebGL 2 instead of WebGPU                          |
 | `?bot`                               | Walks around by itself                             |
 | `?name=Ann`                          | Fills in a name                                    |
+| `?debug`                             | Shows what the controls are doing                  |
 | `?relay=ws://localhost:7790`         | Meets through your own relay (`npm run realms -- relay`). Can be given more than once. Links from Invite then have it too |
 
 **Write a skill for coding agents.** A skill is a file `SKILL.md` in a folder of its own in `.claude/skills`. It says how

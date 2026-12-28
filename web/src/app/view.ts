@@ -34,6 +34,7 @@ const below = { high: 'medium', medium: 'low', low: undefined } as const
 
 export class View {
   camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 2500)
+  private size = { width: innerWidth, height: innerHeight }
   renderer: THREE.WebGPURenderer
   /** Shared by everything that draws, so it is changed in place and never replaced. */
   quality: Quality
@@ -56,21 +57,24 @@ export class View {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
-    addEventListener('resize', () => this.resize())
   }
 
   /** Call when the renderer is ready. */
   begin() {
     this.resolution = new Resolution(this.quality.maxPixelRatio, r => this.renderer.setPixelRatio(r))
     this.resolution.onTooSlow = () => this.onTooSlow()
-    this.resize()
+    this.resize(this.size)
   }
 
-  private resize() {
-    this.camera.aspect = innerWidth / innerHeight
-    this.camera.fov = innerWidth < innerHeight ? 78 : 68
+  /** In points, as the page counts them. How many dots each has is up to `resolution`. */
+  resize({ width, height }: { width: number; height: number }) {
+    if (width < 1 || height < 1) return
+    this.size = { width, height }
+    this.camera.aspect = width / height
+    this.camera.fov = width < height ? 78 : 68
     this.camera.updateProjectionMatrix()
-    this.renderer.setSize(innerWidth, innerHeight, false)
+    // Before the graphics card has answered, there is nothing to change yet.
+    if (this.resolution) this.renderer.setSize(width, height, false)
   }
 
   /** Compiles everything a realm needs while the screen is still covered: no stutter on arrival. */

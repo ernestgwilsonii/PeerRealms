@@ -1,28 +1,92 @@
 /** Windows over the game: inviting people, and the questions some pieces ask when you build them. */
 import QRCode from 'qrcode'
-import type { Controls } from '../game/controls.ts'
 import { isTouch } from '../game/quality.ts'
+import type { Controls } from '../input/controls.ts'
 import { findsRelay, linkTo, publicLink, relaysIn } from '../net/p2p.ts'
 import { parseAddress } from './address.ts'
-import { $, complain, el } from './dom.ts'
+import { $, attribute, complain, el } from './dom.ts'
 import { hint } from './hud.ts'
 import type { Place } from './store.ts'
 import type { Travel } from './travel.ts'
 
+/** What is being asked now, until the browser has said that its window is closed. */
+const asking = new WeakMap<HTMLDialogElement, Promise<void>>()
+
 /** Shows a window and waits until it is closed. You stand still meanwhile. */
-function show(controls: Controls, fill: (d: HTMLDialogElement, close: () => void) => void): Promise<void> {
+export async function show(controls: Controls, fill: (d: HTMLDialogElement, close: () => void) => void) {
   const d = $<HTMLDialogElement>('dialog')
+  // One thing at a time: whatever comes while something else is asked waits for its turn.
+  while (asking.has(d)) await asking.get(d)
   controls.release()
-  controls.enabled = false
   d.replaceChildren()
   fill(d, () => d.close())
-  d.showModal()
-  return new Promise(done => {
-    d.onclose = () => {
-      controls.enabled = !!$('home').hidden
+  attribute(d, 'aria-label', d.querySelector('h2')?.textContent ?? undefined)
+  const answered = new Promise<void>(done => {
+    const closed = () => {
+      asking.delete(d)
+      controls.refresh()
       done()
     }
+    d.addEventListener('close', closed, { once: true })
   })
+  asking.set(d, answered)
+  d.showModal()
+  controls.refresh()
+  await answered
+}
+
+/** Asks before something that cannot be undone. False when the player thinks better of it. */
+export async function sure(question: string, yes: string, controls: Controls) {
+  let answer = false
+  await show(controls, (d, close) => {
+    const buttons = el('div', '', { className: 'stack' })
+    const agree = () => {
+      answer = true
+      close()
+    }
+    // The harmless one comes first, and has the focus.
+    buttons.append(el('button', 'Cancel', { onclick: close }), el('button', yes, { className: 'main', onclick: agree }))
+    d.append(el('h2', question), buttons)
+  })
+  return answer
+}
+
+/** How many of a pile. Undefined when the player thinks better of it. */
+export async function howMany(question: string, most: number, yes: string, controls: Controls) {
+  let answer: number | undefined
+  await show(controls, (d, close) => {
+    const form = el('form', '', { className: 'stack' })
+    const count = el('input', '', {
+      type: 'number',
+      inputMode: 'numeric',
+      required: true,
+      min: '1',
+      max: String(most),
+      value: String(most),
+      ariaLabel: question,
+    })
+    const step = (by: number) => () => {
+      count.value = String(Math.max(1, Math.min(most, (count.valueAsNumber || 1) + by)))
+    }
+    const row = el('div', '', { className: 'row' })
+    row.append(
+      el('button', '−', { type: 'button', ariaLabel: 'One less', onclick: step(-1) }),
+      count,
+      el('button', '+', { type: 'button', ariaLabel: 'One more', onclick: step(1) }),
+    )
+    form.append(
+      row,
+      el('button', yes, { className: 'main' }),
+      el('button', 'Cancel', { type: 'button', onclick: close }),
+    )
+    form.onsubmit = e => {
+      e.preventDefault()
+      answer = count.valueAsNumber
+      close()
+    }
+    d.append(el('h2', question), form)
+  })
+  return answer
 }
 
 const fine = (text: string) => el('p', text, { className: 'fine' })

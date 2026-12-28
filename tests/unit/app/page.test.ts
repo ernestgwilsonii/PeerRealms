@@ -5,8 +5,8 @@ import { arrive } from '../../../tools/browser.mjs'
 import type { Travel } from '../../../web/src/app/travel.ts'
 import type { View } from '../../../web/src/app/view.ts'
 import type { Builder } from '../../../web/src/game/build.ts'
-import type { Controls } from '../../../web/src/game/controls.ts'
 import type { Session } from '../../../web/src/game/session.ts'
+import type { Controls } from '../../../web/src/input/controls.ts'
 import { soon } from '../../helpers/soon.ts'
 import { moveTo, Net, openPage, siteFiles, speakers, standIns } from './setup.ts'
 
@@ -43,6 +43,7 @@ let friends: Net
 let driver: () => Promise<void>
 let draw: (() => void) | undefined
 let listeners: Parameters<typeof removeEventListener>[]
+let screen: { w: number; h: number }
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -53,20 +54,38 @@ beforeEach(() => {
   draw = undefined
   // Every test starts a new page, and the old one must stop listening.
   listeners = []
-  const listen = globalThis.addEventListener
-  vi.stubGlobal('addEventListener', (...a: Parameters<typeof listen>) => {
-    listeners.push(a as (typeof listeners)[number])
-    listen(...a)
-  })
+  for (const at of [globalThis, document]) {
+    const listen = at.addEventListener
+    vi.spyOn(at, 'addEventListener').mockImplementation((...a: Parameters<typeof listen>) => {
+      listeners.push(a as (typeof listeners)[number])
+      listen.apply(at, a)
+    })
+  }
+  // The screen has a size in browsers.
+  screen = { w: 1280, h: 720 }
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => screen.w)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => screen.h)
+  // The mouse is given to whoever asks for it, and taken back.
+  let owner: Element | null = null
+  const give = (to: Element | null) => {
+    owner = to
+    queueMicrotask(() => document.dispatchEvent(new Event('pointerlockchange')))
+  }
+  Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => owner })
+  Element.prototype.requestPointerLock = async function () {
+    give(this)
+  }
+  document.exitPointerLock = () => give(null)
 })
 afterEach(async () => {
   game()?.session?.leave()
   await vi.advanceTimersByTimeAsync(1000)
-  for (const l of listeners) removeEventListener(...l)
+  for (const l of listeners) for (const at of [globalThis, document]) at.removeEventListener(...l)
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   localStorage.clear()
+  for (const made of ['pointerLockElement', 'hidden']) Reflect.deleteProperty(document, made)
 })
 
 /** Opens the page at this address, on a site with these files. The site lies below a path, as on GitHub Pages. */
@@ -108,6 +127,40 @@ async function hold(code: string, ms: number) {
   key('keydown', code)
   await play(ms)
   key('keyup', code)
+}
+/** A click with this button of the mouse, as a browser tells it. The first one on the game only gives it the mouse. */
+async function click(button = 0) {
+  for (const type of ['mousedown', 'mouseup'])
+    $('view').dispatchEvent(new MouseEvent(type, { button, bubbles: true, cancelable: true }))
+  await play(20)
+}
+/** A finger on the glass, above whatever is there. */
+const finger = (type: string, id: number, x: number, y: number, on: HTMLElement = $('view')) =>
+  on.dispatchEvent(
+    new PointerEvent(`pointer${type}`, {
+      pointerId: id,
+      pointerType: 'touch',
+      clientX: x,
+      clientY: y,
+      bubbles: true,
+      cancelable: true,
+    }),
+  )
+/** Pushes the stick on the screen this way for a while. `y` is forwards. */
+async function walk(x: number, y: number, ms: number) {
+  const { rest, radius } = game().controls.layout
+  finger('down', 1, rest.x, rest.y)
+  finger('move', 1, rest.x + x * radius, rest.y - y * radius)
+  await play(ms)
+  finger('up', 1, rest.x + x * radius, rest.y - y * radius)
+}
+/** Looks for the button that says this, and touches it. The browser sends no click for it. */
+async function touch(says: string) {
+  const b = [...$('hud').querySelectorAll('button')].find(b => !b.closest('[hidden]') && b.textContent === says)
+  if (!b) throw new Error(`There is no button that says "${says}"`)
+  finger('down', 9, 0, 0, b)
+  finger('up', 9, 0, 0, b)
+  await play(100)
 }
 /** So long takes the walk to where visitors may build, a few steps from the entrance. */
 const AWAY = 1500
@@ -374,12 +427,46 @@ describe('playing', () => {
     const { position } = game().session!
     expect(position.z).toBeLessThan(from - 3)
     expect(game().camera.position.z).toBeGreaterThan(position.z + 3)
-    press('KeyV')
+    press('KeyN')
     await play(100)
     expect(game().camera.position.distanceTo(position)).toBeLessThan(1)
-    press('KeyV')
+    press('KeyN')
     await play(1000)
     expect(game().camera.position.distanceTo(position)).toBeGreaterThan(3)
+  })
+
+  test('your own figure is in the picture, but never in front of your eyes', async () => {
+    const seen = () => Reflect.get(game().session!, 'self').group.visible
+    const each = [seen()]
+    for (let i = 0; i < 2; i++) {
+      press('KeyN')
+      await play(100)
+      each.push(seen())
+    }
+    expect(each).toEqual([true, false, true])
+    // A wall right behind you pushes the camera into your back.
+    const wall = { id: 'wall', kind: 'box', pos: [0, 2, 7.2], size: [8, 4, 0.4] }
+    friends.open(PLAZA, { name: 'Plaza', ...flat, objects: [wall] })
+    void game().enter(PLAZA)
+    await play(1500)
+    expect(seen()).toBe(false)
+    await hold('KeyW', 1000)
+    await play(500)
+    expect(seen()).toBe(true)
+  })
+
+  test('the corner says how many pictures there are in a second, and is written twice in it', async () => {
+    await play(3000)
+    expect($('stats').textContent).toMatch(/^(59|60|61) fps · \d+ ms · 1 player$/)
+    let written = 0
+    const watch = new MutationObserver(changes => {
+      written += changes.filter(({ addedNodes }) => addedNodes.length).length
+    })
+    watch.observe($('stats'), { childList: true })
+    await play(4000)
+    watch.disconnect()
+    expect(written).toBeGreaterThan(6)
+    expect(written).toBeLessThan(10)
   })
 
   test('you move evenly, also on a screen that is faster than the game', async () => {
@@ -450,7 +537,7 @@ describe('playing', () => {
     const line = $<HTMLInputElement>('chat-text')
     press('KeyT')
     line.value = 'wait for'
-    line.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true }))
+    line.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
     expect(document.activeElement).not.toBe(line)
     expect(line.value).toBe('wait for')
     expect(shown('home')).toBe(false)
@@ -518,36 +605,50 @@ describe('playing', () => {
     expect(game().controls.enabled).toBe(true)
   })
 
-  test.each(['KeyM', 'Escape'])('%s does not let you walk about behind an open window', async code => {
+  test.each(['KeyM', 'Escape'])('you do not walk about behind an open window, and %s closes only that', async code => {
+    const dialog = $<HTMLDialogElement>('dialog')
     $('b-share').click()
-    await vi.waitFor(() => expect($<HTMLDialogElement>('dialog').open).toBe(true))
-    press(code)
+    await vi.waitFor(() => expect(dialog.open).toBe(true))
     expect(game().controls.enabled).toBe(false)
+    const from = game().session!.position.z
+    await hold('KeyW', 500)
+    expect(game().session!.position.z).toBeCloseTo(from, 1)
+    press(code)
+    expect(dialog.open).toBe(false)
+    expect(shown('home')).toBe(false)
+    await hold('KeyW', 500)
+    expect(game().session!.position.z).toBeLessThan(from - 1)
   })
 
   test.each([
     ['X', () => press('KeyX')],
-    ['a right-click', () => game().controls.onClick(2)],
+    ['a right-click', () => click(2)],
   ])('B, a piece and a click build something, and %s takes it away again', async (_, remove) => {
+    const { mouse } = game().controls
+    await click()
+    expect(mouse.state).toBe('locked')
     await hold('KeyW', AWAY)
-    const free = vi.spyOn(game().controls, 'release')
     press('KeyB')
+    await play(20)
     expect(shown('palette')).toBe(true)
-    // Or the click meant for a piece would build another block.
-    expect(free).toHaveBeenCalled()
+    // You need it to choose a piece.
+    expect(mouse.state).toBe('free')
     tap('pieces', 'Crate')
     press('KeyR')
     expect(game().builder.turn).toBe(45)
     // Look down at the ground in front of you.
     game().controls.pitch = -0.7
     await play(200)
-    game().controls.onClick(0)
+    await click()
+    await play(300)
+    expect(things(), 'that click only gave the mouse back to the game').toEqual([])
+    await click()
     await play(300)
     expect(things()).toEqual(['crate'])
-    game().controls.onClick(1) // the middle button
+    await click(1) // the middle button
     await play(300)
     expect(things()).toEqual(['crate'])
-    remove()
+    await remove()
     await play(300)
     expect(things()).toEqual([])
     press('KeyB')
@@ -582,6 +683,7 @@ describe('playing', () => {
 
 describe('on a phone', () => {
   beforeEach(async () => {
+    screen = { w: 390, h: 844 }
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
     localStorage.setItem('name', 'Ann')
     friends.open(GARDEN, { name: 'Garden', ...flat, objects: [{ id: 'taxi', kind: 'car', pos: [2, 0, 6] }] })
@@ -590,35 +692,166 @@ describe('on a phone', () => {
   })
 
   test('buttons build, without advice about a mouse', async () => {
-    $('b-build').click()
-    expect(shown('palette')).toBe(true)
+    await touch('Actions')
+    tap('sheet', 'Build')
+    await play(100)
     expect($('hint').textContent).not.toMatch(/click/)
-    tap('pieces', 'Crate')
-    await hold('KeyW', AWAY)
+    await touch('Block')
+    tap('sheet', 'Crate')
+    await walk(0, 1, AWAY)
     game().controls.pitch = -0.7
     await play(200)
-    tap('tools', 'Place')
+    await touch('Place')
     await play(300)
     expect(things()).toEqual(['car', 'crate'])
-    tap('tools', 'Remove')
+    await touch('Remove')
     await play(300)
     expect(things()).toEqual(['car'])
   })
 
-  test('buttons say what they do without naming a key', async () => {
-    await hold('KeyD', 200)
-    await play(600)
-    expect($('use').textContent).toBe('Drive')
+  test('one thumb walks round something while the other looks at it, and each can let go by itself', async () => {
+    const { controls } = game()
+    const { layout } = controls
+    const at = () => game().session!.position.clone()
+    const { x, z } = at()
+    // To the right with the left thumb.
+    finger('down', 1, layout.rest.x, layout.rest.y)
+    finger('move', 1, layout.rest.x + layout.radius, layout.rest.y)
+    await play(200)
+    expect(at().x).toBeGreaterThan(x + 0.5)
+    expect(at().z).toBeCloseTo(z, 1)
+    // The right thumb turns the view to the left at the same time.
+    finger('down', 2, 330, 300)
+    for (let i = 1; i <= 20; i++) {
+      finger('move', 2, 330 - i * 5, 300)
+      await play(16)
+    }
+    const { yaw } = controls
+    expect(yaw).not.toBeCloseTo(0, 1)
+    const before = at()
+    await play(200)
+    expect(at().distanceTo(before)).toBeGreaterThan(0.5)
+    // The first goes, and the view still follows the second.
+    finger('up', 1, layout.rest.x + layout.radius, layout.rest.y)
+    await play(500)
+    const stands = at()
+    finger('move', 2, 330, 300)
+    await play(200)
+    expect(controls.yaw).not.toBeCloseTo(yaw, 1)
+    expect(at().distanceTo(stands)).toBeLessThan(0.05)
+    finger('up', 2, 330, 300)
   })
 
-  test('a button opens the start page', () => {
-    $('b-menu').click()
+  describe('at the wheel', () => {
+    /** The angle from where the car goes to where you look, in radians. */
+    const aside = () => {
+      const { yaw } = game().controls
+      const { heading } = game().session!.driving!
+      return Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading))
+    }
+    const heading = () => game().session!.driving!.heading
+    beforeEach(async () => {
+      await walk(1, 0, 200)
+      await touch('Enter driver seat')
+      await play(600)
+      expect(game().session!.driving?.seat).toBe(0)
+    })
+
+    test('the view goes round every bend while the thumbs only steer and rest on Go', async () => {
+      const { rest, radius } = game().controls.layout
+      finger('down', 9, 330, 700, $('gas'))
+      await play(1500)
+      finger('down', 1, rest.x, rest.y)
+      finger('move', 1, rest.x + radius, rest.y)
+      await play(2500)
+      // Far round by now, and the camera with it.
+      expect(Math.abs(heading())).toBeGreaterThan(1)
+      expect(Math.abs(aside())).toBeLessThan(0.6)
+      finger('move', 1, rest.x, rest.y)
+      await play(1500)
+      expect(Math.abs(aside())).toBeLessThan(0.05)
+    })
+
+    test('the view stays where you turned it, also round a bend, until you want it straight ahead', async () => {
+      const { controls } = game()
+      const { rest, radius } = controls.layout
+      finger('down', 9, 330, 700, $('gas'))
+      await play(300)
+      // The thumb on Go looks to the left, and stays where it is then.
+      for (let i = 1; i <= 20; i++) finger('move', 9, 330 - 5 * i, 700, $('gas'))
+      await play(100)
+      const wanted = aside()
+      expect(wanted).toBeGreaterThan(0.6)
+      // Longer than the camera waits in any case.
+      await play(1300)
+      expect(aside()).toBeCloseTo(wanted, 2)
+      const before = heading()
+      finger('down', 1, rest.x, rest.y)
+      finger('move', 1, rest.x + radius, rest.y)
+      await play(1300)
+      finger('up', 1, rest.x + radius, rest.y)
+      expect(Math.abs(heading() - before)).toBeGreaterThan(0.5)
+      await play(800)
+      expect(aside()).toBeCloseTo(wanted, 1)
+      controls.look.recenter(heading())
+      await play(1500)
+      expect(Math.abs(aside())).toBeLessThan(0.05)
+    })
+
+    test('a calm camera never turns by itself', async () => {
+      const { controls } = game()
+      controls.preferences.change({ calm: true })
+      const { rest, radius } = controls.layout
+      const { yaw } = controls
+      finger('down', 9, 330, 700, $('gas'))
+      finger('down', 1, rest.x, rest.y)
+      finger('move', 1, rest.x + radius, rest.y)
+      await play(2500)
+      expect(Math.abs(heading())).toBeGreaterThan(0.5)
+      expect(controls.yaw).toBe(yaw)
+    })
+  })
+
+  test('locking it while you walk makes you stand at once, for the others too, and you do not walk on afterwards', async () => {
+    const { rest, radius } = game().controls.layout
+    const at = () => game().session!.position.clone()
+    finger('down', 1, rest.x, rest.y)
+    finger('move', 1, rest.x, rest.y - radius)
+    await play(300)
+    const steps = vi.spyOn(game().session!, 'step')
+    let hidden = true
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+    // No picture is drawn from now on, so this is the last that the host hears.
+    expect(steps.mock.calls).toEqual([[0, 0, expect.any(Number), 0]])
+    await vi.advanceTimersByTimeAsync(5000)
+    hidden = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(steps).toHaveBeenCalledTimes(1)
+    // Nobody ever tells that the thumb is gone.
+    await play(200)
+    const from = at()
+    await play(500)
+    expect(at().distanceTo(from)).toBeLessThan(0.05)
+    await walk(0, 1, 500)
+    expect(at().distanceTo(from)).toBeGreaterThan(1)
+  })
+
+  test('buttons say what they do without naming a key', async () => {
+    await walk(1, 0, 200)
+    await play(600)
+    expect($('use').textContent).toBe('Enter driver seat')
+  })
+
+  test('a button opens the start page', async () => {
+    await touch('Menu')
     expect(shown('home')).toBe(true)
   })
 
   test('the invitation goes to the apps you share things with, or can be copied', async () => {
     const invite = async () => {
-      $('b-share').click()
+      await touch('Actions')
+      tap('sheet', 'Invite')
       await soon(() => expect($<HTMLDialogElement>('dialog').open).toBe(true))
     }
     await invite()
@@ -677,7 +910,8 @@ test('a PeerGate you build can lead to every realm you know, except the one you 
   tap('pieces', 'PeerGate')
   game().controls.pitch = -0.7
   await play(200)
-  game().controls.onClick(0)
+  await click()
+  await click()
   await play(100)
   const choices = [...$('dialog').querySelectorAll('option')].map(o => [o.value, o.textContent])
   expect(choices).toEqual([
@@ -708,39 +942,46 @@ test('getting into a car, driving about, and getting out again', async () => {
   await hold('KeyD', 200)
   await play(600)
   expect(shown('use')).toBe(true)
-  expect($('use').textContent).toBe('Drive (E)')
+  expect($('use').textContent).toBe('Enter driver seat E')
   expect(weather.lastCall).toEqual([true])
   press('KeyE')
   await play(800)
-  expect(shown('use')).toBe(true)
-  expect($('use').textContent).toBe('Get out (E)')
-  expect($('jump').textContent).toBe('Brake')
-  expect($('stats').textContent).toMatch(/ · 0 km\/h$/)
+  expect(shown('use')).toBe(false)
+  expect($('exit').textContent).toBe('Get out E')
+  expect($('stats').textContent).toBe('Drive · 0 km/h')
   const gas = () => engine.lastCall!.at(-1)
   expect(gas()).toBe(false)
 
   // The camera comes round behind the car, but not while you look about.
   const { controls } = game()
-  controls.yaw = 1
-  controls.looked = performance.now()
+  await hold('ArrowLeft', 400)
+  const { yaw } = controls
+  expect(yaw).toBeGreaterThan(0.5)
   key('keydown', 'KeyW')
-  await play(1000)
-  expect(controls.yaw).toBe(1)
-  await play(1500)
+  await play(600)
+  expect(controls.yaw).toBeCloseTo(yaw)
+  const before = weather.calls.length
+  await play(2000)
   expect(Math.abs(controls.yaw)).toBeLessThan(0.1)
-  expect($('stats').textContent).toMatch(/ · [1-9]\d* km\/h$/)
+  expect($('stats').textContent).toMatch(/^Drive · [1-9]\d* km\/h$/)
+  // In a car it is written five times a second.
+  expect(Math.abs(weather.calls.length - before - 10)).toBeLessThan(2)
   expect(gas()).toBe(true)
   key('keyup', 'KeyW')
-  // Nobody jumps out of a car that drives.
-  await hold('Space', 3000)
-  await play(200)
 
-  $('use').focus()
-  $('use').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-  // Or the space bar would press it again.
-  expect(document.activeElement).not.toBe($('use'))
-  await play(2000)
-  expect($('jump').textContent).toBe('Jump')
+  // Too fast to get out, and the page says so.
+  press('KeyE')
+  await play(300)
+  expect(shown('exit')).toBe(true)
+  expect($('hint').textContent).toBe('Too fast to get out. Brake first')
+  await hold('Space', 2500)
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+  $('exit').dispatchEvent(down)
+  // It does not get the focus, or the space bar would press it again.
+  expect(down.defaultPrevented).toBe(true)
+  $('exit').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  await play(1000)
+  expect(shown('exit')).toBe(false)
   expect(shown('use')).toBe(true)
   // A few steps on there is no car to get into.
   await hold('KeyS', 2000)
@@ -814,15 +1055,28 @@ test('the test player walks by itself', async () => {
   await visit(`/?quality=low&bot=1#${GARDEN}`)
   await play(1500)
   const from = game().session!.position.clone()
+  const { yaw } = game().controls
   await play(1000)
   expect(game().session!.position.distanceTo(from)).toBeGreaterThan(2)
+  // In a wide circle, so that it never leaves.
+  expect(game().controls.yaw - yaw).toBeCloseTo(0.36, 1)
+})
+
+test('with ?debug in the address you see what the controls are doing, also before you are anywhere', async () => {
+  localStorage.setItem('name', 'Ann')
+  await visit('/?quality=low&debug')
+  await play(500)
+  const nowhere = $('debug').textContent
+  await Promise.all([game().enter(GARDEN), play(1500)])
+  await hold('KeyW', 500)
+  expect($('debug').textContent).not.toBe(nowhere)
 })
 
 test('browser tests and screenshots find what they need', async () => {
   await visit('/?quality=low')
   await play(500)
   expect(Object.keys(game()).sort()).toEqual(
-    ['address', 'builder', 'camera', 'controls', 'enter', 'fps', 'quality', 'renderer', 'session'].sort(),
+    ['address', 'builder', 'camera', 'controls', 'enter', 'fps', 'play', 'quality', 'renderer', 'session'].sort(),
   )
   expect(game().quality.name).toBe('low')
   expect(game().session).toBeUndefined()

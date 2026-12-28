@@ -4,13 +4,17 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import * as THREE from 'three/webgpu'
 import { stand_height } from '../../core/peerrealms_core.js'
 import type { Car } from './cars.ts'
+import { Crouch } from './crouch.ts'
 import { drop, erase } from './drop.ts'
 import { gltf } from './gltf.ts'
 import { label } from './label.ts'
 import type { PlayerInfo } from './types.ts'
 
 const TURN = new THREE.Quaternion(0, 1, 0, 0) // people are modelled facing the other way
-const clipFor = ['Idle', 'Walk', 'Run', 'Jump', '', '', '', '', '', '', 'Wave', 'Dance', 'Cheer', 'Yes', 'No', 'Clap']
+/** By animation number. Whoever has 4 to 6 rides, and with 7 (still) and 8 (moving) they duck. */
+const clipFor = 'Idle,Walk,Run,Jump,,,,Idle,Walk,,Wave,Dance,Cheer,Yes,No,Clap'.split(',')
+/** Takes a value closer to its goal, by one step at most. */
+const nearer = (value: number, goal: number, step: number) => value + THREE.MathUtils.clamp(goal - value, -step, step)
 
 export interface Person {
   id: string
@@ -109,6 +113,10 @@ export class Avatar {
   private last = new THREE.Vector3()
   private speed = 0
   private lag = 0
+  private crouch!: Crouch
+  /** How far down somebody is who ducks, from 0 to 1, and how much of that is walking. */
+  private low = 0
+  private going = 0
   private gone = false
   private tag: THREE.Sprite
 
@@ -133,6 +141,7 @@ export class Avatar {
     this.group.add(body)
     this.moves = t.moves
     this.mixer = new THREE.AnimationMixer(body)
+    this.crouch = new Crouch(body)
     this.play('Idle')
   }
 
@@ -174,7 +183,10 @@ export class Avatar {
     const turn = THREE.MathUtils.euclideanModulo(goal - this.facing + Math.PI, Math.PI * 2) - Math.PI
     this.facing += turn * Math.min(1, dt * 12)
     this.group.rotation.set(0, this.facing, 0)
-    this.tag.position.y = 1.2
+    this.low = nearer(this.low, anim === 7 || anim === 8 ? 1 : 0, dt / 0.2)
+    this.going = nearer(this.going, anim === 8 ? 1 : 0, dt / 0.2)
+    const down = THREE.MathUtils.smoothstep(this.low, 0, 1)
+    this.tag.position.y = 1.2 - 0.65 * down
     const far = p.distanceToSquared(eye)
     this.tag.visible = this.tag.visible && far < 3600
     if (!this.mixer) return
@@ -183,14 +195,16 @@ export class Avatar {
     this.play(name)
     const pace = this.moves.get(name)?.pace
     const a = this.actions.get(this.current)
-    if (a) a.timeScale = pace ? Math.min(1.7, Math.max(0.5, this.speed / pace)) : 1
+    if (a) a.timeScale = pace ? Math.min(anim === 8 ? 2 : 1.7, Math.max(0.5, this.speed / pace)) : 1
     this.far.visible = far > 144
     this.near.visible = !this.far.visible
     this.near.castShadow = this.far.castShadow = shadow
     // Distant players animate less often; nobody can tell.
     this.lag += dt
     if (far < 625 || this.lag > (far < 3600 ? 0.05 : 0.12)) {
+      this.crouch.undo()
       this.mixer.update(this.lag)
+      if (down) this.crouch.bend(down, this.going)
       this.lag = 0
     }
   }
@@ -208,10 +222,12 @@ export class Avatar {
     this.tag.position.y = 1.35
     const far = p.distanceToSquared(eye)
     this.tag.visible = this.tag.visible && far < 3600
+    this.low = this.going = 0
     if (!this.mixer) return
     this.far.visible = far > 144
     this.near.visible = !this.far.visible
     this.near.castShadow = this.far.castShadow = false // the car's shadow covers it
+    this.crouch.undo()
     this.mixer.update(dt)
   }
 

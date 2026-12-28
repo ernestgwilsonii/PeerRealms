@@ -7,13 +7,17 @@ import { describe, expect, it } from 'vitest'
 import { changes, mistakes } from '../../../cli/lib/realm-check.mjs'
 import { root } from '../../helpers/core.ts'
 
-const ids = readdirSync(join(root, 'realms')).flatMap(file => /^(.*)\.json$/.exec(file)?.[1] ?? [])
-const text = (id: string) => readFileSync(join(root, 'realms', `${id}.json`), 'utf8')
+const inside = (folder: string) => readdirSync(join(root, folder)).flatMap(file => /^(.*)\.json$/.exec(file)?.[1] ?? [])
+const ids = inside('realms')
+/** Those that only the tests have, and `npm start -- --practice`. */
+const ofTests = inside('tests/fixtures/realms')
+const text = (id: string) =>
+  readFileSync(join(root, ofTests.includes(id) ? 'tests/fixtures/realms' : 'realms', `${id}.json`), 'utf8')
 const shipped = (file: string) => existsSync(join(root, 'web/public', file))
 
-const known = { hasRealm: (id: string) => ids.includes(id), hasModel: shipped }
+const known = { hasRealm: (id: string) => [...ids, ...ofTests].includes(id), hasModel: shipped }
 
-describe.each(ids)('the realm %s', id => {
+describe.each([...ids, ...ofTests])('the realm %s', id => {
   it('is accepted by the core as it is', () => expect(changes(text(id))).toEqual([]))
 
   it('has only PeerGates and models that lead to something, and nothing buried or hanging in the air', () =>

@@ -2,19 +2,22 @@
 import init from '../core/peerrealms_core.js'
 import { parseAddress } from './app/address.ts'
 import { BuildBar } from './app/build-bar.ts'
+import { ControlsWindow } from './app/controls-window.ts'
+import { Diagnostics } from './app/diagnostics.ts'
 import { ask } from './app/dialogs.ts'
 import { $ } from './app/dom.ts'
+import { hearEveryFinger } from './app/focus.ts'
 import { Home, hello } from './app/home.ts'
 import { showRealm } from './app/hud.ts'
-import { bindKeys } from './app/keys.ts'
 import { Loop } from './app/loop.ts'
+import { Play } from './app/play.ts'
 import { Sound } from './app/sound.ts'
 import { settle, store, visited } from './app/store.ts'
 import { Travel } from './app/travel.ts'
 import { needsWebGL, View } from './app/view.ts'
 import { Builder } from './game/build.ts'
-import { Controls } from './game/controls.ts'
 import { pickQuality } from './game/quality.ts'
+import { Controls } from './input/controls.ts'
 import { defaultNetwork, relaysIn } from './net/p2p.ts'
 
 const NOWHERE = 'That link does not lead to a realm'
@@ -24,20 +27,29 @@ settle()
 // "quality-auto" is what an earlier visit found that this device can hold.
 const quality = pickQuality(params.get('quality') ?? '', store.get('quality'), store.get('quality-auto'))
 const view = new View($<HTMLCanvasElement>('view'), quality, needsWebGL(navigator, params.has('webgl')))
-const controls = new Controls(view.renderer.domElement)
+const controls = new Controls({ root: $('play'), probe: $('safe'), shelf: store })
 const sound = new Sound()
 const travel = new Travel(view, controls, sound, hello)
 const home = new Home(travel, controls, params.get('name') ?? store.get('name'))
 const builder = new Builder()
 const bar = new BuildBar(builder, travel, view.camera)
-const loop = new Loop(travel, view, controls, builder, sound)
+const settings = new ControlsWindow(controls)
+const play = new Play(controls, travel, home, bar, settings)
+const loop = new Loop(travel, view, controls, builder, sound, play)
 loop.bot = params.has('bot')
-bindKeys(controls, travel, home, bar)
+const diagnostics = new Diagnostics(controls, play)
+diagnostics.always = params.has('debug')
+loop.onFrame = s => diagnostics.frame(s)
+hearEveryFinger()
 
+// The camera, the picture and the buttons all go by the same size, at the same moment.
+controls.onSize = stage => view.resize(stage)
+view.resize(controls.viewport.stage)
+controls.preferences.watch(({ contrast }) => void document.body.classList.toggle('contrast', contrast))
 travel.onEntered = s => {
   home.close()
   showRealm(s)
-  bar.set(false)
+  play.arrived()
 }
 travel.onFailed = why => home.failed(why)
 builder.ask = kind => {
@@ -126,6 +138,7 @@ const inside = {
   renderer: view.renderer,
   camera: view.camera,
   controls,
+  play,
   builder,
   enter: travel.enter.bind(travel),
   quality: view.quality,

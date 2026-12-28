@@ -1,9 +1,9 @@
 /** Getting from realm to realm: connecting, going in, coming back after a lost connection, and PeerGates. */
 import * as THREE from 'three/webgpu'
 import { clean_address } from '../../core/peerrealms_core.js'
-import type { Controls } from '../game/controls.ts'
 import type { PeerGate } from '../game/peergate.ts'
-import { Session } from '../game/session.ts'
+import { type Events, Session } from '../game/session.ts'
+import type { Controls } from '../input/controls.ts'
 import type { Link } from '../net/link.ts'
 import { connectP2p, defaultNetwork, type Network, parseP2p, relaysIn } from '../net/p2p.ts'
 import { isOurs, TabHost } from '../net/tab-host.ts'
@@ -33,6 +33,10 @@ const ELSEWHERE = new Error('This realm is open in another tab')
 
 /** How near a PeerGate must be, in metres, before we connect. */
 const NEAR = 13
+/** Nothing in a realm moves faster by itself, in metres per second. */
+const FASTEST = 60
+/** A short way to where the host puts you is shown as a glide, which takes so long, in milliseconds. */
+const GLIDE = 500
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 
@@ -59,12 +63,18 @@ export class Travel {
   private running = new Map<string, Promise<TabHost>>()
   onEntered: (s: Session) => void = () => {}
   onFailed: (why: string) => void = () => {}
+  /** The host answers something that you asked it for. */
+  onAnswer: Events['answer'] = () => {}
   private warm?: Warm
   /** The PeerGate we put up ourselves, and the realm it leads back to. */
   private wayBack?: { gate: PeerGate; place: Place }
   /** Addresses that did not answer, and when to try them again. */
   private retry = new Map<string, number>()
+  /** Where you were in the last picture, and when that was. */
   private last = new THREE.Vector3()
+  private lastAt = 0
+  /** Until then you may be on your way back to the start. */
+  private put = 0
   private view: View
   private controls: Controls
   private sound: Sound
@@ -205,8 +215,7 @@ export class Travel {
       this.hosted = host
       this.wayBack = from && { gate: next.objects.gates.get('back')!, place: from }
       this.listen(next)
-      this.controls.yaw = 0
-      this.controls.pitch = -0.15
+      this.controls.reborn(0)
       await this.view.prepare(next)
       before?.dispose()
       this.arrive(next)
@@ -247,6 +256,8 @@ export class Travel {
         this.sound.tone(880, 0.12)
         this.sound.tone(1320, 0.18, 0.07)
       },
+      answer: (request, why) => this.onAnswer(request, why),
+      horn: car => this.sound.horn(car.group.position.distanceTo(s.position)),
     }
     s.onClosed = (why, reload) => void this.comeBack(s, why, reload)
   }
@@ -265,7 +276,6 @@ export class Travel {
     // Whether somebody's computer is there takes much longer to find out.
     const most = s.address.startsWith('p2p:') ? 3 : 6
     for (let tries = 0; tries < most; ) {
-      this.controls.enabled = false
       await fade(true, reload ? 'Loading the new version…' : `${why}\nReconnecting…`, this.busy ? undefined : giveUp)
       await wait(reload ? 250 : Math.min(8000, 700 * 2 ** tries))
       if (elsewhere()) return
@@ -314,15 +324,42 @@ export class Travel {
     if (nearest && this.warm?.gate !== nearest) {
       if ((this.retry.get(address) ?? 0) < now) this.warmUp(nearest, address)
     } else if (this.warm && !nearest && now - this.warm.since > 6000) this.coolDown()
-    const warm = this.warm
-    if (warm?.arrival && warm.gate.crossed(this.last, s.position)) {
-      this.sound.tone(220, 0.5)
-      this.sound.tone(330, 0.6, 0.1)
-      this.sound.tone(495, 0.7, 0.2)
-      const from = warm.gate === this.wayBack?.gate ? undefined : { address: s.address, name: s.realm.name }
-      void this.enter(warm.address, from, warm.arrival)
-    }
-    this.last.copy(s.position)
+    const { warm, last } = this
+    // Whoever was put somewhere else has not walked there, and through no PeerGate in between.
+    const walked = now > this.put && last.distanceTo(s.position) < 1 + (FASTEST * (now - this.lastAt)) / 1000
+    if (walked && warm?.arrival && warm.gate.crossed(last, s.position))
+      this.pass(s, warm.gate, warm.address, warm.arrival)
+    last.copy(s.position)
+    this.lastAt = now
+  }
+
+  /** Back to where people arrive in this realm. */
+  respawn() {
+    const { session } = this
+    if (!session) return
+    session.send({ t: 'respawn' })
+    this.controls.reborn()
+    this.put = performance.now() + session.ping + GLIDE
+  }
+
+  /** Whether a PeerGate leads anywhere at all. */
+  leads(gate: PeerGate) {
+    return !!this.session && !!this.destination(gate, this.session)
+  }
+
+  /** Through a PeerGate without walking into it. */
+  through(gate: PeerGate) {
+    const s = this.session
+    const address = s && this.destination(gate, s)
+    if (address) this.pass(s, gate, address, this.warm?.gate === gate ? this.warm.arrival : undefined)
+  }
+
+  private pass(s: Session, gate: PeerGate, address: string, ready?: Arrival) {
+    this.sound.tone(220, 0.5)
+    this.sound.tone(330, 0.6, 0.1)
+    this.sound.tone(495, 0.7, 0.2)
+    const from = gate === this.wayBack?.gate ? undefined : { address: s.address, name: s.realm.name }
+    void this.enter(address, from, ready)
   }
 
   private warmUp(gate: PeerGate, address: string) {

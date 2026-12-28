@@ -6,10 +6,11 @@ const drivers = { win32: ['--use-angle=d3d11'], darwin: ['--use-angle=metal'] }
 
 /**
  * Without a window Chromium would draw everything on the processor. `more` are other switches it should get.
- * GPU=fast takes the strong graphics card of a computer that has two.
+ * GPU=fast takes the strong graphics card of a computer that has two, and CHANNEL=chrome or CHANNEL=msedge the browser
+ * that people have installed.
  */
 export const chromiumOptions = (more = [], platform = process.platform) => ({
-  channel: 'chromium',
+  channel: process.env.CHANNEL || 'chromium',
   args: [
     '--enable-gpu',
     '--ignore-gpu-blocklist',
@@ -20,8 +21,24 @@ export const chromiumOptions = (more = [], platform = process.platform) => ({
   ],
 })
 
+/**
+ * The browser for the stories in tests/e2e. ENGINE=webkit takes the relative of Safari that Playwright has. It knows one
+ * finger at a time, and never gives the mouse to a page.
+ */
+export function engineOf(playwright, name = process.env.ENGINE || 'chromium') {
+  const engine = playwright[name]
+  if (engine?.launch) return engine
+  console.error(`There is no ENGINE called "${name}". There are chromium, webkit and firefox.`)
+  process.exit(1)
+}
+
+/** The switches of Chromium mean nothing to the others. */
+export const optionsFor = engine => (engine.name() === 'chromium' ? chromiumOptions() : {})
+
 /** Playwright's npm package comes without browsers. `type` is its `chromium` or `webkit`. */
 export function needBrowser(type) {
+  // Playwright says for itself when an installed browser is not there.
+  if (process.env.CHANNEL && type.name() === 'chromium') return
   if (existsSync(type.executablePath())) return
   console.error(`Playwright's browser is missing. Get it with: npx playwright install ${type.name()}`)
   process.exit(1)

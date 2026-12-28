@@ -67,15 +67,11 @@ test('the cover between realms keeps its words while it goes away', () => {
   expect($('fade-text').textContent).toBe('Entering Garden…')
 })
 
-test.each([
-  ['a Build button where you may build', true],
-  ['none where you may not', false],
-])('a new realm brings its name, an empty chat, and %s', (_, canBuild) => {
+test('a new realm brings its name and an empty chat', () => {
   log('said in the old realm')
-  showRealm({ realm: { name: 'Garden' }, canBuild } as Session)
+  showRealm({ realm: { name: 'Garden' } } as Session)
   expect($('realm-name').textContent).toBe('Garden')
   expect(lines()).toEqual([])
-  expect($('b-build').hidden).toBe(!canBuild)
 })
 
 test('the map is there in every city, also when you come from another one', () => {
@@ -93,9 +89,10 @@ describe('the numbers under the name of the realm', () => {
     expect(statsLine(60, 35, 12)).toBe('60 fps · 35 ms · 12 players')
   })
 
-  test('show how fast you drive, also in reverse', () => {
-    expect(statsLine(60, 35, 12, 10)).toBe('60 fps · 35 ms · 36 km/h')
-    expect(statsLine(60, 35, 12, -10)).toBe('60 fps · 35 ms · 36 km/h')
-    expect(statsLine(60, 35, 12, 0)).toBe('60 fps · 35 ms · 0 km/h')
+  test('make room for how fast you go in a car, and for its gear when you drive it', () => {
+    expect(statsLine(60, 35, 12, 10)).toBe('36 km/h')
+    expect(statsLine(60, 35, 12, 10, 'D')).toBe('Drive · 36 km/h')
+    expect(statsLine(60, 35, 12, -2.5, 'R')).toBe('Reverse · 9 km/h')
+    expect(statsLine(60, 35, 12, 0, 'D')).toBe('Drive · 0 km/h')
   })
 })
