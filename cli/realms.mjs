@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 /** One command for everything. People start it through npm: `npm run realms -- help` */
+// First of all, because what is imported after it may already look at a setting.
+import './lib/settings.mjs'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { needDashes, readArgs } from './lib/args.mjs'
@@ -29,6 +31,7 @@ const load = name => import(`./commands/${name}.mjs`)
 async function help() {
   console.log('PeerRealms commands:\n')
   for (const { usage, about } of await Promise.all(commands.map(load))) console.log(`  ${usage}\n      ${about}`)
+  console.log('\nPEERREALMS_PORT is the port of the server when none is typed. docs/server.md has all settings.')
 }
 
 async function runCommand(name, typed) {

@@ -109,7 +109,7 @@ async fn a_server_for_this_computer_only_does_not_answer_other_websites() {
     std::fs::write(server.dir.path().join("web/index.html"), "the page").unwrap();
     for (host, page, status) in [
         ("localhost:15150", None, 200),
-        ("127.0.0.1", Some("http://localhost:15153"), 200),
+        ("127.0.0.1", Some("http://localhost:15160"), 200),
         ("[::1]:15150", Some("http://[::1]:15150"), 200),
         ("evil.example:15150", None, 403),
         ("evil.example:15150", Some("http://evil.example:15150"), 403),

@@ -54,11 +54,19 @@ export class Player {
 
   /**
    * `address` is the realm to go to. Without one they stay on the start page. Everything is drawn plainly, which is
-   * quick. For a picture to show, ask the site for more: http://localhost:15150/?quality=medium
+   * quick. For a picture to show, ask the site for more, with `?quality=medium` at its end.
+   *
+   * Beside what Playwright knows, `screen` can say how many pictures a second it shows (`rate`), how long messages are on
+   * their way (`delay`), and where names lead in Chromium (`leads`), such as { 'example.org:443': '127.0.0.1:8443' }.
    */
   static async open(site, name, address, screen = { viewport: { width: 960, height: 540 } }) {
     const engine = engineOf(playwright)
-    const browser = await engine.launch(optionsFor(engine))
+    const options = optionsFor(engine)
+    if ('leads' in screen) {
+      const rules = Object.entries(screen.leads).map(([name, place]) => `MAP ${name} ${place}`)
+      options.args = [...(options.args ?? []), `--host-resolver-rules=${rules}`]
+    }
+    const browser = await engine.launch(options)
     const context = await browser.newContext(screen)
     await context.addInitScript(name => localStorage.setItem('name', name), name)
     // Not one of the browser's own: a screen that shows so many pictures a second.

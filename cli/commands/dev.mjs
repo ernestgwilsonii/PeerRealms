@@ -2,27 +2,36 @@ import { copyFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildServer, hasRust, lastChange, refreshCore, serverFile } from '../lib/build.mjs'
+import { ports, serverPort } from '../lib/ports.mjs'
 import { Problem } from '../lib/problem.mjs'
 import { end, env, openBrowser, root, startNode, windows } from '../lib/run.mjs'
 import { needPort, startServer, waitFor } from '../lib/server.mjs'
 
 export const usage = 'npm run dev -- [--lan] [--port n] [--no-open]'
 export const about = 'play and edit; everything reloads by itself'
-export const takes = { lan: false, open: true, port: 15153 }
+/** So far the page stands above the central server, wherever that is. */
+const ABOVE = ports.page - ports.server
+export const takes = {
+  lan: false,
+  open: true,
+  get port() {
+    return serverPort() + ABOVE
+  },
+}
 
 /** What the rules and the central server are compiled from. */
 const rustParts = ['crates', 'Cargo.toml', 'Cargo.lock'].map(part => join(root, part))
 
 export default async function dev({ lan, open, port }) {
   const page = `http://localhost:${port}/`
-  // The central server stands three ports below the page, wherever that is.
-  const behind = port - 3
+  const behind = port - ABOVE
   const rust = hasRust()
-  const again = `npm run dev -- ${lan ? '--lan ' : ''}--port ${port + 20}`
+  // Clear of both ports of this one, and of those that are kept for more servers.
+  const again = `npm run dev -- ${lan ? '--lan ' : ''}--port ${port + 2 * ABOVE}`
   // Vite and the copies of the server below allow only one in each folder.
-  const advice = `Stop that one, or, if it does not run in this folder, start on another port: ${again}`
-  await needPort(port, advice, 'localhost')
-  if (rust) await needPort(behind, advice)
+  const advise = () => `Stop that one, or, if it does not run in this folder, start on another port: ${again}`
+  await needPort(port, advise, 'localhost')
+  if (rust) await needPort(behind, advise)
   const last = lastChange(rustParts)
   refreshCore(true)
   if (rust) {

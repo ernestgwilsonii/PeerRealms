@@ -192,8 +192,8 @@ describe('"npm run dev"', () => {
     expect(['127.0.0.1', '::1']).toContain(address)
   })
 
-  it('is at port 15153 and never moves to the next one, where you would not look for the page', async () => {
-    expect(config.server!.port).toBe(15153)
+  it('is at port 15160 and never moves to the next one, where you would not look for the page', async () => {
+    expect(config.server!.port).toBe(15160)
     const port = await listen(createServer())
     await expect(open({ port, host: '127.0.0.1' })).rejects.toThrow(`Port ${port} is already in use`)
   })

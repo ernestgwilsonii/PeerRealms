@@ -26,15 +26,16 @@ Type all commands in the project folder. Ask before you install anything: Node.j
    [host-realms](../host-realms/SKILL.md).
 
 **The port is taken.** If the message says `PeerRealms is already running`, give the person the address in it, and do not
-stop that game, because somebody may be in it. If another program has the port: `npm start -- --no-open --port 15160`.
+stop that game, because somebody may be in it. If another program has the port, the message names the next one that is free:
+`npm start -- --no-open --port 15151`. Give out the address with that port. [All ports](../../../docs/server.md#ports).
 
 **To try the controls, or to build without a trace.** `npm start -- --practice --no-open` plays on copies of the Realms and
 throws them away at the end. It has one more, "Practice Ground", with a marked floor, a PeerGate, a low roof and cars. It
 needs Rust.
 
 **You are changing the code.** Stop `npm start`, use `npm run dev -- --no-open` and wait for `Ctrl+C stops.` Changes
-show by themselves at http://localhost:15153/ (127.0.0.1 may not answer). http://localhost:15150/ keeps the last build. If
-somebody else uses one of these two ports, add `--port 15180`: it moves both, the server to 15177.
+show by themselves at http://localhost:15160/ (127.0.0.1 may not answer). http://localhost:15150/ keeps the last build. If
+somebody else uses one of these two ports, add `--port 15180`: it moves both, the server to 15170.
 
 ## Stop
 
@@ -131,7 +132,7 @@ such as `{ width: 1280, height: 720 }`, and `await cam.page.context().close()` b
   `ann.page.evaluate(() => { localStorage.look = 'Male_Adult_17' })` and `ann.goes(site, 'realm:stunts')`.
 - For another hour or other weather, copy the Realm file into a new folder, change its `sky` there, and open that folder
   on a second port. This needs the server that `npm start` builds with Rust:
-  `target/release/peerrealms-server --bind 127.0.0.1 --port 7811 --realms target/night --web web/dist`
+  `target/release/peerrealms-server --bind 127.0.0.1 --port 15151 --realms target/night --web web/dist`
 
 ## Traps
 

@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { needPort, waitFor } from '../../../cli/lib/server.mjs'
 import { root } from '../../helpers/core.ts'
 
+const another = () => 'Try another.'
+const unused = () => 'Unused advice.'
+
 const server = createServer()
 afterEach(async () => {
   if (server.listening) await new Promise(closed => server.close(closed))
@@ -30,8 +33,24 @@ describe('a port', () => {
   it('that is free stays free', async () => {
     const port = await listen('127.0.0.1')
     await new Promise(closed => server.close(closed))
-    await needPort(port, 'Unused advice.')
+    await needPort(port, unused)
     expect(await listen('127.0.0.1', port)).toBe(port)
+  })
+
+  it('that is taken comes with one that is free, and nothing moves there by itself', async () => {
+    const port = await listen('127.0.0.1')
+    const neighbour = createServer().listen(port + 1, '127.0.0.1')
+    // Now and then another program has that one already, and then it is just as taken.
+    await once(neighbour, 'listening').catch(() => {})
+    let free = 0
+    const advise = (next: number) => {
+      free = next
+      return 'Try another.'
+    }
+    await expect(needPort(port, advise)).rejects.toThrow('Try another.')
+    neighbour.close()
+    expect(free).toBeGreaterThan(port + 1)
+    await needPort(free, unused)
   })
 
   // On Windows two programs can listen on one port, if one of them asks for this computer only.
@@ -42,7 +61,7 @@ describe('a port', () => {
     ['0.0.0.0', '0.0.0.0'],
   ])('that somebody has on %s cannot be used on %s', async (theirs, ours) => {
     const port = await listen(theirs)
-    await expect(needPort(port, 'Try another.', ours)).rejects.toThrow(
+    await expect(needPort(port, another, ours)).rejects.toThrow(
       `Port ${port} is taken by another program. Try another.`,
     )
   })
@@ -50,7 +69,7 @@ describe('a port', () => {
   it('that PeerRealms itself has is reported as such, with its address', async () => {
     answer = reply => reply.end(readFileSync(join(root, 'web/index.html')))
     const port = await listen('127.0.0.1')
-    await expect(needPort(port, 'Try another.')).rejects.toThrow(
+    await expect(needPort(port, another)).rejects.toThrow(
       `PeerRealms is already running on port ${port}: http://localhost:${port}/\nTry another.`,
     )
   })
@@ -63,12 +82,12 @@ describe('a port', () => {
   ] satisfies [string, typeof answer][])('that %s is not mistaken for PeerRealms', async (_, does) => {
     answer = does
     const port = await listen('127.0.0.1')
-    await expect(needPort(port, 'Try another.')).rejects.toThrow(`Port ${port} is taken by another program.`)
+    await expect(needPort(port, another)).rejects.toThrow(`Port ${port} is taken by another program.`)
     server.closeAllConnections()
   })
 
   it.each([0, -1, 65536, 80.5])('cannot be %s', async port => {
-    await expect(needPort(port, 'Unused advice.')).rejects.toThrow(`${port} is not a port`)
+    await expect(needPort(port, unused)).rejects.toThrow(`${port} is not a port`)
   })
 })
 

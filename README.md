@@ -80,7 +80,8 @@ npm start
 ```
 
 Your browser opens http://localhost:15150. Type a name, choose a character and pick a Realm. Press Ctrl+C in the terminal
-to stop. To get a newer version later, stop it first, then type `git pull`, `npm ci` and `npm start`.
+to stop. To get a newer version later, stop it first, then type `git pull`, `npm ci` and `npm start`. If another program has
+that port, `npm start -- --port 15151` takes the next one, and [docs/server.md](docs/server.md#another-port) says how to keep it.
 
 These commands work in Command Prompt, PowerShell and any Mac or Linux terminal. If PowerShell says that running scripts is
 disabled, use Command Prompt, or type `npm.cmd` instead of `npm`. The first start takes longer, because it builds the page.
@@ -181,14 +182,12 @@ npm start -- --lan             # phones and computers on your Wi-Fi, with a QR c
 npm run realms -- share        # a temporary public https link; needs cloudflared
 ```
 
-- Your firewall may ask about `peerrealms-server` the first time you use `--lan`. Allow it for private networks.
+- Your firewall may ask about `peerrealms-server` the first time you use `--lan`. Allow it for private networks. If it did
+  not ask, [open the port](docs/server.md#phones-on-your-wi-fi) yourself.
 - `share` uses a free [Cloudflare tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
   and stops when you press Ctrl+C. While it runs, anyone with the link can come in.
-- To run your own server for good, build it with `npm run build` and start
-  `target/release/peerrealms-server --proxy --port 15150` from the project folder (in Command Prompt with backslashes),
-  behind a web server on the same computer that adds https and passes WebSockets on. nginx needs
-  [extra lines](https://nginx.org/en/docs/http/websocket.html) for that. Give it a host name of its own, because it does not
-  work in a subfolder. `--help` lists the options.
+- To run a server for good, put it behind a web server with https, so that your visitors need no port. The steps, with
+  examples for Caddy and nginx, are in [docs/server.md](docs/server.md#on-the-internet).
 - **Admin key.** Set the environment variable `PEERREALMS_ADMIN` to a secret of at least 8 characters before you start the
   server. On that server's page, open the browser's console, enter `localStorage.admin = 'your secret'` and reload. You can
   now remove what others built, and build in Realms whose rule is `host`.
@@ -307,7 +306,7 @@ A skill is a text to read. Some have small scripts beside them, but no skill run
 ## Develop
 
 ```bash
-npm run dev            # http://localhost:15153, reloads as you save
+npm run dev            # http://localhost:15160, reloads as you save
 npm run check          # style, types and unit tests, in about half a minute
 ```
 
@@ -317,6 +316,7 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
 
 - **[CONTRIBUTING.md](CONTRIBUTING.md)**: setting up, tests, where things are, and how to add something
 - **[docs/architecture.md](docs/architecture.md)**: how the parts work together, and what they say to each other
+- **[docs/server.md](docs/server.md)**: ports, settings, several servers, and one on the internet
 - **[docs/device-tests.md](docs/device-tests.md)**: which devices the controls have been tried on, and how to try yours
 - **[docs/realm-files.md](docs/realm-files.md)**: everything a Realm file can hold
 
@@ -343,7 +343,8 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | PowerShell: "running scripts is disabled"             | Use Command Prompt, or type `npm.cmd` instead of `npm`                                                                                    |
 | `npm start` says that PeerRealms is already running   | Open the address in the message, or stop the other one with Ctrl+C in its window                                                          |
-| `npm start` says that a port is taken                 | Another program uses 15150. Close it, or use `npm start -- --port 15160`                                                                  |
+| `npm start` says that a port is taken                 | Another program uses 15150. Close it, or take the command from the message, such as `npm start -- --port 15151`                           |
+| Your name, settings or own Realms are gone            | The browser keeps them for each address, port included. [How to get them back](docs/server.md#another-port)                              |
 | Rust says that a linker was not found                 | It needs the C tools of your system. Ubuntu and Debian: `sudo apt install build-essential`. Mac: `xcode-select --install`. Windows: the Visual Studio C++ build tools, which the installer of Rust offers |
 | A phone on your Wi-Fi cannot open the page            | Use `npm start -- --lan`, allow the server in your firewall for private networks, and check that the phone is on the same Wi-Fi           |
 | **Create** works, but inviting friends does not, on a phone | The page was opened with http. Peer-to-peer links need https: use the [public page][page], or [put your own online](#put-the-page-online)  |

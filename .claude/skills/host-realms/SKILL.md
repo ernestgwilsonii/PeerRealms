@@ -96,14 +96,17 @@ you when a TURN server refuses its password.
 
    ```bash
    npm run build:web
-   npx vite preview --base /sub/ --port 15160     # in the background. Git Bash needs MSYS_NO_PATHCONV=1 in front
-   node .claude/skills/run-peerrealms/scripts/wave.mjs http://localhost:15160/sub/
+   npx vite preview --base /sub/ --port 15151     # in the background. Git Bash needs MSYS_NO_PATHCONV=1 in front
+   node .claude/skills/run-peerrealms/scripts/wave.mjs http://localhost:15151/sub/
    ```
 
 3. When the page is online, and not before, write its address into `page` in `web/public/network.json`. From then on
    `npm run host`, and Invite at `localhost`, give out links to it. Open a Realm file as above and check its link.
 
 ## Run a server
+
+[docs/server.md](../../../docs/server.md#on-the-internet) has the steps, with examples for Caddy and nginx that work as they
+stand. Visitors come to port 443, and nobody but the web server on the same computer reaches 15150. What to watch:
 
 1. `npm run build` makes the server. It needs Rust.
 2. Copy the Realms that may be public into a folder outside this one. The server lists them all, and saves there what
@@ -119,7 +122,7 @@ you when a TURN server refuses its password.
 
    A service that starts in another folder needs whole paths for the program, `--realms` and `--web` (that is `web/dist`).
 3. The web server that adds https must give it a name of its own, not a subfolder, and pass WebSockets on. nginx does
-   that only with [these lines](https://nginx.org/en/docs/http/websocket.html), Caddy by itself.
+   that only with the lines in the example, Caddy by itself.
 4. Run the check with `https://realms.example.org/#realm:meadow`, but name a Realm that is in your folder. If the page
    answers and only entering fails, open `https://realms.example.org/api/realms`, the list of what the server has. If
    yours is on it, step 3 is not done.

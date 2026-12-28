@@ -19,8 +19,15 @@ impl Drop for Program {
 
 /// Port 0 lets the system choose a free one: a real server may be running on this computer.
 fn program(options: &[&str]) -> Command {
+    let mut command = without_port(options);
+    command.args(["--port", "0"]);
+    command
+}
+
+/// Nothing says where it should listen, neither an option nor the computer it runs on.
+fn without_port(options: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_peerrealms-server"));
-    command.args(["--port", "0"]).args(options).env_remove("PEERREALMS_ADMIN");
+    command.args(options).env_remove("PEERREALMS_ADMIN").env_remove("PEERREALMS_PORT");
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     command
 }
@@ -28,10 +35,14 @@ fn program(options: &[&str]) -> Command {
 /// Runs the program until it stops by itself. Returns whether it was happy,
 /// what it printed, and what it complained about.
 fn run(options: &[&str]) -> (bool, String, String) {
-    let mut program = Program(program(options).spawn().unwrap());
+    end_of(&mut program(options))
+}
+
+fn end_of(command: &mut Command) -> (bool, String, String) {
+    let mut program = Program(command.spawn().unwrap());
     let start = Instant::now();
     while program.0.try_wait().unwrap().is_none() {
-        assert!(start.elapsed() < Duration::from_secs(20), "it did not stop with {options:?}");
+        assert!(start.elapsed() < Duration::from_secs(20), "it did not stop: {command:?}");
         std::thread::sleep(Duration::from_millis(20));
     }
     let output = |from: &mut dyn std::io::Read| std::io::read_to_string(from).unwrap();
@@ -82,6 +93,38 @@ fn an_address_that_cannot_be_used_is_reported() {
     // Set aside for documentation, so no computer has it.
     let (happy, _, complained) = run(&["--bind", "192.0.2.1"]);
     assert!(!happy && complained.contains("Cannot listen on 192.0.2.1"), "{complained}");
+}
+
+/// Somebody else has it, so nobody can be sure of a port for longer than a moment.
+#[tokio::test]
+async fn the_environment_says_where_to_listen_and_a_taken_port_is_reported_with_advice() {
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = other.local_addr().unwrap().port().to_string();
+    let (happy, said, complained) = end_of(without_port(&[]).env("PEERREALMS_PORT", &port));
+    assert!(!happy && said.is_empty(), "{said}");
+    for part in
+        [&format!("Cannot listen on 127.0.0.1:{port}"), "Another program has this port", "--port", "PEERREALMS_PORT"]
+    {
+        assert!(complained.contains(part), "{part:?} is not in {complained}");
+    }
+    // What is typed counts more.
+    let (_program, at) = listen(program(&[]).env("PEERREALMS_PORT", &port)).await;
+    assert_ne!(at.port().to_string(), port);
+}
+
+#[tokio::test]
+async fn two_servers_run_side_by_side_each_with_realms_of_its_own() {
+    let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
+    for (dir, realm) in dirs.iter().zip(["harbour", "tower"]) {
+        std::fs::write(dir.path().join(format!("{realm}.json")), plaza().to_string()).unwrap();
+    }
+    let (_one, here) = listen(&mut program(&["--realms", dirs[0].path().to_str().unwrap()])).await;
+    let (_two, there) = listen(&mut program(&["--realms", dirs[1].path().to_str().unwrap()])).await;
+    for (at, realm, other) in [(here, "harbour", "tower"), (there, "tower", "harbour")] {
+        let list = get(at, "/api/realms", "").await.text();
+        assert!(list.contains(realm) && !list.contains(other), "{list}");
+        knock(at, realm, json!({"name": "Ann"})).await.unwrap().hear("welcome").await;
+    }
 }
 
 #[tokio::test]

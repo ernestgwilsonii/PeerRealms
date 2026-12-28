@@ -74,7 +74,7 @@ describe('the invitation', () => {
     expect(paragraphs()).toEqual(['Scan with a phone camera, or send the link.'])
   })
 
-  test.each(['http://localhost:15153/', 'http://127.0.0.1:15150/', 'http://[::1]:15150/'])(
+  test.each(['http://localhost:15160/', 'http://127.0.0.1:15150/', 'http://[::1]:15150/'])(
     'says that %s only works on this computer, and what to do about it',
     async page => {
       await moveTo(page)

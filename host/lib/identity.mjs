@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createUserIdentity, exportUserIdentity, importUserIdentity } from '@trystero-p2p/nostr'
 import { Problem } from './problem.mjs'
 
-const usual = () => process.env.PEERREALMS_HOME ?? join(homedir(), '.peerrealms')
+const usual = () => process.env.PEERREALMS_HOME || join(homedir(), '.peerrealms')
 
 /** Loads the identity kept in a folder, or makes one if there is none. */
 export async function loadIdentity(home = usual()) {

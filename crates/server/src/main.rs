@@ -2,24 +2,32 @@
 //! the rest is in `lib.rs`.
 mod args;
 
-use args::{Args, HELP};
+use args::{Args, help};
 use peerrealms_server::{Config, serve};
+use std::io::ErrorKind;
 use std::process::exit;
 
 #[tokio::main]
 async fn main() {
-    let args = match Args::parse(std::env::args().skip(1)) {
+    let args = match Args::parse(std::env::args().skip(1), std::env::var("PEERREALMS_PORT").ok()) {
         Ok(Some(args)) => args,
-        Ok(None) => return println!("{HELP}"),
+        Ok(None) => return println!("{}", help()),
         Err(why) => {
-            eprintln!("{why}\n\n{HELP}");
+            eprintln!("{why}\n\n{}", help());
             exit(2);
         }
     };
     let listener = match tokio::net::TcpListener::bind((args.bind.as_str(), args.port)).await {
         Ok(l) => l,
+        // It never takes another port by itself: links and PeerGates lead to this one.
         Err(e) => {
             eprintln!("Cannot listen on {}:{}: {e}", args.bind, args.port);
+            match e.kind() {
+                ErrorKind::AddrInUse => eprintln!("Another program has this port, or this server runs already."),
+                ErrorKind::PermissionDenied => eprintln!("The system keeps this port for itself."),
+                _ => exit(1),
+            }
+            eprintln!("Choose another one with --port, or with the environment variable PEERREALMS_PORT.");
             exit(1);
         }
     };

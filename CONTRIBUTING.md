@@ -18,8 +18,9 @@ npm ci
 npm run dev
 ```
 
-The game opens at http://localhost:15153. Saving a TypeScript file, a style or a Realm file updates it at once. For a second
-copy of the project beside it there is `npm run dev -- --port 15180`.
+The game opens at http://localhost:15160. Saving a TypeScript file, a style or a Realm file updates it at once. For a second
+copy of the project beside it there is `npm run dev -- --port 15180`. [docs/server.md](docs/server.md#ports) lists all ports.
+In code they come from `ports.json`: no program has one of its own.
 
 **Rust** is needed only for the central server (`crates/server`) and to change the rules of the game
 (`crates/core`). Everything else works without it, because the compiled core is in the repository.
@@ -141,7 +142,7 @@ want to change one of those.
 **See what you did.** With `npm run dev` running:
 
 ```bash
-node tools/shot.mjs "http://localhost:15153/#realm:meadow" target/shot.png 6 phone
+node tools/shot.mjs "http://localhost:15160/#realm:meadow" target/shot.png 6 phone
 ```
 
 This opens a Realm for six seconds, saves a picture, and prints the frame rate, the number of draw calls and any
@@ -152,7 +153,7 @@ rates: the page draws fewer pixels to hold its frame rate, and other programs di
 The next command shows one Realm several times in one picture: at another hour, in other weather, from above.
 
 ```bash
-node tools/sheet.mjs http://localhost:15153/ meadow target/sheet.jpg phone "time=12" "time=18.5 weather=rain" "at=0,1,0 tilt=-40 zoom=60"
+node tools/sheet.mjs http://localhost:15160/ meadow target/sheet.jpg phone "time=12" "time=18.5 weather=rain" "at=0,1,0 tilt=-40 zoom=60"
 ```
 
 The comment at the top of each tool says what else it can do. These can be added to an address, before the `#`:

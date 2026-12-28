@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { defineConfig, normalizePath, type Plugin, type PreviewServer, type ViteDevServer } from 'vite'
+import { ports } from './cli/lib/ports.mjs'
 import { realmList, realmsDir } from './cli/lib/realm-files.mjs'
 import { creditsText } from './tools/credits.mjs'
 
@@ -102,11 +103,11 @@ export default defineConfig({
     license: { fileName: packages },
   },
   server: {
-    port: 15153,
+    port: ports.page,
     strictPort: true, // never drift onto, or get confused with, another app
     // Without a central server the page falls back to the Realm files above.
     proxy: central() ? { '/api': central(), '/ws/': { target: central(), ws: true } } : {},
   },
-  // Otherwise it would copy the proxy, and on port 15150 pass every question on to itself.
+  // Otherwise it would copy the proxy, and at the port of the server pass every question on to itself.
   preview: { proxy: {} },
 })

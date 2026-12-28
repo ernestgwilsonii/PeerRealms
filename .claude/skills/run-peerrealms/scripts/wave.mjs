@@ -3,13 +3,14 @@
  *
  *   node .claude/skills/run-peerrealms/scripts/wave.mjs [site]
  *
- * The site is http://localhost:15150/ if you name none. It may have a central server or not. Without one the two meet
+ * The site is the one of `npm start` if you name none. It may have a central server or not. Without one the two meet
  * through the internet, or through a relay of your own that PEERREALMS_RELAY names.
  */
+import { serverPort } from '../../../../cli/lib/ports.mjs'
 import { Player } from '../../../../tests/e2e/player.mjs'
 import { needSite } from '../../../../tools/browser.mjs'
 
-const start = process.argv[2] ?? 'http://localhost:15150/'
+const start = process.argv[2] ?? `http://localhost:${serverPort()}/`
 await needSite(start)
 const site = new URL('?quality=medium', start).href
 // A central server answers with its list of Realms. Without one the page itself comes back.

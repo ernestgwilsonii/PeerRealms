@@ -24,15 +24,16 @@ project has it. When you change something that a skill describes, change the ski
 
 - `npm run check` after every change, and `npm run realms -- check <realm>` after a change to a Realm file. `npm test`
   before calling work on code done: it needs Rust, the internet and a graphics card, and works on copies of the Realm files.
-- Ports: 15150 server, 15153 development page, 7790 relay, 7799 browser tests. If one of the first two is taken, add
-  `--port 15160`. For the relay, type `npm run realms -- relay 7791`. The browser tests know only 7799: wait until it is
-  free, and if a program that you did not start has it, ask the person to stop it.
+- Ports: 15150 server, 15160 development page, 7790 relay, 7799 browser tests. If 15150 is taken: `npm start -- --port 15151`
+  and so on up to 15159, or `npm run dev -- --port 15180`, which moves its page and its server. A second relay is
+  `npm run realms -- relay 7791`. The browser tests know only 7799: wait until it is free, and if a program that you did not
+  start has it, ask the person to stop it. In code, ask `cli/lib/ports.mjs`: the numbers are in `ports.json` only.
 - Never end a process because of its port, or because its name is `node`: other programs of the person run on it too.
   Stop only what you started. On Windows the game survives the end of npm: end your `node.exe` that has `cli/realms.mjs`
   in its command line. A `cmd.exe` has the same words: if you end only that one, the game goes on.
-- Look at what you changed: `node tools/shot.mjs "http://localhost:15153/#realm:meadow" target/shot.png 6 phone` saves a
+- Look at what you changed: `node tools/shot.mjs "http://localhost:15160/#realm:meadow" target/shot.png 6 phone` saves a
   picture, prints fps, draw calls and errors, and ends with an error if it did not get in or the page broke.
-  `node tools/sheet.mjs http://localhost:15153/ meadow target/sheet.jpg phone " " "time=18.3" "at=0,1,0 tilt=-40 zoom=60"`
+  `node tools/sheet.mjs http://localhost:15160/ meadow target/sheet.jpg phone " " "time=18.3" "at=0,1,0 tilt=-40 zoom=60"`
   puts several pictures into one: other hours, other weather, other places, from above. Git ignores `target`.
 - The rules of the game live in `crates/core` only. Host and Client must run the same step code, or prediction breaks.
   Only what somebody has in their hands and their bag in Practice Range is in `web/src/practice`, because it is theirs alone.

@@ -30,6 +30,7 @@ const parts = [
   'host',
   'package-lock.json',
   'package.json',
+  'ports.json',
   'realms',
   'tools',
   'vite.config.ts',
@@ -81,8 +82,8 @@ export class Project {
   }
 
   /** Runs a command that does not end by itself, and calls `then` once it has said `ready`. */
-  async during(args: string[], ready: string, then: (said: string) => Promise<void>) {
-    const child = spawn(process.execPath, ['cli/realms.mjs', ...args], this.options())
+  async during(args: string[], ready: string, then: (said: string) => Promise<void>, env = {}) {
+    const child = spawn(process.execPath, ['cli/realms.mjs', ...args], this.options(env))
     const closed = once(child, 'close')
     let said = ''
     child.stdout.on('data', text => (said += text))
@@ -108,7 +109,8 @@ export class Project {
   private options(more = {}) {
     const nowhere = join(this.folder, 'nowhere')
     // npm sets INIT_CWD, also for these tests. It would point at the real project.
-    const env = { ...process.env, INIT_CWD: undefined, PATH: nowhere, CARGO_HOME: nowhere, ...more }
+    const mine = { INIT_CWD: undefined, PATH: nowhere, CARGO_HOME: nowhere, PEERREALMS_PORT: undefined }
+    const env = { ...process.env, ...mine, ...more }
     // A command that should have ended, but runs on, fails its test instead of holding up all the others.
     return { cwd: this.folder, env, timeout: 40_000 }
   }

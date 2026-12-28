@@ -4,7 +4,7 @@ import '../../helpers/core.ts'
 
 const KEY = 'AbCdEfGhIjKlMnOpQrStUv'
 const garden = `p2p:garden~${KEY}`
-beforeEach(() => vi.stubGlobal('location', new URL('http://localhost:15153/')))
+beforeEach(() => vi.stubGlobal('location', new URL('http://localhost:15160/')))
 
 describe('what people type or paste', () => {
   test.each(['realm:neon', garden, 'wss://example.org/ws/plaza', 'ws://192.168.1.20:15150/ws/plaza'])(
@@ -16,7 +16,7 @@ describe('what people type or paste', () => {
 
   test.each([
     ['an invite link', `https://ann.github.io/PeerRealms/#${garden}`, garden],
-    ['a link to this site', 'http://localhost:15153/?quality=low#realm:meadow', 'realm:meadow'],
+    ['a link to this site', 'http://localhost:15160/?quality=low#realm:meadow', 'realm:meadow'],
     ["a link to a friend's server", 'https://ann.example/#realm:meadow', 'wss://ann.example/ws/meadow'],
     ['a link to a server on your Wi-Fi', 'http://192.168.1.20:15150/#realm:x', 'ws://192.168.1.20:15150/ws/x'],
     ['the end of a link', '#realm:meadow', 'realm:meadow'],

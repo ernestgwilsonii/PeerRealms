@@ -13,6 +13,7 @@ import { Player } from './player.mjs'
 
 const all = [
   'central-server',
+  'servers',
   'journeys',
   'cars',
   'taps',

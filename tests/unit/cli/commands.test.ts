@@ -12,7 +12,7 @@ import {
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { changes } from '../../../cli/lib/realm-check.mjs'
 import { windows } from '../../../cli/lib/run.mjs'
 import { quoted } from '../../../cli/lib/words.mjs'
@@ -81,7 +81,48 @@ describe('the help', () => {
   })
 })
 
+describe('the file .env', () => {
+  const file = '.env'
+  const asked = (args: string[], env = {}) => project.run(args, env).error.trim()
+  afterEach(() => rmSync(join(project.folder, file), { force: true }))
+
+  it('holds settings that count each time, and less than those of the terminal', () => {
+    project.write(file, '# my port\nPEERREALMS_PORT=from-the-file\n')
+    expect(asked(['serve'])).toMatch(/^PEERREALMS_PORT is "from-the-file", which is not a port\./)
+    expect(asked(['serve'], { PEERREALMS_PORT: 'typed' })).toMatch(/^PEERREALMS_PORT is "typed"/)
+  })
+
+  it('may be a copy of the example, which changes nothing', async () => {
+    const example = readFileSync(join(root, '.env.example'), 'utf8')
+    const lines = example.split('\n').filter(line => line && !line.startsWith('# '))
+    expect(lines.length).toBeGreaterThan(5)
+    for (const line of lines) expect(line).toMatch(/^#(PEERREALMS_\w+|BIND)=/)
+    project.write(file, example)
+    // Nothing is listed twice, and nothing goes to another folder.
+    expect(project.run(['list'])).toMatchObject({ code: 0, error: '' })
+  })
+
+  it('has every setting that the document explains', () => {
+    const names = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(m => m[1]).sort()
+    const example = names(readFileSync(join(root, '.env.example'), 'utf8'), /^#(\w+)=/gm)
+    expect(names(readFileSync(join(root, 'docs/server.md'), 'utf8'), /^\| `(\w+)`/gm)).toEqual(example)
+  })
+})
+
 describe('without Rust', () => {
+  it('serve hands out the page where PEERREALMS_PORT says', async () => {
+    const port = await freePort()
+    await project.during(
+      ['serve', '--no-open'],
+      'get Rust: https://rustup.rs',
+      async said => {
+        expect(said).toContain(`http://localhost:${port}/`)
+        expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toContain('The page')
+      },
+      { PEERREALMS_PORT: `${port}` },
+    )
+  })
+
   it('serve hands out the page, and says where realms run and how friends join', async () => {
     const port = await freePort()
     await project.during(

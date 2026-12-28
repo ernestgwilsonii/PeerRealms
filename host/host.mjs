@@ -13,7 +13,7 @@ import { loadNetwork, watchRelays } from './lib/network.mjs'
 import { openRealm } from './lib/open-realm.mjs'
 import { Problem } from './lib/problem.mjs'
 
-const dir = resolve(process.env.PEERREALMS_DIR ?? join(import.meta.dirname, '../realms'))
+const dir = resolve(process.env.PEERREALMS_DIR || join(import.meta.dirname, '../realms'))
 const names = new Set(process.argv.slice(2).map(name => name.replace(/\.json$/, '')))
 if (!names.size) names.add('meadow')
 

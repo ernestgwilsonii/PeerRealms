@@ -44,8 +44,8 @@ vi.mock(import('../../../cli/lib/build.mjs'), async original => {
 })
 vi.mock(import('../../../cli/lib/server.mjs'), async original => ({
   ...(await original()),
-  async needPort(port: number, advice: string, host?: string) {
-    computer.tried.push({ host, advice })
+  async needPort(port: number, advise: (free: number) => string, host?: string) {
+    computer.tried.push({ host, advice: advise(port + 1) })
     if (port === computer.taken) throw new Error('taken')
   },
 }))
@@ -63,6 +63,9 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'peerrealms-home-'))
   vi.stubEnv('HOME', home)
   vi.stubEnv('USERPROFILE', home)
+  // Whoever runs these tests may have a port or a folder of their own.
+  vi.stubEnv('PEERREALMS_PORT', undefined)
+  vi.stubEnv('PEERREALMS_DIR', undefined)
   // Every server answers at once.
   vi.stubGlobal('fetch', async () => new Response())
   vi.spyOn(console, 'log').mockReturnValue()
@@ -85,7 +88,7 @@ async function run(name: string, ...typed: string[]) {
 const server = (bind: string, more = '', port = 15150) =>
   `server --bind ${bind} --port ${port} --realms ${realmsDir}${more}`
 /** The page that reloads as you save, and where it finds that server. */
-const vite = (port = 15153) => `PEERREALMS_SERVER=http://127.0.0.1:${port - 3} vite.js --port ${port}`
+const vite = (port = 15160) => `PEERREALMS_SERVER=http://127.0.0.1:${port - 10} vite.js --port ${port}`
 
 describe('who gets in', () => {
   it('to "npm start" is this computer only, and your Wi-Fi with --lan', async () => {
@@ -94,14 +97,14 @@ describe('who gets in', () => {
   })
 
   it('to "npm run dev" is this computer only, and your Wi-Fi with --lan, through Vite', async () => {
-    expect(await run('dev')).toEqual([server('127.0.0.1'), vite(), 'browser http://localhost:15153/'])
+    expect(await run('dev')).toEqual([server('127.0.0.1'), vite(), 'browser http://localhost:15160/'])
     expect(await run('dev', '--lan', '--no-open')).toEqual([server('127.0.0.1', ' --proxy'), `${vite()} --host`])
   })
 
   it('to "npm run dev" is the same without Rust, and the page hears of no server', async () => {
     computer.rust = false
-    expect(await run('dev', '--no-open')).toEqual(['vite.js --port 15153'])
-    expect(await run('dev', '--lan', '--no-open')).toEqual(['vite.js --port 15153 --host'])
+    expect(await run('dev', '--no-open')).toEqual(['vite.js --port 15160'])
+    expect(await run('dev', '--lan', '--no-open')).toEqual(['vite.js --port 15160 --host'])
   })
 
   it('to a shared link is whoever has it, but nobody beside the tunnel', async () => {
@@ -117,13 +120,55 @@ describe('who gets in', () => {
 
 it('"npm run dev" can run several times, for a copy each, and every page finds its own server', async () => {
   expect(await run('dev', '--port', '15180')).toEqual([
-    server('127.0.0.1', '', 15177),
+    server('127.0.0.1', '', 15170),
     vite(15180),
     'browser http://localhost:15180/',
   ])
   expect(computer.tried[0].advice).toBe(
     'Stop that one, or, if it does not run in this folder, start on another port: npm run dev -- --port 15200',
   )
+})
+
+describe('PEERREALMS_PORT', () => {
+  beforeEach(() => vi.stubEnv('PEERREALMS_PORT', '15157'))
+
+  it('moves the server, and with it every address that is shown, opened or shared', async () => {
+    expect(await run('serve')).toEqual([server('127.0.0.1', '', 15157), 'browser http://localhost:15157/'])
+    const shown = vi.mocked(console.log).mock.calls.flat().join('\n')
+    expect(shown).toContain('http://localhost:15157/')
+    const [behind, tunnel] = await run('share')
+    expect(behind).toBe(server('127.0.0.1', ' --proxy', 15157))
+    expect(tunnel).toMatch(/ --url http:\/\/127\.0\.0\.1:15157$/)
+  })
+
+  it('moves the page of "npm run dev" along, which finds its server there', async () => {
+    expect(await run('dev', '--no-open')).toEqual([server('127.0.0.1', '', 15157), vite(15167)])
+  })
+
+  it('counts less than what is typed', async () => {
+    expect(await run('serve', '--port', '8000', '--no-open')).toEqual([server('127.0.0.1', '', 8000)])
+  })
+
+  it('does not move the browser tests or a relay, which have ports of their own', async () => {
+    const listen = vi.spyOn(process, 'on')
+    const [behind] = await run('test', 'cars')
+    for (const [event, clean] of listen.mock.calls) if (event === 'exit') clean()
+    expect(behind).toContain(' --port 7799 ')
+    expect(await run('relay')).toEqual(['relay.mjs 7790'])
+  })
+
+  it.each(['serve', 'dev', 'share'])('that is no port stops %s before anything happens', async name => {
+    vi.stubEnv('PEERREALMS_PORT', 'eighty')
+    await expect(run(name)).rejects.toThrow('PEERREALMS_PORT is "eighty", which is not a port.')
+    expect([computer.built, computer.started, computer.tried]).toEqual([false, [], []])
+  })
+})
+
+it('PEERREALMS_DIR gives a server Realms of its own, so that several can run side by side', async () => {
+  vi.stubEnv('PEERREALMS_DIR', '../others')
+  expect(await run('serve', '--no-open')).toEqual(['server --bind 127.0.0.1 --port 15150 --realms ../others'])
+  vi.stubEnv('PEERREALMS_DIR', '')
+  expect(await run('serve', '--no-open')).toEqual([server('127.0.0.1')])
 })
 
 it('a relay for this computer only tries its port nowhere else, or the firewall could ask about it', async () => {
@@ -192,7 +237,7 @@ describe('a taken port is found before anything is built, which can take minutes
     ['serve', 15150],
     ['share', 15150],
     ['dev', 15150],
-    ['dev', 15153],
+    ['dev', 15160],
     ['test', 7799],
   ])('by %s, which needs %i', async (name, port) => {
     computer.taken = port

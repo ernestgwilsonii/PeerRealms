@@ -57,7 +57,7 @@ the background while you work ([run-peerrealms](../run-peerrealms/SKILL.md)): it
 7. **Try it** in a test Realm (`npm run realms -- new "Chair test"`). Put the thing at `[0, 0, -4]` and let somebody
    fall onto it with `"spawn": [0.2, 3, -4.18]`: the first player after a change of the file arrives 0.2 m left of
    `spawn` and 0.18 m behind it, later ones elsewhere. Look with
-   `node tools/shot.mjs "http://localhost:15153/#realm:chair-test" target/chair.png 4`. In the `pos` it prints, x and z are now
+   `node tools/shot.mjs "http://localhost:15160/#realm:chair-test" target/chair.png 4`. In the `pos` it prints, x and z are now
    those of the thing, and y minus 0.87 is the height of what carries them: 0 is the ground, 0.45 the seat of this
    chair, 0.95 the top of a full `size`. No line may say `model did not load`, and in the picture no hidden box may
    stick out. Delete the test Realm afterwards.
@@ -76,7 +76,7 @@ may be deleted afterwards. It writes `<id>.glb`, `<id>.webp` and an entry in `pe
 The credit is there already. Look at them like this (in PowerShell `$env:EVAL = "..."` first, and then the rest):
 
 ```bash
-EVAL="localStorage.look='Female_Adult_05'; peerrealms.enter('realm:desert').then(() => new Promise(r => setTimeout(r, 4000)))" node tools/shot.mjs "http://localhost:15153/#realm:meadow" target/kim.png 1
+EVAL="localStorage.look='Female_Adult_05'; peerrealms.enter('realm:desert').then(() => new Promise(r => setTimeout(r, 4000)))" node tools/shot.mjs "http://localhost:15160/#realm:meadow" target/kim.png 1
 ```
 
 **Any other character** (an avatar of their own, VRM, Mixamo, a hero from a game, but also the police officers and

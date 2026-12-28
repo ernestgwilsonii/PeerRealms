@@ -3,18 +3,23 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { build, hasRust } from '../lib/build.mjs'
 import { showQr } from '../lib/phones.mjs'
+import { serverPort } from '../lib/ports.mjs'
 import { Problem } from '../lib/problem.mjs'
 import { needProgram, start } from '../lib/run.mjs'
 import { needPort, startServer } from '../lib/server.mjs'
 
 export const usage = 'npm run realms -- share [--port n]'
 export const about = 'the same, on a temporary public https link with a QR code'
-export const takes = { port: 15150 }
+export const takes = {
+  get port() {
+    return serverPort()
+  },
+}
 
 export default async function share({ port }) {
   if (!hasRust()) throw new Problem('A public link leads to the central server, and that needs Rust: https://rustup.rs')
   const cloudflared = needProgram('cloudflared')
-  await needPort(port, `To start on another port: npm run realms -- share --port ${port + 1}`)
+  await needPort(port, free => `To start on another port: npm run realms -- share --port ${free}`)
   build()
   await startServer({ port, proxy: true })
 
