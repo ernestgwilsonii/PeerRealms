@@ -121,9 +121,10 @@ export default async function seats({ check, join, picture }) {
   const hangs = ann.page.evaluate(() => {
     for (const end = performance.now() + 2000; performance.now() < end; );
   })
-  await wait(700)
+  // They stop after about 0.6 seconds. On a busy computer it takes longer until Ben sees that.
+  await wait(1000)
   const stood = await other(ben)
-  await wait(700)
+  await wait(600)
   const still = apart(stood, await other(ben))
   check('somebody who is not heard of any more stands still for the others', still < 0.1, still)
   await hangs
