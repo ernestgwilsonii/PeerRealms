@@ -4,7 +4,7 @@
 use crate::car::SEATS;
 use crate::manifest::{MAX_DYNAMIC, MAX_FLAT, MAX_OBJECTS, Manifest, Object};
 use crate::net::{Reader, SNAPSHOT, write_inputs};
-use crate::sim::{Body, Emote, Input, STAND, World, unpack_angle};
+use crate::sim::{Body, DUCK_BIT, Emote, Input, STAND, World, unpack_angle};
 use rapier3d::prelude::*;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -22,6 +22,8 @@ pub struct Client {
     /// You, a little ahead of what the host knows.
     pub body: Body,
     emote: Emote,
+    /// Whether you wanted to be low in the latest step.
+    low: bool,
     prev: Vector,
     prev_heading: f32,
     seq: u32,
@@ -46,6 +48,7 @@ impl Client {
             world,
             body: Body { pos, ..Default::default() },
             emote: Emote::default(),
+            low: false,
             prev: pos,
             prev_heading: 0.0,
             seq: 0,
@@ -70,9 +73,11 @@ impl Client {
         self.prev = self.body.pos;
         self.prev_heading = self.body.heading;
         self.world.physics.step();
-        self.emote.step(&i);
-        self.world.step_body(&mut self.body, &i);
         self.pending.push_back(i);
+        let i = self.body.heed(&i);
+        self.emote.step(&i);
+        self.low = buttons & DUCK_BIT != 0;
+        self.world.step_body(&mut self.body, &i);
         if self.pending.len() > 180 {
             self.pending.pop_front();
         }
@@ -102,10 +107,13 @@ impl Client {
         self.last_tick = tick;
         let t = tick as f64;
         let ack = r.u32()?;
+        let (pos, vel, flags) = (r.vec()?, r.vec()?, r.u8()?);
         let me = Body {
-            pos: r.vec()?,
-            vel: r.vec()?,
-            grounded: r.u8()? != 0,
+            pos,
+            vel,
+            grounded: flags & 1 != 0,
+            ducked: flags & 2 != 0,
+            stale: flags >> 2,
             car: Some(r.u16()?).filter(|c| *c != u16::MAX),
             seat: r.u8()?.min(SEATS - 1),
             heading: r.f32()?,
@@ -148,7 +156,8 @@ impl Client {
         let shown = self.body.pos + self.error;
         let mut b = me;
         for i in &self.pending {
-            self.world.step_body(&mut b, i);
+            let i = b.heed(i);
+            self.world.step_body(&mut b, &i);
         }
         if (b.pos - self.body.pos).length_squared() > 1e-6 || !self.spawned {
             self.corrections += 1;
@@ -242,9 +251,21 @@ impl Client {
         let b = &self.body;
         b.car.map_or(vec![], |c| vec![c as f32, b.seat as f32, b.heading, b.vel.dot(crate::car::ahead(b.heading))])
     }
-    /// True when you are on foot and close enough to a car to get in.
+    /// The cars that you can get into from here, nearest first. None while you are in one.
+    pub fn cars_near(&self) -> Vec<u16> {
+        if self.body.car.is_some() { vec![] } else { self.world.cars_near(&self.body) }
+    }
+    /// True when there is one.
     pub fn car_near(&self) -> bool {
-        self.body.car.is_none() && self.world.car_near(self.body.pos).is_some()
+        !self.cars_near().is_empty()
+    }
+
+    /// How you stand, as bits: 1 on something, 2 ducked, 4 ducked only because there is no room to get up, 8 swimming,
+    /// 16 just put here and still holding what you held before, which does nothing until you let go of it.
+    pub fn stance(&self) -> u8 {
+        let b = &self.body;
+        let bits = [b.grounded, b.ducked, b.ducked && !self.low, self.world.swims(b), b.stale != 0];
+        bits.into_iter().rev().fold(0, |all, bit| all << 1 | bit as u8)
     }
 
     /// Seconds on the host's clock for what is on screen now.

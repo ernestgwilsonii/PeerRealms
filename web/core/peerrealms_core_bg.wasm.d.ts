@@ -11,6 +11,7 @@ export const clean_text: (a: number, b: number, c: number) => [number, number];
 export const client_add: (a: number, b: number, c: number) => [number, number];
 export const client_car: (a: number) => [number, number];
 export const client_car_near: (a: number) => number;
+export const client_cars_near: (a: number) => [number, number];
 export const client_city: (a: number) => [number, number];
 export const client_corrections: (a: number) => number;
 export const client_emote: (a: number, b: number) => void;
@@ -22,6 +23,7 @@ export const client_ray: (a: number, b: number, c: number, d: number, e: number,
 export const client_realm: (a: number) => [number, number];
 export const client_remove: (a: number, b: number, c: number) => void;
 export const client_seconds: (a: number, b: number) => number;
+export const client_stance: (a: number) => number;
 export const client_step: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const client_view: (a: number, b: number, c: number) => [number, number];
 export const host_drain: (a: number) => [number, number];

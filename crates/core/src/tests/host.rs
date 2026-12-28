@@ -1,7 +1,7 @@
 //! What the host allows, whom it tells, and what it remembers.
 use super::*;
 use crate::manifest::{MAX_DYNAMIC, MAX_FLAT, MAX_OBJECTS, fingerprint};
-use crate::sim::{JUMP_BIT, RUN_BIT};
+use crate::sim::{DUCK_BIT, JUMP_BIT, RUN_BIT};
 use std::f32::consts::FRAC_PI_2;
 
 fn place(h: &mut Host, id: u16, obj: Value) -> Vec<(Option<u16>, Value)> {
@@ -531,6 +531,63 @@ fn others_see_what_somebody_is_doing_and_where_they_look() {
         // Wherever their camera looks, people in a car face the way it points.
         assert!((person.yaw - FRAC_PI_2).abs() < 0.001, "in a car that points to 90 degrees: {}", person.yaw);
     }
+}
+
+#[test]
+fn whoever_is_not_heard_any_more_stops_and_lets_go_of_every_button() {
+    for buttons in [0, RUN_BIT, DUCK_BIT, JUMP_BIT, JUMP_BIT | RUN_BIT | DUCK_BIT] {
+        let mut h = Host::new(&realm(json!([]))).unwrap();
+        let id = guest(&mut h, "k", false);
+        steps(&mut h, 60);
+        // Not at the top of a jump: that would not be half a second any more until they have landed.
+        for seq in 2..500 {
+            h.on_input(id, &write_inputs(&[Input::new(seq, 0.0, -1.0, 0.0, buttons)]));
+            h.step();
+            if seq > 60 && told(&h, id).grounded {
+                break;
+            }
+        }
+        let last = told(&h, id);
+        assert!(last.grounded && last.vel.length() > 2.0 && last.ducked == (buttons & DUCK_BIT != 0));
+        steps(&mut h, 30);
+        let now = told(&h, id);
+        assert!(now.vel == Vector::ZERO && !now.ducked, "buttons {buttons}: {} after half a second", now.vel);
+        let went = (now.pos - last.pos).length();
+        assert!(went < 1.0, "buttons {buttons}: went on for {went} m");
+        for _ in 0..120 {
+            h.step();
+            let then = told(&h, id);
+            assert!(then.grounded && !then.ducked && (then.pos - now.pos).length() < 0.001, "buttons {buttons}");
+        }
+    }
+}
+
+#[test]
+fn a_car_whose_driver_is_not_heard_any_more_rolls_out() {
+    let mut h = Host::new(&realm(json!([{"kind": "car", "pos": [0, 0, 0]}]))).unwrap();
+    let id = guest(&mut h, "k", false);
+    h.on_message(id, USE);
+    for seq in 2..122 {
+        h.on_input(id, &write_inputs(&[Input::new(seq, 0.2, -1.0, 0.0, RUN_BIT)]));
+        h.step();
+    }
+    // One step was still waiting for its turn.
+    steps(&mut h, 1);
+    let speed = |h: &Host| told(h, id).vel.length();
+    let (fast, mut last) = (speed(&h), speed(&h));
+    assert!(fast > 12.0, "only {fast} m/s");
+    let mut stands_after = None;
+    for t in 1..600 {
+        h.step();
+        let now = speed(&h);
+        assert!(now < last + 0.01, "faster again after {t} steps: {now} m/s, just before {last}");
+        assert!(t < 60 || now < fast * 0.6, "still {now} m/s after {t} steps, of {fast}");
+        last = now;
+        if now < 0.01 && stands_after.is_none() {
+            stands_after = Some(t);
+        }
+    }
+    assert!(matches!(stands_after, Some(60..300)), "stands after {stands_after:?} steps");
 }
 
 #[test]

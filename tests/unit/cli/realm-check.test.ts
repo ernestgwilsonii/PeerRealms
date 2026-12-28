@@ -29,7 +29,7 @@ it('a name that no field has is shown in quotes, because a stranger may have wri
 it.each([
   [{ kind: 'box', color: 'red' }, 'color: "red" is read as nothing'],
   [{ kind: 'box', colour: '#ff0000' }, 'colour: "#ff0000" is read as nothing'],
-  [{ kind: 'box', size: [4, 0.03, 4] }, 'size.1: 0.03 is read as 2'],
+  [{ kind: 'box', size: [4, 0.03, 4] }, 'size.1: 0.03 is read as 0.05'],
   [{ kind: 'box', rot: [0, 1e39, 0] }, 'rot.1: 1e+39 is read as nothing'],
   [{ kind: 'box', material: 'marble' }, 'there is no material "marble", so it becomes plaster'],
   [{ kind: 'model', url: 'models/chair.glb' }, 'needs "models/chair.glb", which is not in web/public'],

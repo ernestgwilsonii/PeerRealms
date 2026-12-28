@@ -52,6 +52,16 @@ export class Client {
         return ret !== 0;
     }
     /**
+     * The slots of all cars that you can get into from here, nearest first. Empty while you are in one.
+     * @returns {Uint16Array}
+     */
+    cars_near() {
+        const ret = wasm.client_cars_near(this.__wbg_ptr);
+        var v1 = getArrayU16FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 2, 2);
+        return v1;
+    }
+    /**
      * The parts of the city that never move, as a JSON list of objects.
      * @returns {string}
      */
@@ -182,8 +192,18 @@ export class Client {
         return ret;
     }
     /**
+     * How you stand after the latest step, as bits: 1 on something, 2 ducked, 4 ducked only because
+     * there is no room to get up, 8 swimming, 16 just put here and still holding what you held before.
+     * @returns {number}
+     */
+    stance() {
+        const ret = wasm.client_stance(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * One 60th of a second. `x` and `z` go from -1 to 1, `yaw` is in radians, buttons: 1 jump,
-     * 2 run. Returns the packet for the host, empty until the first snapshot has arrived.
+     * 2 run, 4 duck. Only a host whose welcome message has "duck" in `can` knows the last one.
+     * Returns the packet for the host, empty until the first snapshot has arrived.
      * @param {number} x
      * @param {number} z
      * @param {number} yaw
@@ -530,6 +550,11 @@ function getArrayJsValueFromWasm0(ptr, len) {
     return result;
 }
 
+function getArrayU16FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint16ArrayMemory0().subarray(ptr / 2, ptr / 2 + len);
+}
+
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
@@ -554,6 +579,14 @@ function getFloat32ArrayMemory0() {
 function getStringFromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
+}
+
+let cachedUint16ArrayMemory0 = null;
+function getUint16ArrayMemory0() {
+    if (cachedUint16ArrayMemory0 === null || cachedUint16ArrayMemory0.byteLength === 0) {
+        cachedUint16ArrayMemory0 = new Uint16Array(wasm.memory.buffer);
+    }
+    return cachedUint16ArrayMemory0;
 }
 
 let cachedUint8ArrayMemory0 = null;
@@ -650,6 +683,7 @@ function __wbg_finalize_init(instance, module) {
     wasmModule = module;
     cachedDataViewMemory0 = null;
     cachedFloat32ArrayMemory0 = null;
+    cachedUint16ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

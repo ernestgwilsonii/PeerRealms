@@ -43,7 +43,7 @@ fn a_car_drives_fast_and_the_prediction_holds_on_a_bad_connection() {
 fn you_get_into_the_nearest_car_and_only_from_beside_it() {
     let two = realm(json!([{"kind": "car", "pos": [0, 0, 0]}, {"kind": "car", "pos": [5, 0, 0]}]));
     let world = World::new(Manifest::parse(&two).unwrap(), true);
-    let near = |x: f32, above: f32| world.car_near(Vector::new(x, STAND + above, 0.0));
+    let near = |x: f32, above: f32| world.car_near(&at(Vector::new(x, STAND + above, 0.0)));
     assert_eq!((near(1.8, 0.0), near(3.2, 0.0)), (Some(0), Some(1)), "between the two");
     assert_eq!(near(-4.5, 0.0), None, "too far away");
     assert_eq!(near(0.0, 4.0), None, "from the floor above");
@@ -58,7 +58,9 @@ fn a_car_keeps_its_direction_when_you_get_in_and_when_you_get_out() {
     l.run(120, 0.0, -1.0, 0);
     let to = l.pos();
     assert!(to[0] < from[0] - 10.0 && (to[2] - from[2]).abs() < 0.5, "drove from {from:?} to {to:?}");
+    l.run(240, 0.0, 0.0, JUMP_BIT);
     l.host.on_message(l.id, USE);
+    assert_eq!(told(&l.host, l.id).car, None, "still sits in it");
     let left = heading_of(thing(&mut l.host, 0).rotation());
     assert!((left - FRAC_PI_2).abs() < 0.01, "turned to {left} when its driver got out");
 }
@@ -235,6 +237,27 @@ fn brakes_stop_a_car_sooner_than_letting_go_and_the_hand_brake_makes_it_slide() 
 }
 
 #[test]
+fn a_car_brakes_as_hard_as_the_pedal_is_pressed() {
+    // How much of this speed a car loses in a tenth of a second, times ten. Below zero it goes backwards.
+    let loses = |speed: f32, pedal: f32| {
+        let mut d = Drive::new(json!({"terrain": {"height": 0, "size": 1000}}));
+        d.hold(10, 0.0, 0.0, 0);
+        d.body.vel = ahead(0.0) * speed;
+        d.hold(6, 0.0, pedal * speed.signum(), 0);
+        (speed.abs() - d.body.vel.dot(ahead(0.0)).abs()) * 10.0
+    };
+    for (speed, pedal) in [4.0, -4.0].into_iter().flat_map(|s| [0.2, 0.5, 0.8, 1.0].map(|p| (s, p))) {
+        let (lost, expect) = (loses(speed, pedal), 2.5 + 19.5 * pedal);
+        assert!((lost - expect).abs() < 0.2, "{pedal} of the pedal at {speed} m/s: {lost}, not {expect}");
+    }
+    for speed in [10.0, 20.0, 30.0] {
+        let (lightly, not) = (loses(speed, 0.1), loses(speed, 0.0));
+        assert!(lightly > not - 0.01, "at {speed} m/s a light touch takes {lightly}, and none takes {not}");
+        assert!((loses(speed, 1.0) - 22.0).abs() < 0.1, "{} with all of it, at {speed} m/s", loses(speed, 1.0));
+    }
+}
+
+#[test]
 fn a_car_gets_away_from_a_wall_beside_it_without_swinging_its_tail_into_it() {
     // The wall stands ten centimetres to the right, and they steer to the left.
     let wall = json!({"kind": "box", "pos": [6.1, 2, 0], "size": [10, 4, 100]});
@@ -323,8 +346,8 @@ fn a_car_left_in_mid_air_comes_down_on_its_wheels_and_is_free_to_take() {
     let file = realm(json!([
         {"kind": "car", "pos": [2, 0, 10], "rot": [0, 90, 0]},
         {"kind": "ramp", "pos": [-40, 0.75, 10], "size": [6, 1.5, 10], "rot": [0, 90, 0]}]));
-    // The driver gets out up there, starts again, or their connection drops.
-    for way in ["use", "respawn", "leave"] {
+    // The driver starts again up there, or their connection drops.
+    for way in ["respawn", "leave"] {
         let mut l = Link::new(&file, 0, 0);
         l.host.put(l.id, Vector::new(2.0, 0.0, 8.3));
         enter(&mut l);
@@ -433,4 +456,146 @@ fn a_moving_car_throws_people_aside_and_a_slow_one_does_not() {
     ] {
         assert_eq!(hit(x, z, speed), Vector::ZERO, "{why}");
     }
+}
+
+/// A car somewhere in the hills, and its driver, who has an answer for nothing but the brake.
+fn in_the_hills(terrain: Value, x: f32, z: f32, turn: f32) -> (Host, u16) {
+    let file = json!({"terrain": terrain, "objects": [{"kind": "car", "pos": [0, 0, 0]}]});
+    let mut h = Host::new(&file.to_string()).unwrap();
+    let id = guest(&mut h, "k", false);
+    let there = Vector::new(x, ground_at(&h.world, x, z), z);
+    h.put(id, there);
+    thing(&mut h, 0).set_position(Pose::from_parts(there, Rotation::from_rotation_y(turn)), true);
+    h.on_message(id, &json!({"t": "sit", "car": 0, "seat": 0, "request": 1}).to_string());
+    assert_eq!(told(&h, id).car, Some(0));
+    (h, id)
+}
+/// One step at the wheel. Returns how far the wheels are below the ground under the middle of the car.
+fn drive(h: &mut Host, id: u16, x: f32, z: f32, buttons: u8) -> f32 {
+    let seq = told(h, id).ack + 1;
+    h.on_input(id, &write_inputs(&[Input::new(seq, x, z, 0.0, buttons)]));
+    h.step();
+    let me = told(h, id).pos;
+    ground_at(&h.world, me.x, me.z) - (me.y - STAND)
+}
+/// How high the ground is under the wheels of a car at this place, on average.
+fn under_the_wheels(h: &Host, x: f32, z: f32, turn: f32) -> f32 {
+    let (f, r) = (ahead(turn) * 1.4, ahead(turn - FRAC_PI_2) * 0.95);
+    [f + r, f - r, r - f, -f - r].iter().map(|w| ground_at(&h.world, x + w.x, z + w.z)).sum::<f32>() / 4.0
+}
+/// Stops, waits until the car has come to rest, and gets out.
+fn leaves(h: &mut Host, id: u16) -> bool {
+    for t in 0..1200 {
+        drive(h, id, 0.0, 0.0, JUMP_BIT);
+        let me = told(h, id);
+        let along = me.vel.x.hypot(me.vel.z);
+        assert!(along > 0.5 || me.vel.y < 3.0, "the hill throws a car that stands up with {} m/s", me.vel.y);
+        if t > 60 && me.grounded && along < 0.1 {
+            break;
+        }
+    }
+    h.on_message(id, &json!({"t": "out", "car": 0, "request": 2}).to_string());
+    told(h, id).car.is_none()
+}
+
+#[test]
+fn a_car_climbs_steep_hills_and_does_not_sink_into_them() {
+    // Slopes like in the snow of the example realm, up to 60 degrees and more.
+    let snow = json!({"biome": "snow", "size": 280, "height": 24, "seed": 31, "flat": 20, "water": -100});
+    let (mut climbed, mut shut_in) = (0.0f32, vec![]);
+    for n in 0..16 {
+        let turn = n as f32 * std::f32::consts::TAU / 16.0;
+        let (mut h, id) = in_the_hills(snow.clone(), 0.0, 0.0, turn);
+        drive(&mut h, id, 0.0, 0.0, 0);
+        let steer = (n % 5) as f32 * 0.1 - 0.2;
+        // As fast as it goes, every other one. A cliff must not throw it up.
+        let boost = (n % 2) as u8 * RUN_BIT;
+        let mut before = told(&h, id).pos;
+        for t in 0..400 {
+            let deep = drive(&mut h, id, steer, -1.0, boost);
+            let me = told(&h, id).pos;
+            assert!(deep < 0.7, "way {n}, step {t}: {deep} m of the hill are in the car, at {me}");
+            assert!(me.y - before.y < 0.51, "way {n}, step {t}: leaps from {before} to {me}");
+            climbed = climbed.max((me.y - before.y) / (me.x - before.x).hypot(me.z - before.z).max(0.05));
+            before = me;
+        }
+        if !leaves(&mut h, id) {
+            shut_in.push(told(&h, id).pos);
+        }
+    }
+    assert!(climbed > 1.0, "there are no steep hills here: {climbed}");
+    assert!(shut_in.is_empty(), "no way out at {shut_in:?}");
+}
+
+#[test]
+fn a_parked_car_stands_on_a_steep_slope_with_all_its_wheels() {
+    let snow = json!({"biome": "snow", "size": 280, "height": 24, "seed": 31, "flat": 20, "water": -100});
+    let (h, _) = in_the_hills(snow.clone(), 0.0, 0.0, 0.0);
+    let high = |x: f32, z: f32| ground_at(&h.world, x, z);
+    let mut slopes: Vec<(f32, f32, f32)> = vec![];
+    for (i, k) in (0..160).flat_map(|i| (0..160).map(move |k| (i, k))) {
+        let (x, z) = (i as f32 * 1.5 - 120.0, k as f32 * 1.5 - 120.0);
+        let uneven = |r: f32| {
+            let round = (0..8).map(|n| ahead(n as f32 * FRAC_PI_2 / 2.0) * r).map(|w| high(x + w.x, z + w.z));
+            (round.sum::<f32>() / 8.0 - high(x, z)).abs()
+        };
+        if uneven(1.0) < 0.05 && uneven(1.8) < 0.1 {
+            slopes.push(((high(x + 1.0, z) - high(x - 1.0, z)).hypot(high(x, z + 1.0) - high(x, z - 1.0)) / 2.0, x, z));
+        }
+    }
+    // Cars lean no further than about 40 degrees. On a cliff none stands.
+    slopes.retain(|slope| slope.0 < 1.0);
+    slopes.sort_by(|a, b| b.0.total_cmp(&a.0));
+    assert!(slopes[5].0 > 0.9, "there are no steep and even slopes here: {:?}", &slopes[..6]);
+    for (steep, x, z) in slopes.into_iter().take(6) {
+        for turn in [0.0f32, 0.8, 1.6, 2.4] {
+            let (mut h, id) = in_the_hills(snow.clone(), x, z, turn);
+            (0..60).for_each(|_| _ = drive(&mut h, id, 0.0, 0.0, JUMP_BIT));
+            let me = told(&h, id);
+            let above = me.pos.y - STAND - under_the_wheels(&h, me.pos.x, me.pos.z, me.heading);
+            assert!(above.abs() < 0.1, "{above} m above a slope of {steep}, at {x}, {z}, turned by {turn}");
+        }
+    }
+}
+
+#[test]
+fn a_car_that_is_deep_in_the_ground_comes_up_bit_by_bit() {
+    // As when it falls to the foot of a cliff. In one go, everybody in it would be somewhere else at once.
+    let mut a = Alone::new(json!({"terrain": {"height": 0}, "objects": [{"kind": "car", "pos": [0, 0, 0]}]}));
+    a.body = Body { pos: Vector::new(0.0, STAND - 1.8, 0.0), car: Some(0), ..Default::default() };
+    for step in 0..60 {
+        let before = a.body.pos.y;
+        a.world.step_body(&mut a.body, &Input::new(0, 0.0, 0.0, 0.0, 0));
+        let up = a.body.pos.y - before;
+        assert!(up < 0.51, "{up} m up in step {step}");
+    }
+    assert!((a.body.pos.y - STAND).abs() < 0.05, "it ends up at {}", a.body.pos);
+}
+
+#[test]
+fn on_a_sharp_ridge_a_car_lies_on_its_belly() {
+    // The sharpest crests of these dunes: the middle of a car would be deep in them while its wheels hang.
+    let dunes = json!({"biome": "desert", "size": 320, "height": 15, "seed": 5, "flat": 26, "water": -100});
+    let (h, _) = in_the_hills(dunes.clone(), 0.0, 0.0, 0.0);
+    let mut crests: Vec<(f32, f32, f32, f32)> = vec![];
+    for (i, k) in (0..180).flat_map(|i| (0..180).map(move |k| (i, k))) {
+        let (x, z) = (i as f32 * 1.5 - 135.0, k as f32 * 1.5 - 135.0);
+        for turn in [0.0f32, 0.8, 1.6, 2.4] {
+            crests.push((ground_at(&h.world, x, z) - under_the_wheels(&h, x, z, turn), x, z, turn));
+        }
+    }
+    crests.sort_by(|a, b| b.0.total_cmp(&a.0));
+    assert!(crests[0].0 > 0.6, "there are no sharp crests here: {:?}", crests[0]);
+    let mut slid: Vec<f32> = vec![];
+    for (sharp, x, z, turn) in crests.into_iter().take(12) {
+        let (mut h, id) = in_the_hills(dunes.clone(), x, z, turn);
+        let deep = (0..60).map(|_| drive(&mut h, id, 0.0, 0.0, JUMP_BIT)).last().unwrap();
+        assert!(deep < 0.35, "{deep} m of a crest of {sharp} m are in the car, at {x}, {z}");
+        let me = told(&h, id).pos;
+        slid.push((me.x - x).hypot(me.z - z));
+        assert!(leaves(&mut h, id), "no way out at {x}, {z}");
+    }
+    // Without its belly, every one of these crests would push the car out of itself and down one side.
+    let stays = slid.iter().filter(|far| **far < 0.1).count();
+    assert!(stays > 3, "only {stays} cars stay where they are, the others slide: {slid:.2?}");
 }

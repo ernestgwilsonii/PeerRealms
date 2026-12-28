@@ -98,14 +98,15 @@ fn a_turn_beyond_a_whole_one_is_what_is_left_of_it() {
 }
 
 #[test]
-fn a_side_that_is_missing_or_hair_thin_gets_the_usual_size() {
+fn a_side_that_is_missing_gets_the_usual_size_and_one_that_is_hair_thin_stays_thin() {
     let size = |kind: &str, size: [f32; 3]| {
         open(json!({"objects": [{"kind": kind, "size": size, "url": "models/x.glb"}]})).objects[0].size
     };
     for kind in KINDS {
         assert_eq!(size(kind, [0.0; 3]), default_size(kind), "{kind}");
-        assert_eq!(size(kind, [0.04, -3.0, 0.0]), default_size(kind), "{kind}");
+        assert_eq!(size(kind, [-0.04, -3.0, 0.0]), default_size(kind), "{kind}");
     }
+    assert_eq!(size("box", [40.0, 0.02, 1e-30]), [40.0, 0.05, 0.05]);
     assert_eq!(size("box", [0.0, 0.05, 7.0]), [2.0, 0.05, 7.0]);
     assert_eq!(size("model", [0.0; 3]), [0.0; 3], "a model keeps its own size");
     // What people push about has to stay manageable.

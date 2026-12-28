@@ -1,7 +1,7 @@
 //! Packets: that they arrive as they were sent, and that broken ones do no harm.
 use super::*;
 use crate::net::{REDUNDANCY, SNAPSHOT, Writer, read_inputs};
-use crate::sim::pack_angle;
+use crate::sim::{DUCK_BIT, pack_angle};
 use std::f32::consts::{PI, TAU};
 
 fn input(seq: u32) -> Input {
@@ -31,8 +31,14 @@ fn the_bytes_of_a_packet_stay_the_same() {
     let packet = h.snapshot(id);
     assert_eq!(packet[..9], [2, 3, 2, 0, 0, 1, 0, 0, 0], "kind, tick, last input");
     assert_eq!(packet[9..13], told(&h, id).pos.x.to_le_bytes(), "own place");
-    // Place, speed, on the ground, car, seat, heading, no people, no things.
+    assert_eq!(packet[33], 1, "stands on the ground");
+    // Place, speed, how they stand, car, seat, heading, no people, no things.
     assert_eq!(packet.len(), 9 + 12 + 12 + 1 + 2 + 1 + 4 + 2 + 2);
+
+    h.on_input(id, &write_inputs(&[Input::new(2, 0.0, 0.0, 0.0, DUCK_BIT)]));
+    steps(&mut h, 1);
+    let ducked = h.snapshot(id);
+    assert_eq!((ducked[33], ducked.len()), (3, packet.len()), "ducked, and no longer than before");
 }
 
 #[test]

@@ -731,6 +731,9 @@ test('getting into a car, driving about, and getting out again', async () => {
   expect($('stats').textContent).toMatch(/ · [1-9]\d* km\/h$/)
   expect(gas()).toBe(true)
   key('keyup', 'KeyW')
+  // Nobody jumps out of a car that drives.
+  await hold('Space', 3000)
+  await play(200)
 
   $('use').focus()
   $('use').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))

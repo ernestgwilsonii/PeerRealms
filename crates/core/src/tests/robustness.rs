@@ -73,7 +73,7 @@ fn a_hostile_host_cannot_stop_the_page_with_a_seat_that_no_car_has() {
     for seat in [u8::MAX, 252, SEATS] {
         let mut c = Client::new("{}").unwrap();
         let mut packet = snapshot(1, Vector::Y, Vector::ZERO, 0);
-        // Car and seat come after kind, two numbers, place, speed, and whether something is underfoot.
+        // Car and seat come after kind, two numbers, place, speed, and how they stand.
         packet[34..37].copy_from_slice(&[0, 0, seat]);
         assert!(c.on_snapshot(&packet, 0.0));
         assert_eq!(view(&c, 0.0).doing, 4 + SEATS - 1, "seat {seat}: should sit in the last one");
@@ -381,7 +381,7 @@ fn odd_realms_can_be_played_in() {
         let mut l = Link::new(&file, 1, 10);
         for _ in 0..6 {
             let (x, z) = (d.below(3) as f32 - 1.0, d.below(3) as f32 - 1.0);
-            l.run(12, x, z, d.below(4) as u8);
+            l.run(12, x, z, d.below(8) as u8);
             l.host.on_message(l.id, USE);
         }
         let there = told(&l.host, l.id).pos;
@@ -452,8 +452,9 @@ fn thousands_of_damaged_snapshots_do_a_player_no_harm() {
             let good = l.host.snapshot(l.id);
             let bad = damaged(&mut d, &good);
             l.client.on_snapshot(&bad, l.now());
-            l.run(1, 0.0, -1.0, d.below(4) as u8);
+            l.run(1, 0.0, -1.0, d.below(8) as u8);
             view(&l.client, l.now());
+            assert!(l.client.stance() < 32 && l.client.cars_near().len() < 2);
             assert!(l.client.seconds(l.now()).is_finite() && l.client.car().iter().all(|v| v.is_finite()));
         }
     }
@@ -469,12 +470,15 @@ fn thousands_of_odd_messages_do_a_host_no_harm() {
         // Nobody gets more than twenty messages through at once, so they take turns.
         let id = guest(&mut h, "k", d.one_in(5));
         for _ in 0..20 {
-            let mut msg = match d.below(6) {
+            let mut msg = match d.below(7) {
                 0 => json!({"t": "chat", "text": odd_text(&mut d)}),
                 1 => json!({"t": "emote", "id": d.below(300)}),
                 2 => json!({"t": "remove", "id": format!("n{}", d.below(40))}),
-                3 => json!({"t": d.pick(&["use", "respawn", "", "leave", "welcome"])}),
+                3 => json!({"t": d.pick(&["use", "horn", "respawn", "", "leave", "welcome"])}),
                 4 => odd_value(&mut d, 0),
+                5 => json!({
+                    "t": d.pick(&["sit", "out"]), "car": d.pick(&[0, 1, 2, 900, 65_535, 65_536, -1]),
+                    "seat": d.pick(&[0, 1, 2, 3, 255, 256]), "request": d.below(5)}),
                 _ => json!({"t": "place", "obj": odd_object(&mut d)}),
             };
             if d.one_in(5) {

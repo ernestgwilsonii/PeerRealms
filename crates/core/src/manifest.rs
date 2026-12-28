@@ -249,9 +249,8 @@ impl Object {
         }
         let d = default_size(&self.kind);
         for (s, d) in self.size.iter_mut().zip(d) {
-            if *s < 0.05 {
-                *s = d;
-            }
+            // A line that somebody paints on the floor is thin. It must not become a wall of the usual height.
+            *s = if *s > 0.0 { s.max(0.05) } else { d };
         }
         if matches!(self.kind.as_str(), "crate" | "ball") {
             self.size = self.size.map(|s| s.clamp(0.2, 6.0));

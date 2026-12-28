@@ -20,6 +20,10 @@ export class Client {
      */
     car_near(): boolean;
     /**
+     * The slots of all cars that you can get into from here, nearest first. Empty while you are in one.
+     */
+    cars_near(): Uint16Array;
+    /**
      * The parts of the city that never move, as a JSON list of objects.
      */
     city(): string;
@@ -64,8 +68,14 @@ export class Client {
      */
     seconds(now_ms: number): number;
     /**
+     * How you stand after the latest step, as bits: 1 on something, 2 ducked, 4 ducked only because
+     * there is no room to get up, 8 swimming, 16 just put here and still holding what you held before.
+     */
+    stance(): number;
+    /**
      * One 60th of a second. `x` and `z` go from -1 to 1, `yaw` is in radians, buttons: 1 jump,
-     * 2 run. Returns the packet for the host, empty until the first snapshot has arrived.
+     * 2 run, 4 duck. Only a host whose welcome message has "duck" in `can` knows the last one.
+     * Returns the packet for the host, empty until the first snapshot has arrived.
      */
     step(x: number, z: number, yaw: number, buttons: number): Uint8Array;
     /**
@@ -172,6 +182,7 @@ export interface InitOutput {
     readonly client_add: (a: number, b: number, c: number) => [number, number];
     readonly client_car: (a: number) => [number, number];
     readonly client_car_near: (a: number) => number;
+    readonly client_cars_near: (a: number) => [number, number];
     readonly client_city: (a: number) => [number, number];
     readonly client_corrections: (a: number) => number;
     readonly client_emote: (a: number, b: number) => void;
@@ -183,6 +194,7 @@ export interface InitOutput {
     readonly client_realm: (a: number) => [number, number];
     readonly client_remove: (a: number, b: number, c: number) => void;
     readonly client_seconds: (a: number, b: number) => number;
+    readonly client_stance: (a: number) => number;
     readonly client_step: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly client_view: (a: number, b: number, c: number) => [number, number];
     readonly host_drain: (a: number) => [number, number];

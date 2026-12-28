@@ -68,7 +68,8 @@ impl Client {
         self.0.world.manifest.public_json()
     }
     /// One 60th of a second. `x` and `z` go from -1 to 1, `yaw` is in radians, buttons: 1 jump,
-    /// 2 run. Returns the packet for the host, empty until the first snapshot has arrived.
+    /// 2 run, 4 duck. Only a host whose welcome message has "duck" in `can` knows the last one.
+    /// Returns the packet for the host, empty until the first snapshot has arrived.
     pub fn step(&mut self, x: f32, z: f32, yaw: f32, buttons: u8) -> Vec<u8> {
         self.0.step(x, z, yaw, buttons)
     }
@@ -124,6 +125,15 @@ impl Client {
     /// True when you are close enough to a car to get in.
     pub fn car_near(&self) -> bool {
         self.0.car_near()
+    }
+    /// The slots of all cars that you can get into from here, nearest first. Empty while you are in one.
+    pub fn cars_near(&self) -> Vec<u16> {
+        self.0.cars_near()
+    }
+    /// How you stand after the latest step, as bits: 1 on something, 2 ducked, 4 ducked only because
+    /// there is no room to get up, 8 swimming, 16 just put here and still holding what you held before.
+    pub fn stance(&self) -> u8 {
+        self.0.stance()
     }
     /// Seconds on the host's clock for what is on screen now.
     pub fn seconds(&self, now_ms: f64) -> f64 {

@@ -3,11 +3,13 @@
 mod cars;
 mod city;
 mod client;
+mod ducking;
 mod host;
 mod manifest;
 mod movement;
 mod net;
 mod robustness;
+mod seats;
 mod traffic;
 
 use crate::client::Client;
@@ -15,7 +17,7 @@ use crate::host::Host;
 use crate::manifest::Manifest;
 use crate::net::{Reader, write_inputs};
 use crate::sim::{Body, Input, STAND, World, unpack_angle};
-use rapier3d::prelude::{RigidBody, Rotation, Vector};
+use rapier3d::prelude::{Ray, RigidBody, Rotation, Vector};
 use serde_json::{Value, json};
 
 /// A flat realm with these objects in it.
@@ -50,6 +52,19 @@ fn thing(h: &mut Host, slot: u16) -> &mut RigidBody {
     &mut h.world.physics.bodies[body]
 }
 
+/// Somebody who stands here, and does nothing.
+fn at(pos: Vector) -> Body {
+    Body { pos, ..Default::default() }
+}
+
+/// How high the ground itself is here, whatever else lies on it.
+fn ground_at(world: &World, x: f32, z: f32) -> f32 {
+    let ground = &world.physics.colliders[world.ground];
+    // A little to the side, because a ray right along the grid can slip through.
+    let down = Ray::new(Vector::new(x + 0.003, 500.0, z + 0.001), -Vector::Y);
+    500.0 - ground.shape().cast_ray(ground.position(), &down, 1000.0, true).expect("there is no ground")
+}
+
 /// What the host has to say, and to whom. None is everyone.
 fn said(h: &mut Host) -> Vec<(Option<u16>, Value)> {
     h.drain().into_iter().map(|o| (o.to, serde_json::from_str(&o.json).unwrap())).collect()
@@ -62,6 +77,7 @@ struct Snapshot {
     pos: Vector,
     vel: Vector,
     grounded: bool,
+    ducked: bool,
     car: Option<u16>,
     seat: u8,
     heading: f32,
@@ -85,12 +101,14 @@ fn told(h: &Host, id: u16) -> Snapshot {
 }
 
 fn read_snapshot(r: &mut Reader) -> Option<Snapshot> {
+    let (tick, ack, pos, vel, flags) = (r.u32()?, r.u32()?, r.vec()?, r.vec()?, r.u8()?);
     let mut s = Snapshot {
-        tick: r.u32()?,
-        ack: r.u32()?,
-        pos: r.vec()?,
-        vel: r.vec()?,
-        grounded: r.u8()? != 0,
+        tick,
+        ack,
+        pos,
+        vel,
+        grounded: flags & 1 != 0,
+        ducked: flags & 2 != 0,
         car: Some(r.u16()?).filter(|c| *c != u16::MAX),
         seat: r.u8()?,
         heading: r.f32()?,

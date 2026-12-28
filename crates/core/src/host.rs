@@ -6,7 +6,7 @@ use crate::net::{SNAPSHOT, Writer, read_inputs};
 use crate::sim::{Body, DT, Emote, Input, STAND, World, built_at, pack_angle};
 use crate::traffic::Traffic;
 use rapier3d::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -19,6 +19,10 @@ const ORB_RESPAWN: u32 = 60 * 8;
 const ORB_REACH: f32 = 1.3;
 /// A car stays where it was left as long as somebody is this near, in metres.
 const CAR_COMPANY: f32 = 25.0;
+/// Nobody gets into a car or out of it, or changes its driver, while it is faster than this, in metres per second.
+const STEP_OUT_SPEED: f32 = 3.0;
+/// Ticks before the same car can sound its horn again.
+const HORN_EVERY: u32 = 18;
 /// What moves further away than this is told less often, in metres.
 const FAR: f32 = 130.0;
 /// How far away people can build, in metres.
@@ -47,6 +51,9 @@ const WAITING: usize = 30;
 const AHEAD: u32 = 600;
 const SILENCE: u32 = 60;
 
+/// So many of them are remembered, in case somebody asks again.
+const ANSWERS: usize = 8;
+
 struct Player {
     /// The fingerprint of their key. What they build is marked with it.
     mark: String,
@@ -58,9 +65,9 @@ struct Player {
     color: String,
     look: String,
     body: Body,
-    yaw: i16,
+    /// Their latest step that has been done, and those that wait for their turn.
+    last: Input,
     queue: VecDeque<Input>,
-    ack: u32,
     /// Simulation steps this player may still use; stops speed hacks.
     budget: f32,
     /// Ticks since the last step came.
@@ -69,6 +76,24 @@ struct Player {
     score: u32,
     /// Allowance for reliable messages; stops floods.
     chatter: f32,
+    /// The numbers of their latest requests about seats, and what came of them.
+    answered: VecDeque<(u32, Result<(), Refusal>)>,
+}
+
+/// Why somebody does not get into a car, or not out of it.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Refusal {
+    /// Somebody else has this seat.
+    Taken,
+    /// The car is out of reach.
+    Far,
+    /// It is too fast.
+    Moving,
+    /// There is no room to get out.
+    Blocked,
+    /// There is no such car or seat, or they are in another car.
+    Gone,
 }
 
 /// A reliable message to deliver. `to: None` means everyone.
@@ -93,6 +118,8 @@ pub struct Host {
     orbs: HashMap<String, u32>,
     /// Cars that are not where they were parked, and for how many seconds nobody has been near them.
     strays: HashMap<u16, u32>,
+    /// When each car last sounded its horn.
+    horns: HashMap<u16, u32>,
     outbox: Vec<Outgoing>,
     /// True once something worth saving has changed. Whoever saves it sets it back.
     pub dirty: bool,
@@ -114,8 +141,20 @@ enum FromClient {
         id: String,
     },
     Respawn,
-    /// Get into the nearest car, or out of this one.
+    /// Get into the nearest car, or out of this one. Older pages know nothing else.
     Use,
+    /// I want to be in this seat of this car.
+    Sit {
+        car: u16,
+        seat: u8,
+        request: u32,
+    },
+    /// I want to be out of this car.
+    Out {
+        car: u16,
+        request: u32,
+    },
+    Horn,
 }
 
 impl Host {
@@ -131,6 +170,7 @@ impl Host {
             next_object: 1,
             orbs: HashMap::new(),
             strays: HashMap::new(),
+            horns: HashMap::new(),
             outbox: vec![],
             dirty: false,
         })
@@ -170,14 +210,14 @@ impl Host {
                 color,
                 look,
                 body,
-                yaw: 0,
+                last: Input::default(),
                 queue: VecDeque::new(),
-                ack: 0,
                 budget: 10.0,
                 idle: 0,
                 emote: Emote::default(),
                 score: 0,
                 chatter: 20.0,
+                answered: VecDeque::new(),
             },
         );
         let down: Vec<&String> = self.orbs.keys().collect();
@@ -186,6 +226,8 @@ impl Host {
             "realm": serde_json::from_str::<Value>(&self.world.manifest.public_json()).unwrap_or_default(),
             "players": self.players.iter().filter(|(i, p)| p.here || **i == id).map(|(i, p)| p.info(*i)).collect::<Vec<_>>(),
             "orbsDown": down, "canBuild": self.may_build(id),
+            // What older hosts do not understand. A page asks nothing of them that is not in here.
+            "can": ["duck", "seats", "horn"],
         });
         self.send(Some(id), welcome);
         Some(id)
@@ -235,7 +277,7 @@ impl Host {
         p.here |= arrived;
         let info = p.info(id);
         for i in inputs {
-            let last = p.queue.back().map_or(p.ack, |q| q.seq);
+            let last = p.latest().seq;
             if i.seq > last && (i.seq - last < AHEAD || p.idle > SILENCE) && p.queue.len() < WAITING {
                 p.queue.push_back(i);
             }
@@ -266,41 +308,129 @@ impl Host {
             FromClient::Emote { id: e } => p.emote = Emote::new(e),
             FromClient::Respawn => {
                 self.park(id);
-                let p = self.players.get_mut(&id).unwrap();
-                p.body = Body { pos: self.world.spawn_point(id as u32), ..Default::default() };
+                let pos = self.world.spawn_point(id as u32);
+                self.players.get_mut(&id).unwrap().starts(Body { pos, ..Default::default() });
             }
             FromClient::Use => self.use_car(id),
+            FromClient::Sit { car, seat, request } => self.answer(id, request, |h| h.sit(id, car, seat)),
+            FromClient::Out { car, request } => self.answer(id, request, |h| h.get_out(id, car)),
+            FromClient::Horn => self.horn(id),
             FromClient::Place { obj } => self.place(id, *obj),
             FromClient::Remove { id: oid } => self.remove(id, &oid),
         }
     }
 
-    fn use_car(&mut self, id: u16) {
-        let mut body = self.players[&id].body;
-        if body.car.is_some() {
-            self.park(id);
-            self.world.leave_car(&mut body);
-        } else {
-            let Some(slot) = self.world.car_near(body.pos) else { return };
-            if self.traffic.of(slot).is_some_and(|d| !d.away && d.v > 4.0) {
-                return self.send(Some(id), json!({"t": "note", "text": "Wait until it stops"}));
+    /// Does what somebody asks for, and says how that went. Whoever asks again with the same number, because the
+    /// answer is late, gets the same answer, and nothing happens twice.
+    fn answer(&mut self, id: u16, request: u32, act: impl FnOnce(&mut Self) -> Result<(), Refusal>) {
+        let before = self.players[&id].answered.iter().find(|(n, _)| *n == request).map(|(_, went)| *went);
+        let went = before.unwrap_or_else(|| {
+            let went = act(self);
+            let answered = &mut self.players.get_mut(&id).unwrap().answered;
+            answered.push_back((request, went));
+            if answered.len() > ANSWERS {
+                answered.pop_front();
             }
-            let taken = |seat| self.players.values().any(|p| p.body.car == Some(slot) && p.body.seat == seat);
-            let Some(seat) = (0..SEATS).find(|s| !taken(*s)) else {
-                return self.send(Some(id), json!({"t": "note", "text": "This car is full"}));
-            };
-            self.traffic.take(slot);
-            let at = self.world.physics.bodies[self.world.car_body(slot).unwrap()].position();
-            body = Body {
-                pos: at.translation + Vector::new(0.0, STAND, 0.0),
-                heading: heading_of(&at.rotation),
-                car: Some(slot),
-                seat,
-                grounded: true,
-                ..Default::default()
-            };
+            went
+        });
+        let mut answer = json!({"t": "answer", "request": request, "ok": went.is_ok()});
+        if let Err(why) = went {
+            answer["why"] = json!(why);
         }
-        self.players.get_mut(&id).unwrap().body = body;
+        self.send(Some(id), answer);
+    }
+
+    fn use_car(&mut self, id: u16) {
+        let body = self.players[&id].body;
+        let refused = if let Some(slot) = body.car {
+            match self.get_out(id, slot) {
+                Err(Refusal::Moving) => "Slow down to get out",
+                Err(Refusal::Blocked) => "No room to get out here",
+                _ => return,
+            }
+        } else {
+            let Some(slot) = self.world.car_near(&body) else { return };
+            match (0..SEATS).find(|seat| !self.taken(slot, *seat)).map(|seat| self.sit(id, slot, seat)) {
+                None => "This car is full",
+                Some(Err(Refusal::Moving)) => "Wait until it stops",
+                _ => return,
+            }
+        };
+        self.send(Some(id), json!({"t": "note", "text": refused}));
+    }
+
+    fn taken(&self, slot: u16, seat: u8) -> bool {
+        self.players.values().any(|p| p.body.car == Some(slot) && p.body.seat == seat)
+    }
+
+    /// How fast this car is, in metres per second. Without a driver it stands.
+    fn speed_of(&self, slot: u16) -> f32 {
+        if let Some(d) = self.traffic.of(slot).filter(|d| !d.away) {
+            return d.v;
+        }
+        let driver = self.players.values().find(|p| p.body.car == Some(slot) && p.body.seat == 0);
+        driver.map_or(0.0, |p| p.body.vel.length())
+    }
+
+    /// Puts somebody into this seat, from outside or from another seat of the same car.
+    fn sit(&mut self, id: u16, slot: u16, seat: u8) -> Result<(), Refusal> {
+        let me = self.players[&id].body;
+        let car = self.world.car_body(slot).filter(|_| seat < SEATS && me.car.is_none_or(|c| c == slot));
+        let car = car.ok_or(Refusal::Gone)?;
+        if me.car.is_some() && me.seat == seat {
+            return Ok(());
+        }
+        if me.car.is_none() && !self.world.cars_near(&me).contains(&slot) {
+            return Err(Refusal::Far);
+        }
+        if self.taken(slot, seat) {
+            return Err(Refusal::Taken);
+        }
+        // Passengers can change places at any speed.
+        let rides_on = me.car.is_some() && me.seat > 0 && seat > 0;
+        if !rides_on && self.speed_of(slot) > STEP_OUT_SPEED {
+            return Err(Refusal::Moving);
+        }
+        self.park(id);
+        self.traffic.take(slot);
+        let at = self.world.physics.bodies[car].position();
+        self.players.get_mut(&id).unwrap().starts(Body {
+            pos: at.translation + Vector::new(0.0, STAND, 0.0),
+            heading: heading_of(&at.rotation),
+            car: Some(slot),
+            seat,
+            grounded: true,
+            ..Default::default()
+        });
+        Ok(())
+    }
+
+    /// Lets somebody out of this car, where there is room beside it.
+    fn get_out(&mut self, id: u16, slot: u16) -> Result<(), Refusal> {
+        let me = self.players[&id].body;
+        if self.world.car_body(slot).is_none() || me.car.is_some_and(|c| c != slot) {
+            return Err(Refusal::Gone);
+        }
+        if me.car.is_none() {
+            return Ok(());
+        }
+        if self.speed_of(slot) > STEP_OUT_SPEED {
+            return Err(Refusal::Moving);
+        }
+        let pos = self.world.way_out(&me).ok_or(Refusal::Blocked)?;
+        self.park(id);
+        self.players.get_mut(&id).unwrap().starts(Body { pos, ..Default::default() });
+        Ok(())
+    }
+
+    fn horn(&mut self, id: u16) {
+        let b = self.players[&id].body;
+        let (Some(car), 0) = (b.car, b.seat) else { return };
+        if self.horns.get(&car).is_some_and(|at| self.tick - at < HORN_EVERY) {
+            return;
+        }
+        self.horns.insert(car, self.tick);
+        self.send(None, json!({"t": "horn", "car": car}));
     }
 
     /// A car whose driver goes away stays where it is, wheels on the ground.
@@ -438,7 +568,9 @@ impl Host {
         let slot = o.net;
         if o.kind == "car" {
             for p in self.players.values_mut().filter(|p| p.body.car.is_some() && p.body.car == slot) {
-                self.world.leave_car(&mut p.body);
+                let mut body = p.body;
+                self.world.leave_car(&mut body);
+                p.starts(body);
             }
         }
         self.world.remove(oid);
@@ -461,14 +593,14 @@ impl Host {
                 if let Some(i) = p.queue.pop_front() {
                     p.budget -= 1.0;
                     p.idle = 0;
-                    p.ack = i.seq;
-                    p.yaw = i.yaw;
+                    p.last = i;
+                    let i = p.body.heed(&i);
                     p.emote.step(&i);
                     self.world.step_body(&mut p.body, &i);
                 } else {
                     // Connection stalled: let them fall and coast to a stop.
                     p.idle += 1;
-                    let still = Input { yaw: p.yaw, ..Default::default() };
+                    let still = Input { yaw: p.last.yaw, ..Default::default() };
                     p.emote.step(&still);
                     if p.idle > 15 {
                         self.world.step_body(&mut p.body, &still);
@@ -569,10 +701,10 @@ impl Host {
         let mut w = Writer(Vec::with_capacity(64 + self.players.len() * 17));
         w.u8(SNAPSHOT);
         w.u32(self.tick);
-        w.u32(me.ack);
+        w.u32(me.last.seq);
         w.vec(me.body.pos);
         w.vec(me.body.vel);
-        w.u8(me.body.grounded as u8);
+        w.u8(me.body.grounded as u8 | (me.body.ducked as u8) << 1 | me.body.stale << 2);
         w.u16(me.body.car.unwrap_or(u16::MAX));
         w.u8(me.body.seat);
         w.f32(me.body.heading);
@@ -581,7 +713,7 @@ impl Host {
         for (pid, p) in others() {
             w.u16(*pid);
             w.vec(p.body.pos);
-            w.i16(if p.body.car.is_some() { pack_angle(p.body.heading) } else { p.yaw });
+            w.i16(if p.body.car.is_some() { pack_angle(p.body.heading) } else { p.last.yaw });
             w.u8(p.body.animation(&p.emote));
         }
         // Moving things, plus a slow rotation through resting ones so late
@@ -624,6 +756,21 @@ impl Host {
 }
 
 impl Player {
+    /// The latest step that we have from them.
+    fn latest(&self) -> Input {
+        *self.queue.back().unwrap_or(&self.last)
+    }
+
+    /// From now on they are somewhere else. What they hold does nothing there until they let go of it, and neither do
+    /// the steps that still wait: they are from before.
+    fn starts(&mut self, body: Body) {
+        let now = self.latest();
+        for i in &mut self.queue {
+            *i = Input { seq: i.seq, yaw: i.yaw, ..now };
+        }
+        self.body = Body { stale: now.held(), ..body };
+    }
+
     fn info(&self, id: u16) -> Value {
         json!({"id": id, "name": self.name, "color": self.color, "look": self.look, "score": self.score})
     }

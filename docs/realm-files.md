@@ -17,9 +17,9 @@ terminal says what is wrong. (`npm start` on a computer without Rust has no serv
 reload the page.)
 
 Everything in a file is optional: what is missing gets its default. A number outside its limits is moved to
-the nearest one, but a side of an object gets its default when it is below 0.05 m, and the measures of a city when they
-are 0 or less. A word that is not known is replaced or left out. The game says nothing about any of this. The next command
-does, and it also finds what is buried, hangs in the air or leads nowhere:
+the nearest one, but a side of an object and the measures of a city get their default when they are 0 or less. A word
+that is not known is replaced or left out. The game says nothing about any of this. The next command does, and it also
+finds what is buried, hangs in the air or leads nowhere:
 
 ```bash
 npm run realms -- check my-realm
@@ -64,9 +64,9 @@ These mistakes stop a file from opening:
 - New arrivals look towards negative `z`. With no rotation, a car faces that way too, and a ramp has its
   high end there.
 - `rot` is `[x, y, z]`. To turn something on the spot, change the middle number.
-- People are 1.7 m tall and jump 1.5 m high. They get up steps of 0.5 m, and up a whole flight of them if each is at
-  least 0.3 m deep. They walk up slopes of 35 degrees and run up slopes of 40. Cars get over kerbs of 0.35 m and up
-  slopes of 40 degrees.
+- People are 1.7 m tall, 1 m when they duck, and jump 1.5 m high. They get up steps of 0.5 m, and up a whole flight of
+  them if each is at least 0.3 m deep. They walk up slopes of 35 degrees and run up slopes of 40. Cars get over kerbs of
+  0.35 m and up slopes of 40 degrees.
 
 ## The Realm itself
 

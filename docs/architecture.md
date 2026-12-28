@@ -52,7 +52,8 @@ Host goes on running even when its owner has walked into another Realm (`running
 2. The Client moves you at once, with the very code the Host will use, and sends the input. Each packet
    repeats the last ten inputs, so a lost packet costs nothing.
 3. The Host queues what arrives and plays one input for each step. A player gets sixty steps a second and a
-   small reserve, so sending faster does not make anyone run faster.
+   small reserve, so sending faster does not make anyone run faster. When nothing has come from somebody for a
+   quarter of a second, they let go of everything: people stop, stand up and no longer jump, and a car rolls out.
 4. After every third step the Host sends each player a snapshot: that player's exact state and the last
    input it has processed, everyone else's position, and whatever moved.
 5. The Client goes back to the state in the snapshot and replays the inputs the Host had not seen yet. Nearly
@@ -97,23 +98,53 @@ JSON, on the channel that always arrives. `t` says which one it is.
 | `emote` `id`                       | A gesture: 0 wave, 1 dance, 2 cheer, 3 yes, 4 no, 5 clap     |
 | `place` `obj`                      | Build something ([limits](realm-files.md#who-may-build))     |
 | `remove` `id`                      | Take something away                                          |
-| `use`                              | Get into the nearest car, or out of this one                 |
-| `respawn`                          | Back to the start                                            |
+| `sit` `car` `seat` `request`       | I want to be in this seat of this car                        |
+| `out` `car` `request`              | I want to be out of this car                                 |
+| `horn`                             | Sound the horn: whoever drives, every 0.3 seconds at most    |
+| `use`                              | Into the nearest car, or out of this one, for older pages    |
+| `respawn`                          | Back to the start, also out of a car that is shut in         |
 | `ping` `at`                        | Answered with `pong` and the same `at`, to measure the delay |
 
 | From the Host                                                       | Meaning                                        |
 | ------------------------------------------------------------------- | ---------------------------------------------- |
-| `welcome` `id` `tick` `realm` `players` `orbsDown` `canBuild`       | You are in, and this is the Realm              |
+| `welcome` `id` `tick` `realm` `players` `orbsDown` `canBuild` `can` | You are in, and this is the Realm              |
 | `join` `p`, `leave` `id`                                            | Somebody came or went                          |
 | `chat` `id` `text`                                                  | Somebody said something                        |
 | `add` `obj`, `del` `id`                                             | Something was built or taken away              |
 | `orb` `id` `up` `by` `score`                                        | An orb was collected or has returned           |
+| `answer` `request` `ok` `why`                                       | What came of `sit` or `out`                    |
+| `horn` `car`                                                        | The horn of this car, for everybody            |
 | `note` `text`                                                       | A short remark for one player                  |
 | `reload`                                                            | The Realm has changed: connect again           |
 | `bye` `text`                                                        | The Realm is full or closing                   |
 
 `ping`, `pong`, `reload` and `bye` belong to the connection, like the hello of a visitor. The core never sees them:
 `web/src/net/host-runner.ts` and `crates/server` each handle them.
+
+**Cars.** `car` is the number of the car among the things that move, its slot in the snapshots. Seat 0 drives, 1 and 2
+ride along. `sit` and `out` say what somebody wants, not what is to change, so asking twice does no harm: whoever has it
+already hears yes. `request` is a whole number from 0 to 4,294,967,295 that the page chooses, a new one for every new
+wish. The answer has the same one. Whoever asks again with one of their last 8 numbers gets the same answer again, while
+nothing happens. No answer comes to what the Host cannot read, or when somebody sends more than 10 messages a second for a
+while. When `ok` is false, `why` is one of these:
+
+- `gone`: there is no such car or seat, or they are in another car
+- `far`: the car is out of reach, which is 3.8 m to the side and 2.5 m up or down, or behind a wall
+- `taken`: somebody else has this seat
+- `moving`: the car is faster than 3 m/s. Only passengers can change places then
+- `blocked`: there is no room to get out. They need a place to stand beside the car, behind or in front of it, with no
+  wall in between, and ground or water at most 2.5 m below the wheels. On a hillside it may be up to 1.45 m above them
+
+When a car is taken away, its people get out in any case, if need be through the roof.
+
+**What they still hold.** Whoever gets a seat, gets out or goes back to the start may be holding a key that was meant for the
+place before: running would be gas, and the brake a jump. So the Host notes what they hold at that moment and leaves it out
+until they have let go of it once (`Body::heed` in `sim.rs`). Only ducking goes on. The snapshot says what is left out, so
+that the Client of the player does the same.
+
+**Old and new.** `can` in the welcome lists what the first Hosts did not understand: `duck` (a button), `seats` (`sit`
+and `out`) and `horn`. A page must not send what its Host does not list. An older Host ignores the button for ducking,
+for example, so it would go on at full speed with somebody who is slow on their own screen.
 
 Someone who is connected but has not sent any input yet is not in the Realm. That lets a PeerGate connect ahead of
 time without showing a stranger standing at the entrance.
@@ -126,14 +157,20 @@ written in `host.rs` and read in `client.rs`.
 | Input packet              | Bytes                                                                     |
 | ------------------------- | ------------------------------------------------------------------------- |
 | kind = 1, count           | 1, 1                                                                      |
-| for each input            | number 4, x 1, z 1, direction 2, buttons 1 (1 jump, 2 run)                |
+| for each input            | number 4, x 1, z 1, direction 2, buttons 1 (1 jump, 2 run, 4 duck)        |
 
 | Snapshot                  | Bytes                                                                     |
 | ------------------------- | ------------------------------------------------------------------------- |
 | kind = 2, tick, last input | 1, 4, 4                                                                  |
-| you                       | position 12, velocity 12, on the ground 1, car 2, seat 1, heading 4       |
+| you                       | position 12, velocity 12, flags 1, car 2, seat 1, heading 4               |
 | other players: count      | 2, then for each: id 2, position 12, direction 2, animation 1             |
 | moving things: count      | 2, then for each: slot 2, position 12, rotation 8                         |
+
+The flags are 1 on the ground and 2 ducked, and for what they still hold from before 4 jump, 8 run and 32 the direction. The
+position of a person is 85 cm above their feet, also while they duck.
+The animation says what they are doing: 0 stands, 1 walks, 2 runs, 3 is in the air, 4 to 6 sits in that seat of a car, 7
+is ducked and still, 8 is ducked and moves, and from 10 on a gesture. A page shows a number that it does not know as
+standing.
 
 Things at rest are sent in turn, a tenth of them each time, so a lost packet or a late arrival always
 sorts itself out.
@@ -172,7 +209,7 @@ A Realm, its Host and its visitors may all be strangers.
 | What comes in                              | Who checks it                                                                                      |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | A Realm file, and every object built later | `manifest.rs`: sizes, counts, names, colours, and where models and PeerGates may point             |
-| A visitor's messages and movement          | `host.rs` and `net.rs`: lengths, how often, how far, whether they may build, and what and where    |
+| A visitor's messages and movement          | `host.rs` and `net.rs`: lengths, how often, how far, whether they may build, what and where, and whether a seat is free and the car slow enough |
 | A Host's snapshots                         | `net.rs`: every length, and every number. NaN and infinity end the packet, and a place or speed beyond 10,000 is cut down to that |
 | A Host's messages                          | `web/src/game/messages.ts`: names, colours, lengths. Realms and objects go through `manifest.rs` again |
 | Text from others                           | `text` in `manifest.rs` drops what nobody sees or what turns words around. The page only ever shows it as text, never as HTML |
