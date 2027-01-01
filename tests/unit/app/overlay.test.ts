@@ -10,6 +10,7 @@ import { Overlay } from '../../../web/src/app/overlay.ts'
 import { common } from '../../../web/src/input/actions.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
 import { overlap, type Rect, type Side, type Slot } from '../../../web/src/input/layout.ts'
+import type { Moves } from '../../../web/src/input/settings.ts'
 import { eachWithANewPage, screen } from '../input/setup.ts'
 import { openPage, walking } from './setup.ts'
 
@@ -54,8 +55,13 @@ function turn(width: number, height: number, covered = '0') {
   $('safe').style.padding = covered
   dispatchEvent(new Event('resize'))
 }
-const wish = (side: Side, oneThumb = false) =>
-  controls.preferences.change({ oneThumb, side: { upright: side, sideways: side } })
+/** The stick is on this side. With `moves`, one hand does everything, and gets about like this. */
+const wish = (side: Side, moves?: Moves) =>
+  controls.preferences.change({
+    side: { upright: side, sideways: side },
+    hands: moves ? 'one' : 'two',
+    one: { ...controls.preferences.now.one, hand: side, moves: moves ?? 'stick' },
+  })
 
 beforeEach(() => {
   openPage()
@@ -214,16 +220,93 @@ describe('a button', () => {
   })
 })
 
-it('the style sheet knows when everything is there for one thumb', () => {
-  const forOne = (slots = places) => {
-    draw(buttons, slots)
-    return $('hud').classList.contains('one-thumb')
-  }
-  expect(forOne()).toBe(false)
-  wish('left', true)
-  expect([forOne(), forOne([]), forOne()]).toEqual([true, false, true])
-  turn(844, 390)
-  expect(forOne()).toBe(false)
+describe('for a single hand', () => {
+  it('the style sheet knows that everything is on one side, whichever way the phone is held', () => {
+    const forOne = (slots = places) => {
+      draw(buttons, slots)
+      return $('hud').classList.contains('alone')
+    }
+    expect(forOne()).toBe(false)
+    wish('left', 'stick')
+    expect([forOne(), forOne([]), forOne()]).toEqual([true, false, true])
+    turn(844, 390)
+    expect(forOne()).toBe(true)
+    wish('left')
+    expect(forOne()).toBe(false)
+  })
+
+  it('the crosshair and passing words go to where no button is, and back again for everybody else', () => {
+    const where = () => {
+      draw()
+      const all = ['middle-x', 'middle-y', 'words-x', 'words-y', 'words-w', 'middle-w']
+      return all.map(name => $('hud').style.getPropertyValue(`--${name}`))
+    }
+    // The middle of the screen, as the style sheet has it.
+    const usual = ['', '', '', '', '', '']
+    expect(where()).toEqual(usual)
+    wish('right', 'stick')
+    draw()
+    const { middle, words } = controls.layout
+    expect(middle.y).toBeLessThan(screen.height / 2 - 40)
+    const px = [middle.x, middle.y, words!.x, words!.y, words!.w].map(v => `${v}px`)
+    expect(where()).toEqual([...px, ''])
+    draw(buttons, [])
+    expect($('hud').style.cssText).not.toMatch(/middle|words/)
+    expect(where()).not.toEqual(usual)
+    // Held sideways, the buttons are beside it, and nothing may run behind them.
+    turn(844, 390)
+    expect(where()[5]).toBe(`${controls.layout.narrow}px`)
+    wish('left')
+    expect(where()).toEqual(usual)
+  })
+
+  it('bigger buttons have bigger letters', () => {
+    const larger = (size: number, moves?: Moves) => {
+      wish('left', moves)
+      const { one } = controls.preferences.now
+      controls.preferences.change({ size, one: { ...one, size } })
+      draw()
+      return $('hud').style.getPropertyValue('--larger')
+    }
+    // On this screen there is no room for one and a half.
+    expect([1, 1.5, 2].map(size => larger(size, 'stick'))).toEqual(['', '1.27', '1.60'])
+    // With two hands they stay as they are, and the words are made to fit.
+    expect(larger(1.5)).toBe('')
+  })
+
+  it.each<[Moves | undefined, boolean, boolean]>([
+    [undefined, true, true],
+    [undefined, false, false],
+    ['stick', true, true],
+    ['stick', false, false],
+    ['arrows', true, false],
+    ['tap', true, false],
+  ])('there is a stick only where it does something: %s, walks: %s', (moves, walks, there) => {
+    wish('right', moves)
+    overlay.draw(places, buttons, () => '', walks)
+    expect($('stick').hidden).toBe(!there)
+  })
+
+  it('an arrow is a triangle for eyes and a word for screen readers, and Stop is a word for both', () => {
+    wish('right', 'arrows')
+    const slots = placesFor({ context: 'foot', can: () => true, alone: 'arrows', edgeSprint: true })
+    draw({ behind: { does: 'back', text: '', label: 'Step back' } }, slots)
+    const words = () => [
+      ...visible(button('behind')).map(e => e.textContent),
+      button('behind').getAttribute('aria-label'),
+    ]
+    expect(words()).toEqual(['Step back'])
+    draw({ behind: { does: 'back', text: 'Stop' } }, slots)
+    expect(words()).toEqual(['Stop', null])
+  })
+})
+
+it('a keyboard and a switch go through the buttons from the top down, and end with what acts', () => {
+  const all = [...$('pads').children].map(b => (b as HTMLElement).dataset.slot)
+  expect(new Set(all).size).toBe(all.length)
+  const inOrder = (...some: Slot[]) => expect(all.filter(slot => some.includes(slot as Slot))).toEqual(some)
+  inOrder('menu', 'more', 'previous', 'item', 'next', 'interact', 'jump', 'main')
+  inOrder('piece', 'interact', 'exit', 'ahead', 'toLeft', 'toRight', 'behind', 'auto', 'look', 'jump', 'main')
 })
 
 it('everything goes back to the style sheet when somebody takes the mouse, and to its place at the next touch', () => {
@@ -284,25 +367,25 @@ describe('the words and the map', () => {
     const upright = height > width
     const faults: string[] = []
     for (const covered of ['0', upright ? '47px 0 34px' : '0 47px 21px'])
-      for (const oneThumb of upright ? [false, true] : [false])
+      for (const alone of [undefined, 'stick', 'arrows', 'tap'] as const)
         for (const side of sides)
           for (const context of ['foot', 'build', 'driver', 'passenger'] as const) {
             turn(width, height, covered)
-            wish(side, oneThumb)
-            draw({}, placesFor({ context, can: a => common.includes(a), oneThumb, edgeSprint: true }))
+            wish(side, alone)
+            draw({}, placesFor({ context, can: a => common.includes(a), alone, edgeSprint: true }))
             const { layout } = controls
             const words = ['log', 'where', 'map'].filter(id => !$(id).classList.contains('left-out'))
             const all: Record<string, Rect> = {
               ...layout.places,
               ...Object.fromEntries(words.map(id => [id, box($(id))])),
-              stick: around(layout.rest.x, layout.rest.y, layout.radius),
-              middle: around(width / 2, height / 2, 20),
+              ...($('stick').hidden ? {} : { stick: around(layout.rest.x, layout.rest.y, layout.radius) }),
+              middle: around(layout.middle.x, layout.middle.y, 20),
               edge: { x: width, y: 0, w: 1, h: height },
             }
             for (const id of words)
               for (const other in all)
                 if (other !== id && overlap(all[id], all[other]))
-                  faults.push(`${id} over ${other}: ${context}, stick ${side}, ${covered}`)
+                  faults.push(`${id} over ${other}: ${context}, ${alone ?? 'two hands'}, stick ${side}, ${covered}`)
           }
     expect(faults).toEqual([])
   })

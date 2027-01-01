@@ -47,7 +47,14 @@ hearEveryFinger()
 // The camera, the picture and the buttons all go by the same size, at the same moment.
 controls.onSize = stage => view.resize(stage)
 view.resize(controls.viewport.stage)
-controls.preferences.watch(({ contrast }) => void document.body.classList.toggle('contrast', contrast))
+controls.preferences.watch(({ contrast }) => {
+  const { classList, dataset } = document.body
+  classList.toggle('contrast', contrast)
+  // Windows and lists come to the thumb that plays alone. See one-hand.css.
+  const { only } = controls.preferences
+  classList.toggle('one-hand', !!only)
+  dataset.hand = only ?? ''
+})
 /** Where you are. Somebody can choose the same realm again, and keeps what they have in it. */
 let entered: Session | undefined
 travel.onEntered = s => {

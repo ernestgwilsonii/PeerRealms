@@ -9,6 +9,7 @@ import { type ActionId, actions } from './actions.ts'
 import { EdgeSprint, type Point, push, rim } from './axes.ts'
 import { moving } from './context.ts'
 import { type Finger, type FingerId, Fingers, type Listed, type Role } from './fingers.ts'
+import type { Spot } from './guide.ts'
 import type { Intents } from './intents.ts'
 import { hasRoom, inside, type Layout, type Rect, reachFrom, type Stage, walksAt } from './layout.ts'
 import type { Look } from './look.ts'
@@ -25,16 +26,44 @@ export interface Pressed {
 
 /** What somebody can hold and aim with at once, with the same thumb. */
 const aimsAlong = new Set<ActionId>(['fire'])
+/**
+ * One hand gets about by holding these, and has no other thumb for the view. So one that strays on them, or trembles, must
+ * not begin to look around: then an arrow would not turn any more, and the view would stay behind the car.
+ */
+const carries = (id: ActionId) => actions[id].group === 'Driving' || arrows.has(id)
+const arrows = new Set<ActionId>(['forward', 'back', 'turnLeft', 'turnRight', 'lookUp', 'lookDown'])
+/** From the left arrow straight onto the right one, as on the cross of a gamepad. The lower one has no part in that. */
+const across: Partial<Record<ActionId, ActionId>> = {
+  steerLeft: 'steerRight',
+  steerRight: 'steerLeft',
+  turnLeft: 'turnRight',
+  turnRight: 'turnLeft',
+}
 /** Whoever rests a thumb on a pedal drives with it, and does not look anywhere until it is dragged. */
 const drives = ({ control }: Finger<Pressed>) => !!control && actions[control.id].group === 'Driving'
 /** After this way a finger that has pressed Jump or a pedal looks around as well, in points. */
 const DRAGS = 8
 /** Letting go this far beside a button still counts. Farther away, you have changed your mind. */
 const SLACK = 14
+/** The same for a hand that holds the phone as well, and slides a good way while it presses. */
+const SLIDES = 56
+/** With one hand, a touch in the gap between two buttons means the nearer one, up to so far from it. */
+const BESIDE = 8
+/** Up to so far beside a button nobody means the realm behind it. */
+const NEAR = 14
 /** How long a click after a touch is taken for the same press, in milliseconds. */
 const ECHO = 700
 /** Some people tap everything twice. This soon after a tap, another one there still means the same button. */
 const TWICE = 400
+/** A single hand gets a little longer, and there the same button may say something else by now: Stop instead of Go. */
+const UNDONE = 500
+/** Whoever taps to get about looks around by dragging. From this way on the view turns along, in points. */
+const TREMBLES = 12
+/**
+ * A thumb that trembles gets farther than that. It is a tap all the same when it never was farther away than the first of
+ * these, ends no farther away than the second one, and is over after so many milliseconds. A slower one has to stay nearer.
+ */
+const [STRAYS, ENDS, QUICK] = [40, 28, 600]
 
 /** When this happened to the finger itself, which is a little before we hear of it. Some old browsers count otherwise. */
 function timeOf({ timeStamp }: Event) {
@@ -48,6 +77,8 @@ const byTouch = ({ identifier }: Touch) => `touch ${identifier}`
 export interface Surface {
   /** Fingers do something: nothing lies over the game. */
   plays(): boolean
+  /** Something that lay there has just gone, so the second half of a double tap must not press what is there now. */
+  tooEarly(): boolean
   /** The page is zoomed in, and has to be zoomed out again. */
   zoomed(): boolean
   layout(): Layout
@@ -57,9 +88,22 @@ export interface Surface {
   settings(): Settings
   /** Where the stick is, or that nobody holds it. For drawing. */
   onStick(at?: { zero: Point; knob: Point }): void
-  /** A finger is on the glass. */
-  onTouch(): void
+  /** A finger is on the glass. True when that brings back the buttons, and must not do anything else. */
+  onTouch(): boolean
+  /** What there is at this point of the picture. */
+  spot(at: Point): Spot | undefined
+  /** Somebody has tapped there who gets about like that. */
+  onTap(spot: Spot, at: Point): void
+  /** The sights are up. A small drag corrects the aim then, however quick it is. */
+  aims(): boolean
 }
+
+/** How far a finger is from where it came down, in points. */
+const wayOf = ({ from, at }: Finger<unknown>) => Math.hypot(at.x - from.x, at.y - from.y)
+
+/** How far a point is from a button, in points. */
+const distance = ({ x, y }: Point, r: Rect) =>
+  Math.hypot(Math.max(r.x - x, 0, x - r.x - r.w), Math.max(r.y - y, 0, y - r.y - r.h))
 
 export class TouchInput {
   readonly fingers = new Fingers<Pressed>()
@@ -73,9 +117,11 @@ export class TouchInput {
   /** When the last finger went that had come down while nothing was to be pressed. */
   private ignored = Number.NEGATIVE_INFINITY
   /** The buttons that were let go of a moment ago, and when. */
-  private taps: { id: ActionId; rect: Rect; at: number }[] = []
+  private taps: (Omit<Pressed, 'el'> & { at: number })[] = []
   /** Where the game begins in the window. A phone can have pushed the page away, and then that is not 0, 0. */
   private origin: Point = { x: 0, y: 0 }
+  /** What was under each finger that may still become a tap, and when it came down. */
+  private spots = new Map<FingerId, { spot: Spot; since: number }>()
 
   constructor(root: HTMLElement, intents: Intents, look: Look, surface: Surface) {
     this.root = root
@@ -212,40 +258,76 @@ export class TouchInput {
   /** True when the finger is ours from now on. */
   private down(id: FingerId, at: Point, target: EventTarget | null, listed: Listed = 'yes') {
     const { fingers, intents, surface } = this
-    if (listed !== 'no') surface.onTouch()
-    if (!surface.plays()) {
+    // Where they are now. A moment later they may be somewhere else.
+    const near = this.near(at)
+    const el = this.buttonAt(target) ?? (near && near.far <= BESIDE ? near.el : undefined)
+    const control = el && this.what(el)
+    const shows = listed !== 'no' && surface.onTouch()
+    const early = surface.tooEarly()
+    if (!surface.plays() || (shows && !el) || (early && el)) {
       // It means nothing now, and it will not begin to while it is down. Nor will its click.
       fingers.begin(id, at, 'none', -1, undefined, listed)
       return false
     }
-    const el = this.buttonAt(target)
     if (!el && this.browsers(target)) {
       fingers.begin(id, at, 'browser', intents.round, undefined, listed)
       return false
     }
-    if (el && this.again(el, at)) {
+    if (this.again(at, control)) {
       fingers.begin(id, at, 'none', -1, undefined, listed)
       return false
     }
-    if (el) this.pressed(fingers.begin(id, at, 'control', intents.round, this.what(el), listed))
+    if (control) this.pressed(fingers.begin(id, at, 'control', intents.round, control, listed))
     else {
       const finger = fingers.begin(id, at, this.roleAt(at), intents.round, undefined, listed)
       if (finger.role === 'stick') this.stick(finger)
+      else if (finger.role === 'look' && this.alone === 'tap' && moving(intents.context)) {
+        finger.looks = false
+        const spot = near || early ? undefined : surface.spot(at)
+        if (spot) this.spots.set(id, { spot, since: performance.now() })
+      }
     }
     return true
   }
 
-  /** The second half of a double tap, but by now something else is there, such as Fire where Drop was. */
-  private again({ dataset }: HTMLElement, at: Point) {
-    const now = performance.now()
-    this.taps = this.taps.filter(tap => now - tap.at < TWICE)
-    return this.taps.some(({ id, rect }) => id !== dataset.do && inside(at, rect))
+  /** How a single hand gets about on this screen, if that is all there is. */
+  private get alone() {
+    return this.surface.layout().alone
+  }
+
+  /** The nearest button, for a hand that does not always hit it. Two hands have more room, and hit better. */
+  private near(at: Point) {
+    if (!this.surface.plays() || !this.alone) return
+    let nearest: { el: HTMLElement; far: number } | undefined
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-do]')) {
+      if (el.hidden || (el as HTMLButtonElement).disabled) continue
+      const { rect } = this.what(el)
+      const far = distance(at, rect)
+      if (rect.w && far <= (nearest?.far ?? NEAR)) nearest = { el, far }
+    }
+    return nearest
+  }
+
+  /**
+   * The second half of a double tap, but by now something else is there, such as Fire where Drop was. A single hand may
+   * hit the gap beside the button with it, and must not switch off what the first half has just switched on.
+   */
+  private again(at: Point, now?: Pressed) {
+    const { alone } = this
+    const time = performance.now()
+    this.taps = this.taps.filter(tap => time - tap.at < UNDONE)
+    return this.taps.some(tap => {
+      const soon = time - tap.at < TWICE
+      if (!now) return !!alone && soon && inside(at, tap.rect, NEAR)
+      if (now.id !== tap.id) return soon && inside(at, tap.rect)
+      return !!alone && now.said !== tap.said
+    })
   }
 
   /** What a finger that comes down beside all buttons is for. */
   private roleAt(at: Point): Role {
     const { fingers, intents, surface } = this
-    const fixed = surface.settings().stick === 'fixed'
+    const fixed = !this.alone && surface.settings().stick === 'fixed'
     if (moving(intents.context) && walksAt(at, surface.layout(), fixed, surface.figure()))
       return fingers.with('stick', intents.round) || !(fixed || hasRoom(at, surface.stage())) ? 'none' : 'stick'
     const other = fingers.looking(intents.round)
@@ -288,36 +370,64 @@ export class TouchInput {
     }
     if (role === 'stick') return this.stick(finger)
     const { width, height } = surface.stage()
+    if (wayOf(finger) > STRAYS) this.spots.delete(finger.id)
     if (finger.looks) look.drag(x, y, width, height, time)
+    else if (role === 'look') this.drags(finger, TREMBLES, time)
     if (!control) return
     const now = this.instant(control)
-    control.el.classList.toggle('down', now || inside(to, control.rect, SLACK))
+    control.el.classList.toggle('down', now || inside(to, control.rect, this.slack))
     if (!now || finger.looks || aimsAlong.has(control.id)) return
+    if (this.alone && carries(control.id)) return this.slides(finger, to)
     if (fingers.looking(intents.round)) {
       // Another finger has the view. When that goes, only what this one does from then on counts.
       finger.from = to
       return
     }
-    // Jump and drag: the same thumb goes on to look around. Only the beginning of its way does not count.
-    const [dx, dy] = [to.x - finger.from.x, to.y - finger.from.y]
-    const far = Math.hypot(dx, dy)
-    if (far <= DRAGS) return
+    // Jump and drag: the same thumb goes on to look around.
+    this.drags(finger, DRAGS, time)
+  }
+
+  private slides(finger: Finger<Pressed>, to: Point) {
+    const { el, id } = finger.control!
+    const other = across[id] && this.root.querySelector<HTMLElement>(`[data-do="${across[id]}"]`)
+    if (!other || other.hidden) return
+    const next = this.what(other)
+    if (!inside(to, next.rect)) return
+    el.classList.remove('down')
+    this.intents.lift(id, `finger ${finger.id}`, true)
+    finger.control = next
+    this.pressed(finger)
+  }
+
+  /** From this way on it looks around. Only the beginning of its way does not count. */
+  private drags(finger: Finger<Pressed>, least: number, time: number) {
+    const { from, at } = finger
+    const [dx, dy] = [at.x - from.x, at.y - from.y]
+    const far = wayOf(finger)
+    if (far <= least) return
     finger.looks = true
-    const rest = 1 - DRAGS / far
-    look.drag(dx * rest, dy * rest, width, height, time)
+    const rest = 1 - least / far
+    const { width, height } = this.surface.stage()
+    this.look.drag(dx * rest, dy * rest, width, height, time)
+  }
+
+  private get slack() {
+    return this.alone ? SLIDES : SLACK
   }
 
   /** Where the stick is, as far as the simulation is concerned and as far as you see it. */
-  private pushOf({ from, at }: Finger<Pressed>) {
+  private pushOf(finger: Finger<Pressed>) {
     const { surface, intents } = this
-    const { radius, rest, oneThumb } = surface.layout()
-    const fixed = surface.settings().stick === 'fixed'
+    const { radius, rest, alone } = surface.layout()
+    const fixed = !alone && surface.settings().stick === 'fixed'
+    if (alone) this.follows(finger, radius)
+    const { from, at } = finger
     const zero = fixed ? rest : from
     const sides = fixed
       ? { left: radius, top: radius, right: radius, bottom: radius }
       : reachFrom(from, surface.stage(), radius)
     // A steering wheel only turns to the sides, unless the same thumb has to drive as well.
-    const steers = intents.context === 'driver' && !oneThumb
+    const steers = intents.context === 'driver' && !alone
     const [dx, dy] = [at.x - zero.x, steers ? 0 : at.y - zero.y]
     const far = rim(dx, dy, sides)
     const p = push(dx / far, dy / far)
@@ -325,11 +435,22 @@ export class TouchInput {
     return { ...p, r: p.x || p.y ? p.r : 0, zero, knob: { x: dx * k * radius, y: dy * k * radius } }
   }
 
+  /** The stick comes along with a thumb that goes on beyond its rim. So every way back begins at once. */
+  private follows(finger: Finger<Pressed>, radius: number) {
+    const { from, at } = finger
+    const stage = this.surface.stage()
+    const [dx, dy] = [at.x - from.x, at.y - from.y]
+    const beyond = 1 - rim(dx, dy, reachFrom(from, stage, radius)) / (Math.hypot(dx, dy) || 1)
+    const next = { x: from.x + dx * beyond, y: from.y + dy * beyond }
+    if (beyond > 0 && hasRoom(next, stage)) finger.from = next
+  }
+
   private stick(finger: Finger<Pressed>) {
     const { intents, surface } = this
     const { x, y, r, zero, knob } = this.pushOf(finger)
     intents.move.set('touch', x, -y)
-    intents.rim = this.sprint.update(r, surface.settings().edgeSprint)
+    // A single hand has no button for sprinting instead.
+    intents.rim = this.sprint.update(r, surface.settings().edgeSprint || !!this.alone)
     surface.onStick({ zero, knob })
   }
 
@@ -342,16 +463,23 @@ export class TouchInput {
     const { role, control } = finger
     if (role === 'stick' && finger.round === intents.round) this.letGo()
     if (finger.round < 0) this.ignored = performance.now()
+    const tap = this.spots.get(id)
+    this.spots.delete(id)
+    if (tap && !cancelled && finger.round === intents.round) {
+      const quick = performance.now() - tap.since < QUICK
+      const slips = quick && wayOf(finger) <= ENDS && !this.surface.aims()
+      if (!finger.looks || slips) this.surface.onTap(tap.spot, finger.from)
+    }
     if (!control) return
     const { el, said, rect } = control
     this.echoes.set(el, performance.now())
-    this.taps.push({ id: control.id, rect, at: performance.now() })
+    this.taps.push({ id: control.id, rect, said, at: performance.now() })
     el.classList.remove('down')
     const source = `finger ${id}`
     if (this.instant(control)) return intents.lift(control.id, source, cancelled)
     const { hidden, disabled, dataset } = el as HTMLButtonElement
     const same = dataset.do === control.id && (dataset.said ?? '') === said && el.isConnected && !hidden && !disabled
-    if (!cancelled && finger.round === intents.round && same && inside(finger.at, rect, SLACK))
+    if (!cancelled && finger.round === intents.round && same && inside(finger.at, rect, this.slack))
       intents.press(control.id, 'touch', source)
   }
 

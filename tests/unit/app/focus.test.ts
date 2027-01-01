@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { $ } from '../../../web/src/app/dom.ts'
 import { hearEveryFinger, moveFocus, pressFocused } from '../../../web/src/app/focus.ts'
+import { arrives, REST } from '../../../web/src/app/pages.ts'
 import type { Way } from '../../../web/src/input/focus.ts'
 import { eachWithANewPage } from '../input/setup.ts'
 import { openPage } from './setup.ts'
@@ -226,6 +227,17 @@ describe('a second finger', () => {
   ])('presses nothing when it %s', (_, id, more, meanwhile?: () => void) => {
     tap(id, more, meanwhile)
     expect(clicks).toEqual([])
+  })
+
+  it('presses nothing that has only just come, when there is one thumb', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    document.body.className = 'one-hand'
+    arrives()
+    tap('one')
+    vi.advanceTimersByTime(REST)
+    tap('two')
+    document.body.className = ''
+    expect(clicks).toEqual(['two'])
   })
 
   it('opens a part and switches a box on by its label, once also if the browser clicks after all', () => {

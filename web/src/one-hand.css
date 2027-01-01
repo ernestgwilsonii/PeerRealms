@@ -1,0 +1,396 @@
+/*
+ * For somebody who plays with one hand on a touch screen: windows and lists come to their thumb, and nothing has to be
+ * dragged. web/src/main.ts says on <body> whether that is so, and which hand it is.
+ */
+@media (any-pointer: coarse) {
+  /* Two columns of fields, each big enough for a thumb that stretches. One that is left over takes both. */
+  .one-hand .lines {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .one-hand .lines button {
+    min-height: 56px;
+    padding: 1px 10px;
+    font-size: 15px;
+    line-height: 1.15;
+    align-content: center;
+    row-gap: 3px;
+  }
+  .one-hand .lines > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  /* The edge would cut it off. See web/src/app/pages.ts. */
+  .one-hand .cut:not(:focus-within) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .one-hand .choose {
+    gap: 12px;
+  }
+  .one-hand .choose label {
+    min-height: 56px;
+  }
+  /* Not everybody can drag a slider. Two buttons beside it, on the side of the hand, move it by one step. */
+  .one-hand .slide > button {
+    min-height: 56px;
+    padding: 0;
+    font-size: 1.4rem;
+  }
+  .one-hand .slide:has(> button) {
+    grid-template-columns: 56px 56px minmax(0, 1fr);
+    gap: 4px 12px;
+    align-items: center;
+  }
+  .one-hand[data-hand="right"] .slide:has(> button) {
+    grid-template-columns: minmax(0, 1fr) 56px 56px;
+  }
+  .one-hand .slide:has(> button) > * {
+    grid-area: 2 / auto;
+  }
+  .one-hand .slide:has(> button) > :is(label, output) {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .one-hand .slide:has(> button) > label {
+    padding-right: 72px;
+  }
+  .one-hand .slide:has(> button) > output {
+    justify-self: end;
+  }
+  .one-hand[data-hand="left"] .slide:has(> button) > input {
+    order: 1;
+  }
+  .one-hand[data-hand="right"] .slide:has(> button) > input {
+    order: -1;
+  }
+
+  /* Four rows of fields. Three, where the bar of a browser is between them and the end of the glass: input/viewport.ts. */
+  .one-hand #sheet {
+    --most: clamp(304px, 402px - var(--below, 0px), 372px);
+  }
+  .one-hand :is(#settings, #dialog) {
+    --most: min(430px, 510px - var(--below, 0px));
+  }
+  /* At the bottom, on the side of the hand. A page that ends where the glass ends has no bar below it to rest on. */
+  .one-hand :is(#sheet, #settings, #dialog) {
+    --low: max(8px, env(safe-area-inset-bottom));
+    inset-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    width: min(400px, calc(100vw - 16px));
+    max-width: none;
+    height: fit-content;
+    max-height: min(
+      var(--most),
+      calc(var(--screen) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 5px - var(--low))
+    );
+    margin: auto auto var(--low) 8px;
+    padding: 8px;
+  }
+  .one-hand[data-hand="right"] :is(#sheet, #settings, #dialog) {
+    margin-inline: auto 8px;
+  }
+  @media (orientation: landscape) {
+    .one-hand :is(#sheet, #settings, #dialog) {
+      --low: 5px;
+      width: min(400px, calc(50vw - 8px - max(env(safe-area-inset-left), env(safe-area-inset-right))));
+    }
+  }
+
+  /* From above: the title, what there is to say, the lines, their groups, and the row for the thumb. */
+  .one-hand :is(#sheet, #settings)[open] {
+    display: grid;
+    grid-template:
+      "title title" auto
+      "note note" auto
+      "lines lines" minmax(0, 1fr)
+      "groups groups" auto
+      "away on" auto / minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 12px;
+  }
+  .one-hand[data-hand="right"] :is(#sheet, #settings)[open] {
+    grid-template-areas: "title title" "note note" "lines lines" "groups groups" "on away";
+  }
+  .one-hand :is(#sheet, #settings) header {
+    display: contents;
+  }
+  .one-hand :is(#sheet, #settings) h2 {
+    grid-area: title;
+    margin: 0 4px 2px;
+    font-size: 1rem;
+    line-height: 1.25;
+  }
+  .one-hand :is(#sheet, #settings) .note {
+    grid-area: note;
+    margin: 0 4px 2px;
+    padding: 0;
+  }
+  .one-hand :is(#sheet .lines, #sheet .fine, #settings .body) {
+    grid-area: lines;
+    margin: 0 -4px;
+    padding: 4px;
+  }
+  .one-hand :is(#sheet, #settings) .tabs {
+    grid-area: groups;
+    flex-wrap: wrap;
+    margin: 8px 0 4px;
+    padding: 0;
+    overflow: visible;
+  }
+  .one-hand :is(#sheet, #settings) .tabs button {
+    flex: 1 1 auto;
+    min-width: 48px;
+    padding: 4px 6px;
+    font-size: 14px;
+  }
+  .one-hand :is(#sheet, #settings) :is(header button, .more) {
+    grid-area: away;
+    min-height: 56px;
+    margin-top: 8px;
+    background: none;
+    border-color: #55608a;
+  }
+  .one-hand :is(#sheet, #settings) .more {
+    grid-area: on;
+  }
+
+  /* The start page. The button for its next part lies over its lower end, on the side of the hand. */
+  .one-hand #home {
+    --low: max(8px, env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--low) + 72px);
+    scroll-padding-bottom: calc(var(--low) + 64px);
+  }
+  .one-hand #home + .more {
+    position: fixed;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: max(8px, env(safe-area-inset-left));
+    width: 160px;
+    min-height: 56px;
+    border-color: #a794ff;
+    box-shadow: 0 0 0 8px #10131ccc;
+  }
+  .one-hand[data-hand="right"] #home + .more {
+    inset-inline: auto max(8px, env(safe-area-inset-right));
+  }
+
+  /* A phone held sideways in a browser. Its parts, "More" and "Close" share two rows, or no setting would fit. */
+  @media (max-height: 400px) {
+    .one-hand #settings[open] {
+      grid-template-areas:
+        "title title title title" "note note note note" "lines lines lines lines"
+        ". . . ." "away on . .";
+      grid-template-rows: auto auto minmax(0, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      column-gap: 8px;
+    }
+    .one-hand[data-hand="right"] #settings[open] {
+      grid-template-areas:
+        "title title title title" "note note note note" "lines lines lines lines"
+        ". . . ." ". . on away";
+    }
+    .one-hand #settings .tabs {
+      display: contents;
+    }
+    .one-hand #settings .tabs button {
+      grid-row: 4;
+      margin-top: 8px;
+      padding: 0;
+      font-size: min(13px, 2.2vw);
+      line-height: 1.15;
+    }
+    .one-hand #settings .tabs button:nth-child(n + 5) {
+      grid-row: 5;
+    }
+    .one-hand #settings :is(header button, .more) {
+      min-height: 48px;
+      padding: 0;
+    }
+    .one-hand #settings .choose i {
+      display: none;
+    }
+  }
+
+  /* A question. What leaves everything as it is comes nearest to the hand, as in the other windows. */
+  .one-hand #dialog {
+    --away: 1;
+    --yes: 3;
+    --high: 56px;
+    --apart: 12px;
+  }
+  /* A phone held sideways in a browser. The longest question has four rows. */
+  @media (max-height: 400px) {
+    .one-hand #dialog {
+      --high: 48px;
+      --apart: 8px;
+    }
+  }
+  .one-hand[data-hand="right"] #dialog {
+    --away: 3;
+    --yes: 1;
+  }
+  .one-hand #dialog[open] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--apart);
+  }
+  /* The keyboard of a phone covers the lower half. */
+  .one-hand #dialog:has(.writes) {
+    margin-block: 8px auto;
+  }
+  .one-hand #dialog h2 {
+    margin: 4px 4px 0;
+  }
+  .one-hand #dialog p {
+    margin: 0 4px;
+  }
+  /* The rim is for the ring around what has the focus. */
+  .one-hand #dialog .body {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: -8px -4px -4px;
+    padding: 4px;
+    overflow: auto;
+  }
+  .one-hand #dialog .body > :not(:first-child) {
+    margin-block: 12px 0;
+  }
+  /*
+   * Beside what is said about it, and not on a page of its own. Everything else in the window is 164 points high, and what a
+   * phone covers is not there for the window either.
+   */
+  .one-hand #dialog img {
+    --free: calc(var(--screen) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 166px);
+    width: min(200px, 0.4 * var(--screen), var(--free));
+    margin: 0 auto;
+  }
+  .one-hand #dialog .stack {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--apart);
+  }
+  .one-hand #dialog .stack > * {
+    flex: 1 0 100%;
+  }
+  .one-hand #dialog :is(button, input, select) {
+    min-height: var(--high);
+  }
+  .one-hand #dialog .stack > button {
+    flex: 1 1 80px;
+    order: var(--away);
+  }
+  .one-hand #dialog .stack > :is(.main, button:not(.main, .more) ~ button:not(.main, .more)) {
+    order: var(--yes);
+  }
+  .one-hand #dialog .stack > .more {
+    order: 2;
+  }
+  .one-hand #dialog .row {
+    gap: var(--apart);
+  }
+  .one-hand #dialog .row > button {
+    flex: 0 0 64px;
+    order: 2;
+    font-size: 1.4rem;
+  }
+  .one-hand #dialog .row > input {
+    flex: 1;
+    order: var(--yes);
+    min-width: 0;
+    font-size: 1.2rem;
+    text-align: center;
+  }
+
+  /* Moving the buttons. The panel is on the side of the hand, and app/layout-editor.ts says how far up. What it says is
+     above everything else, and what ends the work is nearest to the thumb. */
+  .one-hand #editor .panel {
+    inset: auto auto var(--up, 8px) max(8px, env(safe-area-inset-left));
+    transform: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: min(386px, calc(100vw - 16px));
+    padding: 8px;
+  }
+  .one-hand[data-hand="right"] #editor .panel {
+    inset-inline: auto max(8px, env(safe-area-inset-right));
+    flex-direction: row-reverse;
+  }
+  .one-hand #editor .row {
+    display: contents;
+  }
+  .one-hand #editor .row > * {
+    flex: 1 1 44px;
+    min-height: 56px;
+    padding: 0 6px;
+  }
+  /* These two fill a row of their own. */
+  .one-hand #editor .row > :is(select, .reset) {
+    order: -2;
+    flex-basis: calc(60% - 4px);
+    min-height: 48px;
+  }
+  .one-hand #editor .row > .reset {
+    flex-basis: calc(40% - 4px);
+  }
+  .one-hand #editor .row > .flip {
+    order: -1;
+  }
+  .one-hand #editor .row > :is([aria-label="Smaller"], [aria-label="Bigger"]) {
+    order: 1;
+    font-size: 1.4rem;
+  }
+  /* Minus is on the left of plus for both hands. */
+  .one-hand[data-hand="right"] #editor .row > [aria-label="Smaller"] {
+    order: 2;
+  }
+  /* A touch goes through it. */
+  .one-hand #editor .panel > p {
+    order: -3;
+    flex: 1 0 100%;
+    pointer-events: none;
+  }
+  .one-hand #editor .faint .row > * {
+    opacity: 0.2;
+  }
+  /* There is more room beside the panel than above it. */
+  @media (orientation: landscape) {
+    .one-hand #editor .panel {
+      width: min(340px, calc(50vw - 8px - max(env(safe-area-inset-left), env(safe-area-inset-right))));
+    }
+    .one-hand #editor .panel > p {
+      position: absolute;
+      left: calc(100% + 8px);
+      bottom: 0;
+      width: min(240px, calc(50vw - 24px - max(env(safe-area-inset-left), env(safe-area-inset-right))));
+      padding: 8px 10px;
+      background: #10131ce0;
+      border-radius: 8px;
+    }
+    .one-hand[data-hand="right"] #editor .panel > p {
+      left: auto;
+      right: calc(100% + 8px);
+    }
+  }
+  /* On a very small phone what it says goes to the other end of the screen. */
+  @media (orientation: portrait) and (max-height: 480px) {
+    .one-hand #editor .panel > p {
+      position: fixed;
+      inset: auto 8px 8px;
+      padding: 4px 8px;
+      background: #10131ce0;
+      border-radius: 8px;
+    }
+    .one-hand #editor .panel.below > p {
+      inset-block: 8px auto;
+    }
+  }
+  .one-hand #editor .panel > p:empty {
+    background: none;
+  }
+  /* All of them together. They are as they will be, and there is less to press. */
+  .one-hand #editor > [inert] {
+    opacity: 1;
+  }
+  .one-hand #editor > [inert] + .panel {
+    width: 256px;
+    font-weight: 600;
+  }
+}

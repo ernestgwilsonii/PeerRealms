@@ -14,6 +14,8 @@ import {
 } from '../../../web/src/input/actions.ts'
 import { arrange, type Slot } from '../../../web/src/input/layout.ts'
 import type { Weapon } from '../../../web/src/input/mechanics.ts'
+import { byTouch } from '../../../web/src/input/names.ts'
+import type { Moves } from '../../../web/src/input/settings.ts'
 import { Armoury } from '../../../web/src/practice/armoury.ts'
 
 const contexts = ['foot', 'build', 'driver', 'passenger'] as const
@@ -23,18 +25,25 @@ const realms = Array.from({ length: 2 ** all.length }, (_, i) => all.filter((_, 
 const pistol = new Armoury().player().weapon!
 const lamp = { id: 'lamp', name: 'Oil lamp', does: 'Use' }
 const door = { id: 'open:door', does: 'Open door', name: 'Cellar door', distance: 1.5, off: 0 }
+/** How a single hand gets about. */
+const waysToMove: Moves[] = ['stick', 'arrows', 'tap']
 
 /** On foot, with nothing near and nothing in your hands. */
 const moment = (has: readonly Ability[], more: Partial<Moment> = {}): Moment => ({
   context: 'foot',
-  can: ability => has.includes(ability),
-  oneThumb: false,
+  can: ability => has.includes(ability) || (ability === 'alone' && !!more.alone),
   edgeSprint: true,
   ducks: false,
   keptDown: false,
   sprints: false,
   aims: false,
   auto: false,
+  looks: false,
+  rolls: false,
+  stands: true,
+  boosts: false,
+  leaves: false,
+  stuck: false,
   others: false,
   asks: false,
   piece: 'Crate',
@@ -45,7 +54,6 @@ const full = (has: readonly Ability[], more: Partial<Moment> = {}) =>
   moment(has, {
     target: door,
     others: true,
-    oneThumb: true,
     edgeSprint: false,
     weapon: has.includes('weapons') ? pistol : undefined,
     ...more,
@@ -99,7 +107,6 @@ describe('the buttons', () => {
       { context: 'build', carried: 'Barrel' },
       { ...walking, ...strip, done: 'Done', main: 'Place', second: 'Remove', third: 'Turn', item: 'Crate' },
     ],
-    ['for one thumb', common, { oneThumb: true }, { ...walking, auto: 'Walk on', recenter: 'Center' }],
     ['for a stick that does not sprint', common, { edgeSprint: false }, { ...walking, sprint: 'Sprint' }],
     ['at the wheel', common, { context: 'driver' }, { ...riding, ...pedals, horn: 'Horn' }],
     ['on another seat', common, { context: 'passenger' }, riding],
@@ -117,11 +124,14 @@ describe('the buttons', () => {
 
   // 1.5 of the brief: "Do not ship dead buttons".
   it.each(contexts)('all do something and have a place, whatever the realm can do: %s', context => {
-    const all = realms.flatMap(has => [
-      full(has, { context }),
-      ...(has.includes('weapons') ? [full(has, { context, weapon: undefined, tool: lamp })] : []),
-      ...(has.includes('carry') ? [full(has, { context, weapon: undefined, carried: 'Barrel' })] : []),
-    ])
+    const all = [undefined, ...waysToMove].flatMap(alone =>
+      realms.flatMap(has => [
+        full(has, { context, alone }),
+        full(has, { context, alone, ducks: true, auto: true, looks: true, rolls: true, stands: false }),
+        ...(has.includes('weapons') ? [full(has, { context, alone, weapon: undefined, tool: lamp })] : []),
+        ...(has.includes('carry') ? [full(has, { context, alone, weapon: undefined, carried: 'Barrel' })] : []),
+      ]),
+    )
     const faults = all.flatMap(m => {
       const places = placesFor(m)
       return each(buttonsFor(m)).flatMap(([slot, { does, off }]) => [
@@ -172,17 +182,194 @@ describe('the buttons', () => {
   ])('that nobody can play without have room on a screen of %i x %i', (width, height) => {
     const upright = height > width
     const safe = upright ? { left: 0, top: 20, right: 0, bottom: 0 } : { left: 44, top: 0, right: 0, bottom: 21 }
-    const needed = 'menu more done jump duck interact main gas brake exit auto recenter'.split(' ')
+    const ways = 'auto ahead behind toLeft toRight piece'.split(' ')
+    const needed = ['menu', 'more', 'done', 'jump', 'interact', 'main', 'gas', 'brake', 'exit', ...ways]
     for (const context of contexts)
       for (const side of ['left', 'right'] as const)
-        for (const wish of [{ oneThumb: false }, { oneThumb: upright }, { oneThumb: upright, edgeSprint: true }]) {
+        for (const wish of [{}, { edgeSprint: true }, ...waysToMove.map(alone => ({ alone }))] as Partial<Moment>[]) {
+          const { alone } = wish
           const slots = placesFor(full(all, { context, ...wish }))
           expect(new Set(slots).size).toBe(slots.length)
           expect(slots).toContain('map')
-          const { left } = arrange({ width, height, safe }, { side, slots, oneThumb: wish.oneThumb })
-          expect(left.filter(slot => needed.includes(slot))).toEqual([])
+          const { left } = arrange({ width, height, safe }, { side, slots, alone })
+          // Crouching is in the list of all actions for a single hand.
+          expect(left.filter(slot => needed.includes(slot) || (slot === 'duck' && !alone))).toEqual([])
         }
   })
+})
+
+describe('the buttons for a single hand', () => {
+  const always = { menu: 'Menu', more: 'Actions' }
+  const arrows = { ahead: '', behind: '', toLeft: '', toRight: '' }
+  const stick = { ...always, auto: 'Go' }
+  const walking = { ...stick, jump: 'Jump' }
+  const riding = { ...always, exit: 'Get out', horn: 'Horn', boost: 'Boost' }
+  const drives = { context: 'driver', rolls: true, stands: false } as const
+  const hands: Partial<Moment>[] = [{ weapon: pistol }, { tool: lamp }, { carried: 'Barrel' }]
+  it.each<[string, Moves, Partial<Moment>, Partial<Record<Slot, string>>]>([
+    ['on foot', 'stick', {}, walking],
+    ['on foot', 'tap', {}, walking],
+    ['on foot', 'arrows', {}, { ...always, ...arrows, jump: 'Jump', look: 'Look' }],
+    ['while you go on by yourself', 'stick', { auto: true }, { ...walking, auto: 'Stop' }],
+    [
+      'while you go on by yourself',
+      'arrows',
+      { auto: true },
+      { ...always, ...arrows, behind: 'Stop', jump: 'Jump', look: 'Look' },
+    ],
+    // Only as long as it is on. The list of all actions switches it on.
+    ['while the stick looks around', 'stick', { looks: true }, { ...walking, look: 'Look' }],
+    [
+      'while the arrows look around',
+      'arrows',
+      { looks: true, auto: true },
+      { ...always, ...arrows, jump: 'Jump', look: 'Look' },
+    ],
+    ['while you crouch', 'stick', { ducks: true }, { ...walking, duck: 'Stand' }],
+    [
+      'between two doors',
+      'tap',
+      { target: door, others: true },
+      { ...walking, interact: 'Open door', choose: 'Other' },
+    ],
+    [
+      'while you build',
+      'stick',
+      { context: 'build', target: door, others: true },
+      { ...walking, look: 'Look', piece: 'Crate', main: 'Place', second: 'Remove', third: 'Turn', done: 'Done' },
+    ],
+    [
+      'while you build',
+      'tap',
+      { context: 'build' },
+      { ...walking, piece: 'Crate', main: 'Place', second: 'Remove', third: 'Turn', done: 'Done' },
+    ],
+    [
+      'with a weapon',
+      'stick',
+      { weapon: pistol },
+      { ...walking, main: 'Fire', second: 'Aim', third: 'Next', item: 'Pistol\n12/60 single' },
+    ],
+    ['with a lamp', 'stick', { tool: lamp }, { ...walking, main: 'Use', third: 'Next', item: 'Oil lamp' }],
+    ['with something heavy in your hands', 'stick', { carried: 'Barrel' }, { ...walking, main: 'Drop' }],
+    ['in a car that stands', 'stick', { context: 'driver' }, { ...riding, auto: 'Go', handbrake: 'Back' }],
+    ['in a car that stands', 'tap', { context: 'driver' }, { ...riding, auto: 'Go', handbrake: 'Back' }],
+    // Its lower arrow goes back.
+    ['in a car that stands', 'arrows', { context: 'driver' }, { ...riding, ...arrows, look: 'Look' }],
+    [
+      'in a car that stands, and the stick looks around',
+      'stick',
+      { context: 'driver', looks: true },
+      { ...riding, auto: 'Go', handbrake: 'Back', look: 'Look' },
+    ],
+    ['in a car that goes', 'stick', drives, { ...riding, auto: 'Stop', handbrake: 'Hand-\nbrake' }],
+    ['in a car that goes', 'arrows', drives, { ...riding, ...arrows, behind: 'Stop', handbrake: 'Hand-\nbrake' }],
+    ['on another seat', 'stick', { context: 'passenger' }, { ...always, exit: 'Get out' }],
+    ['on another seat', 'arrows', { context: 'passenger' }, { ...always, ...arrows, exit: 'Get out' }],
+  ])('are there %s, with: %s %o', (_, alone, more, texts) => {
+    const there = each(buttonsFor(moment([...common, 'weapons', 'slots'], { alone, ...more })))
+    expect(Object.fromEntries(there.map(([slot, { text }]) => [slot, text]))).toEqual(texts)
+  })
+
+  it('are never so many that two of them have to be held at once: only pedals, Fire and arrows are held', () => {
+    const held = contexts.flatMap(context =>
+      waysToMove.flatMap(alone =>
+        hands.flatMap(more =>
+          each(
+            buttonsFor(
+              full(all, { context, alone, weapon: undefined, ...more, ...(context === 'driver' ? drives : {}) }),
+            ),
+          )
+            .filter(([, { does }]) => actions[does].kind === 'hold')
+            .map(([, { does }]) => does),
+        ),
+      ),
+    )
+    const ways = 'forward back turnLeft turnRight lookUp lookDown steerLeft steerRight gas brake'.split(' ')
+    expect([...new Set(held)].filter(does => !ways.includes(does)).sort()).toEqual([
+      ...['aim', 'boost', 'fire', 'handbrake', 'jump'],
+    ])
+  })
+
+  it.each<[string, Slot, Moves, Partial<Moment>, Partial<Moment>]>([
+    ['Go does not stop you', 'auto', 'stick', {}, { auto: true }],
+    ['Stop does not set you going', 'auto', 'stick', { auto: true }, {}],
+    ['Go does not stop the car', 'auto', 'tap', { context: 'driver' }, drives],
+    ['Stop does not start the car', 'auto', 'tap', drives, { context: 'driver' }],
+    ['the lower arrow does not walk you back once you stand', 'behind', 'arrows', { auto: true }, {}],
+    ['the lower arrow does not drive back once the car stands', 'behind', 'arrows', drives, { context: 'driver' }],
+    ['Look does not end looking', 'look', 'arrows', {}, { looks: true }],
+    ['Aim does not put the sights down', 'second', 'stick', { weapon: pistol }, { weapon: pistol, aims: true }],
+    ['Stand does not make you crouch again', 'duck', 'stick', { ducks: true }, { ducks: false, keptDown: true }],
+    ['Boost does not take the boost away', 'boost', 'stick', drives, { ...drives, boosts: true }],
+    ['Get out does not make you stay', 'exit', 'stick', drives, { ...drives, leaves: true }],
+    [
+      'Fire, held by one press, is not let go of',
+      'main',
+      'stick',
+      { weapon: pistol, fires: false },
+      { weapon: pistol, fires: true },
+    ],
+  ])('tell apart what a second tap would undo: %s', (_, slot, alone, before, after) => {
+    const [was, is] = [before, after].map(more => buttonsFor(moment(all, { alone, ...more }))[slot]!)
+    // touch.ts ignores a second tap when only this has changed.
+    expect(is.does === was.does && is.said === was.said).toBe(false)
+  })
+
+  it('show which of them are switched on, and that the car stops because somebody wants to get out', () => {
+    const shown = (slot: Slot, more: Partial<Moment>) => buttonsFor(moment(all, { alone: 'stick', ...more }))[slot]!
+    expect(shown('auto', { auto: true })).toMatchObject({ text: 'Stop', lit: true })
+    expect(shown('look', { looks: true }).on).toBe(true)
+    expect(shown('boost', { ...drives, boosts: true }).on).toBe(true)
+    expect(shown('main', { weapon: pistol, fires: true }).on).toBe(true)
+    expect(shown('main', { weapon: pistol }).on).toBeUndefined()
+    expect([true, false].map(leaves => shown('exit', { ...drives, leaves }).lit)).toEqual([true, false])
+  })
+
+  it('have words for whoever cannot see the triangles', () => {
+    const label = (slot: Slot, more: Partial<Moment>) => {
+      const { text, label } = buttonsFor(moment(all, { alone: 'arrows', ...more }))[slot]!
+      return label ?? text
+    }
+    const ways: Slot[] = ['ahead', 'behind', 'toLeft', 'toRight']
+    const words = (more: Partial<Moment>) => ways.map(slot => label(slot, more))
+    expect(words({})).toEqual(['Walk', 'Step back', 'Turn left', 'Turn right'])
+    expect(words({ auto: true })).toEqual(['Go faster', 'Stop', 'Turn left', 'Turn right'])
+    expect(words({ looks: true })).toEqual(['Look up', 'Look down', 'Turn left', 'Turn right'])
+    expect(words({ context: 'passenger' })).toEqual(['Look up', 'Look down', 'Turn left', 'Turn right'])
+    expect(words({ context: 'driver' })).toEqual(['Drive', 'Drive back', 'Steer left', 'Steer right'])
+    expect(words(drives)).toEqual(['Drive faster', 'Stop', 'Steer left', 'Steer right'])
+    // It would go on if something were not in its way, and waiting is of no use.
+    expect(words({ ...drives, stands: true, stuck: true })).toEqual([
+      ...['Drive faster', 'Drive back', 'Steer left', 'Steer right'],
+    ])
+    expect(words({ context: 'driver', looks: true })).toEqual(['Look up', 'Look down', 'Turn left', 'Turn right'])
+  })
+
+  // The same as above for two hands: every action has a way.
+  it.each(waysToMove.flatMap(alone => contexts.map(context => [alone, context] as const)))(
+    'and the list of all actions have everything that a single thumb can do: %s, %s',
+    (alone, context) => {
+      const there = new Set(
+        [{}, { looks: true }, { ducks: true }, drives].flatMap(state =>
+          hands.flatMap(more =>
+            each(buttonsFor(full(all, { weapon: undefined, ...state, ...more, context, alone }))).map(
+              ([, b]) => b.does,
+            ),
+          ),
+        ),
+      )
+      // What is done with the stick, by dragging, by a tap on the realm or with an arrow says so. So does what the list
+      // behind the name of the piece has.
+      const others = /^(Stick|Push|Drag|Tap|Upper|Lower|Arrow|Look, then|Stop, then|The name of)/
+      const pressed = (how = '') => how && !how.includes(LISTED) && !others.test(how)
+      const m = full(all, { context, alone })
+      const here = actionIds.filter(id => works(id, context, m.can) && pressed(byTouch(id, alone)))
+      // Those are in the list while somebody builds: see play.test.ts.
+      const without = context === 'build' ? ['interact', 'choose', 'drop'] : []
+      expect(here.filter(id => !there.has(id))).toEqual(without)
+    },
+  )
 })
 
 describe('a button', () => {
@@ -237,7 +424,6 @@ describe('a button', () => {
   it.each<[Slot, Partial<Moment>, string, string]>([
     ['duck', { ducks: true }, 'Crouch', 'Stand'],
     ['duck', { keptDown: true }, 'Crouch', 'No\nroom'],
-    ['auto', { auto: true }, 'Walk on', 'Stop'],
   ])('says what it does next, and is lit for eyes only while it is switched on: %s %o', (slot, more, off, on) => {
     expect(one(slot)).toMatchObject({ text: off, lit: false })
     expect(one(slot, more)).toMatchObject({ text: on, lit: true })
@@ -273,7 +459,10 @@ describe('a button', () => {
   })
 
   it('is called by what everybody reads on it, so that whoever controls the page by voice can say that', () => {
-    const states: Partial<Moment>[] = [{}, { ducks: true }, { keptDown: true }, { auto: true }, { asks: true }]
+    const states: Partial<Moment>[] = [
+      ...[{}, { ducks: true }, { keptDown: true }, { asks: true }],
+      ...waysToMove.flatMap(alone => [{ alone }, { alone, auto: true, rolls: true, stands: false }]),
+    ]
     const weapons = (['ready', 'empty', 'reloading', 'cooling'] as const).map(state => ({
       weapon: { ...pistol, state },
     }))
@@ -303,7 +492,6 @@ describe('a press', () => {
     ['on a door does not open another one', 'interact', {}, { target: { ...door, id: 'open:gate' } }],
     ['on Open does not close what is open by now', 'interact', {}, { target: { ...door, does: 'Close door' } }],
     ['on Locked does not open the door', 'interact', { target: { ...door, not: 'Locked' } }, {}],
-    ['on Stop does not make you walk on', 'auto', { auto: true }, { auto: false }],
     ['on Drop does not put down anything else', 'main', { carried: 'Barrel' }, { carried: 'Lamp' }],
     ['on Drop does not fire what you have in your hands after that', 'main', { carried: 'Barrel' }, {}],
     ['on Fire does not put down what you have just picked up', 'main', {}, { carried: 'Barrel' }],

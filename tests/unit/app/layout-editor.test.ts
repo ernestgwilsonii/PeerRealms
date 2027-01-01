@@ -1,16 +1,18 @@
 // @vitest-environment happy-dom
 /** Moving the buttons about on the real page, above all with the thumbs of somebody who holds an iPhone. */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { placesFor } from '../../../web/src/app/buttons.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buttonsFor, placesFor } from '../../../web/src/app/buttons.ts'
 import { $, el } from '../../../web/src/app/dom.ts'
 import { LayoutEditor } from '../../../web/src/app/layout-editor.ts'
 import { put } from '../../../web/src/app/overlay.ts'
+import { REST } from '../../../web/src/app/pages.ts'
 import { store } from '../../../web/src/app/store.ts'
-import { common } from '../../../web/src/input/actions.ts'
+import { type Ability, common } from '../../../web/src/input/actions.ts'
 import type { Point } from '../../../web/src/input/axes.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
+import { atTop } from '../../../web/src/input/editing.ts'
 import { overlap, type Rect } from '../../../web/src/input/layout.ts'
-import { Preferences, type Settings } from '../../../web/src/input/settings.ts'
+import { type OneHand, Preferences, type Settings, usual } from '../../../web/src/input/settings.ts'
 import { Armoury } from '../../../web/src/practice/armoury.ts'
 import { eachWithANewPage, screen } from '../input/setup.ts'
 import { openPage } from './setup.ts'
@@ -66,7 +68,7 @@ const rectOf = ({ style }: HTMLElement): Rect => {
 const at = (slot: string) => rectOf(box(slot))
 const places = () => Object.fromEntries(boxes().map(b => [b.dataset.slot!, rectOf(b)] as const))
 const middle = ({ x, y, w, h }: Rect) => ({ x: x + w / 2, y: y + h / 2 })
-const nameOf = (e: HTMLElement) => e.ariaLabel ?? e.getAttribute('aria-label') ?? e.textContent
+const nameOf = (e: HTMLElement) => e.ariaLabel || e.getAttribute('aria-label') || e.textContent
 const button = (name: string) => [...$('editor').querySelectorAll('button')].find(b => nameOf(b) === name)!
 const press = (name: string, times = 1) => Array.from({ length: times }, () => button(name).click())
 const note = () => one('p').textContent
@@ -110,17 +112,19 @@ function key(slot: string, name: string, more = {}) {
 
 /** Where the game puts everything with what is saved, as exactly as the page says it. */
 function inGame(context: Situation) {
-  const { oneThumb, edgeSprint } = controls.preferences.now
+  const { now, only } = controls.preferences
   const { can } = controls.intents
-  const slots = placesFor({ context, can, oneThumb: oneThumb && controls.held === 'upright', edgeSprint })
+  const alone = only && now.one.moves
+  const slots = placesFor({ context, can, alone, edgeSprint: now.edgeSprint })
   const { rest, radius, places } = controls.arrange(slots)
-  const stick = { x: rest.x - radius, y: rest.y - radius, w: 2 * radius, h: 2 * radius }
+  const there = { x: rest.x - radius, y: rest.y - radius, w: 2 * radius, h: 2 * radius }
+  const stick = (alone ?? 'stick') === 'stick' ? { stick: there } : {}
   const said = (r: Rect) => {
     const e = el('i')
     put(e, r)
     return rectOf(e)
   }
-  return Object.fromEntries(Object.entries({ ...places, stick }).map(([slot, r]) => [slot, said(r)]))
+  return Object.fromEntries(Object.entries({ ...places, ...stick }).map(([slot, r]) => [slot, said(r)]))
 }
 /** The menu and the map always stay where they are, so nobody can take hold of them. */
 const movable = (context: Situation) => ({ ...inGame(context), menu: undefined, map: undefined })
@@ -151,7 +155,6 @@ describe('what you see', () => {
   })
 
   it.each<Partial<Settings>>([
-    { oneThumb: true },
     { side: { upright: 'left', sideways: 'right' }, sameSide: false },
     { size: 1.4, edgeSprint: false },
   ])('goes by the other wishes too: %j', wish => {
@@ -161,8 +164,6 @@ describe('what you see', () => {
       hold(held)
       expect(places()).toEqual(movable('foot'))
     }
-    // These are only for one thumb, and only while the phone is upright.
-    expect(note()).not.toMatch(/Walk on|Center/)
   })
 
   it('has the menu in its place, from where everything can be set back', () => {
@@ -605,5 +606,450 @@ describe('the window', () => {
       box('duck').focus()
       editor.close()
     }
+  })
+})
+
+/** A tap on the glass, where nothing is. */
+function tap({ x, y }: Point) {
+  const where = { clientX: x, clientY: y, pointerId: 1, isPrimary: true, bubbles: true, cancelable: true, detail: 1 }
+  for (const type of ['pointerdown', 'pointerup', 'click']) $('editor').dispatchEvent(new PointerEvent(type, where))
+}
+
+describe('single taps, for one hand that cannot drag', () => {
+  beforeEach(() => {
+    controls.preferences.change({ hands: 'one' })
+    editor.open()
+  })
+  /** Below all the others. */
+  const [low, beside] = [
+    { x: 60, y: 770 },
+    { x: 130, y: 770 },
+  ]
+
+  it('choose a button and then its place, as often as they like', () => {
+    take('jump').lift()
+    for (const to of [low, beside]) {
+      tap(to)
+      expect(middle(at('jump'))).toEqual(to)
+      expect(box('jump').classList).toContain('chosen')
+    }
+    const { x, y } = middle(at('stick'))
+    take('stick').lift()
+    tap({ x: x - 6, y: y - 70 })
+    expect(middle(at('stick'))).toEqual({ x: x - 6, y: y - 70 })
+    expect(middle(at('jump'))).toEqual({ x: beside.x - 6, y: beside.y - 70 })
+    press('Save')
+    expect(inGame('foot')).toMatchObject(places())
+  })
+
+  it('say why a button cannot go there, and it stays', () => {
+    take('jump').lift()
+    tap(low)
+    tap(middle(rectOf(one('.free'))))
+    expect(note()).toMatch(/free for looking/)
+    expect(middle(at('jump'))).toEqual(low)
+    expect(box('jump').className).toBe('chosen')
+  })
+
+  it('do nothing before something is chosen', () => {
+    const before = places()
+    tap(low)
+    expect(places()).toEqual(before)
+  })
+
+  it('are not mistaken for the end of a drag, after which some browsers send a click', () => {
+    const finger = take('jump')
+    finger.to(low)
+    finger.lift()
+    const [x, y] = [low.x + 40, low.y]
+    $('editor').dispatchEvent(new PointerEvent('click', { clientX: x, clientY: y, bubbles: true, detail: 1 }))
+    expect(middle(at('jump'))).toEqual(low)
+  })
+
+  it('do nothing with two hands, which nobody has told about them', () => {
+    editor.close()
+    controls.preferences.change({ hands: 'two' })
+    editor.open()
+    take('jump').lift()
+    const before = places()
+    tap(free.upright)
+    expect(places()).toEqual(before)
+  })
+})
+
+describe('for one hand', () => {
+  const play = (wish: Partial<OneHand> = {}) =>
+    controls.preferences.change({ hands: 'one', one: { ...usual.one, ...wish } })
+  const zones = () => ['.walk', '.free'].map(name => rectOf(one(name)))
+  /** So high is the panel, which has no size here. It is as wide as the screen. */
+  const high = (value: number) => {
+    Object.defineProperty(one('.panel'), 'offsetHeight', { configurable: true, value })
+    Object.defineProperty(one('.panel'), 'offsetWidth', { configurable: true, get: () => screen.width })
+  }
+  /** Where the panel is, from its upper to its lower edge. */
+  const panel = () => {
+    const bottom = screen.height - Number.parseFloat(one('.panel').style.getPropertyValue('--up'))
+    return [bottom - one('.panel').offsetHeight, bottom]
+  }
+  /** Whether it lies over some of the buttons round the thumb. */
+  const covers = () => {
+    const [from, to] = panel()
+    const near = Object.entries(places()).filter(([slot]) => !atTop.has(slot))
+    return near.filter(([, r]) => r.y < to && r.y + r.h > from).map(([slot]) => slot)
+  }
+
+  it.each([
+    ['stick', 'right', 1],
+    ['stick', 'left', 2],
+    ['arrows', 'right', 1.5],
+    ['tap', 'left', 1],
+  ] as const)('is what the game shows after Save, in every situation: %s, %s hand, size %d', (moves, hand, size) => {
+    play({ moves, hand, size })
+    editor.open()
+    const seen = (['upright', 'sideways'] as const).flatMap(held => {
+      hold(held)
+      choose('foot')
+      const before = at('jump')
+      const to = { x: before.x + before.w / 2, y: before.y + before.h / 2 - 90 }
+      drag('jump', to)
+      if (moves === 'stick') drag('stick', { ...middle(at('stick')), y: middle(at('stick')).y + 9 })
+      else expect(box('stick')).toBeUndefined()
+      return (['foot', 'build', 'driver'] as const).map(now => {
+        choose(now)
+        return { held, now, places: places() }
+      })
+    })
+    press('Save')
+    for (const { held, now, places } of seen) {
+      hold(held)
+      // It also keeps places for what this Realm has nothing for. They are not shown.
+      expect(inGame(now)).toMatchObject(places)
+    }
+  })
+
+  /** Every button that the game has in this situation at some time: while they crouch, while a car rolls, and so on. */
+  function sometimes(alone: OneHand['moves'], context: Situation, armed: boolean) {
+    const can = (ability: Ability) => common.includes(ability) || (armed && ability === 'weapons')
+    const weapon = armed ? controls.mechanics?.weapon : undefined
+    const target = { id: 'gate', does: 'Open', name: 'the gate', distance: 1, off: 0 }
+    const times = ['ducks', 'looks', 'rolls', 'stands', 'auto'] as const
+    const no = { keptDown: false, sprints: false, aims: false, boosts: false, leaves: false, stuck: false, asks: false }
+    const usual = { ...no, context, can, alone, edgeSprint: true, target, others: true, piece: 'Wall', weapon }
+    const all = Array.from({ length: 2 ** times.length }, (_, n) => {
+      const now = Object.fromEntries(times.map((time, i) => [time, !!(n & (1 << i))]))
+      return Object.keys(buttonsFor({ ...usual, ...(now as Record<(typeof times)[number], boolean>) }))
+    })
+    return new Set([...all.flat(), ...(alone === 'stick' ? ['stick'] : [])].filter(slot => slot !== 'menu'))
+  }
+
+  it.each(
+    (['stick', 'arrows', 'tap'] as const).flatMap(moves =>
+      (['foot', 'build', 'driver'] as const).map(situation => [moves, situation] as const),
+    ),
+  )('shows every button that there can be, and nothing else: %s, %s', (moves, situation) => {
+    play({ moves })
+    for (const armed of [false, true]) {
+      if (armed) controls.mechanics = new Armoury().player()
+      editor.open()
+      choose(situation)
+      expect(new Set(boxes().map(b => b.dataset.slot))).toEqual(sometimes(moves, situation, armed))
+    }
+  })
+
+  it('has words for people on every button, also on those that are only there at times', () => {
+    controls.can = () => false
+    for (const moves of ['stick', 'arrows', 'tap'] as const) {
+      play({ moves })
+      editor.open()
+      for (const situation of ['foot', 'build', 'driver'] as const) {
+        choose(situation)
+        for (const b of boxes()) {
+          expect(nameOf(b), `${moves} ${situation}`).toMatch(/\w\w/)
+          expect(nameOf(b), `${moves} ${situation}`).not.toBe(b.dataset.slot)
+        }
+      }
+      editor.close()
+    }
+  })
+
+  it('keeps what two hands have changed, and the other way round', () => {
+    editor.open()
+    drag('jump', free.upright)
+    press('Save')
+    const two = controls.preferences.now
+    play({ size: 1.2, helps: false })
+    editor.open()
+    const [mine, solid] = [places(), two.opacity]
+    expect(middle(at('jump'))).not.toEqual(free.upright)
+    drag('stick', { ...middle(at('stick')), y: middle(at('stick')).y - 30 })
+    expect(places()).not.toEqual(mine)
+    press('Save')
+    const { now } = controls.preferences
+    expect([now.moved, now.opacity]).toEqual([two.moved, solid])
+    expect(now.one).toMatchObject({ size: 1.2, helps: false, moved: { upright: { stick: {} }, sideways: {} } })
+    controls.preferences.change({ hands: 'two' })
+    editor.open()
+    expect(middle(at('jump'))).toEqual(free.upright)
+    press('Reset')
+    press('Save')
+    expect(controls.preferences.now).toMatchObject({ moved: { upright: {} }, one: now.one })
+  })
+
+  it('moves everything along with the stick, and what is kept free for the thumb and the view', () => {
+    play()
+    controls.mechanics = new Armoury().player()
+    editor.open()
+    const [before, kept] = [places(), zones()]
+    const finger = take('stick')
+    const { x, y } = middle(at('stick'))
+    finger.to({ x: x - 10, y: y - 40 })
+    for (const [slot, r] of Object.entries(places()))
+      if (!atTop.has(slot)) expect(r, slot).toEqual({ ...before[slot], x: before[slot].x - 10, y: before[slot].y - 40 })
+    expect(zones().map((r, i) => r.y - kept[i].y)).toEqual([-40, -40])
+    // As high as this, the map would have no place.
+    finger.to({ x, y: 100 })
+    expect(note()).toMatch(/map of a town/)
+    finger.lift()
+    expect(at('item')).toEqual(before.item)
+  })
+
+  it('says what stays free for its thumb, which does not only walk', () => {
+    play({ moves: 'tap' })
+    editor.open()
+    drag('jump', middle(rectOf(one('.walk'))))
+    expect(note()).toBe('That stays free for your thumb.')
+  })
+
+  it('says that it goes with taps, too', () => {
+    editor.open()
+    expect(note()).toMatch(/^Drag a button/)
+    editor.close()
+    play()
+    editor.open()
+    expect(note()).toBe('Tap a button, then tap where you want it. Or drag it.')
+  })
+
+  it('leaves how solid the buttons are to the settings, where that can be changed without dragging', () => {
+    editor.open()
+    expect(one('label').hidden).toBe(false)
+    editor.close()
+    play()
+    editor.open()
+    expect(one('label').hidden).toBe(true)
+  })
+
+  it.each([
+    ['stick', 'upright', 170],
+    ['arrows', 'upright', 170],
+    ['tap', 'upright', 100],
+  ] as const)('has its panel beside the buttons, in reach and not over them: %s, %s', (moves, held, height) => {
+    play({ moves })
+    hold(held)
+    high(height)
+    editor.open()
+    expect(covers()).toEqual([])
+    const [from, to] = panel()
+    const near = Object.entries(places()).filter(([slot]) => !atTop.has(slot))
+    const [top, bottom] = [Math.min(...near.map(([, r]) => r.y)), Math.max(...near.map(([, r]) => r.y + r.h))]
+    expect(Math.min(Math.abs(top - to), Math.abs(from - bottom))).toBeLessThan(9)
+  })
+
+  it('has a panel that goes to the other side of the buttons, and stays there', () => {
+    play({ size: 2 })
+    hold('sideways')
+    high(120)
+    editor.open()
+    const first = panel()
+    // There is room for it nowhere, so it lies over some of them.
+    const under = covers()
+    expect(under.length).toBeGreaterThan(0)
+    press('Move this panel out of the way')
+    expect(panel()).not.toEqual(first)
+    expect(covers()).not.toEqual(under)
+    for (const [from, to] of [first, panel()]) {
+      expect(from).toBeGreaterThanOrEqual(0)
+      expect(to).toBeLessThanOrEqual(screen.height)
+    }
+    const now = panel()
+    drag('jump', { ...middle(at('jump')), y: middle(at('jump')).y + 4 })
+    expect(panel()).toEqual(now)
+    editor.close()
+    editor.open()
+    expect(panel()).toEqual(first)
+  })
+
+  it('has a panel that comes to the other side by itself, but only when all of them have moved', () => {
+    play()
+    high(170)
+    editor.open()
+    const first = panel()
+    const { x, y } = middle(at('stick'))
+    drag('jump', { x: middle(at('jump')).x + 80, y: first[0] + 50 })
+    box('jump').focus()
+    press('Bigger', 5)
+    expect(panel()).toEqual(first)
+    const finger = take('stick')
+    finger.to({ x, y: y - 150 })
+    // Not under a finger that has not let go yet.
+    expect(panel()).toEqual(first)
+    finger.lift()
+    expect(panel()[0]).toBeGreaterThan(middle(at('stick')).y)
+  })
+
+  describe('that brings everything to its thumb', () => {
+    beforeEach(() => play())
+    const seen = () =>
+      [...$('editor').querySelectorAll('.panel button')].filter(b => !b.closest('[hidden]')) as HTMLElement[]
+
+    it('says what to do, and has no more to press than that needs', () => {
+      editor.open('thumb')
+      expect(note()).toBe('Touch the place where your thumb rests.')
+      expect(seen().map(nameOf).sort()).toEqual(['Cancel', 'Move this panel out of the way', 'Save'])
+      // Nothing single can be chosen or dragged.
+      expect((one('div') as HTMLElement).inert).toBe(true)
+      editor.close()
+      editor.open()
+      expect(seen()).toHaveLength(6)
+      expect((one('div') as HTMLElement).inert).toBe(false)
+    })
+
+    it.each([
+      ['stick', ['stick']],
+      ['arrows', ['ahead', 'behind']],
+      ['tap', ['jump']],
+    ] as const)('shows it at once with every touch, and saves the last: %s', (moves, slots) => {
+      play({ moves })
+      editor.open('thumb')
+      const round = () => {
+        const all = slots.map(slot => middle(at(slot)))
+        const mean = (way: 'x' | 'y') => all.reduce((sum, p) => sum + p[way], 0) / all.length
+        return { x: mean('x'), y: mean('y') }
+      }
+      // Jump is not in the middle, but it stays as far from there.
+      const { x, y } = moves === 'tap' ? round() : { x: 270, y: 560 }
+      tap({ x: 270, y: 560 })
+      const first = round()
+      if (moves !== 'tap') expect(first).toEqual({ x, y })
+      else expect(first).not.toEqual({ x, y })
+      expect(note()).toBe('Save it, or touch another place.')
+      tap({ x: 262, y: 640 })
+      expect(round()).toEqual({ x: first.x - 8, y: first.y + 80 })
+      const last = places()
+      press('Save')
+      expect(inGame('foot')).toMatchObject(last)
+      expect(controls.preferences.now.one.moved.sideways).toEqual({})
+    })
+
+    it.each([1, 2])('leaves the place free where a thumb rests, also when the buttons are big: size %d', size => {
+      play({ size })
+      high(120)
+      editor.open('thumb')
+      for (let i = 0; i < 2; i++) {
+        const { y } = middle(rectOf(one('.walk')))
+        expect(panel()[1]).toBeLessThan(y - 60)
+        tap({ x: 262, y: y + 40 })
+      }
+    })
+
+    it('goes along with a finger that is still looking for its place, but not with a second one', () => {
+      editor.open('thumb')
+      const touch = (type: string, x: number, y: number, pointerId = 1) =>
+        $('editor').dispatchEvent(
+          new PointerEvent(type, { clientX: x, clientY: y, pointerId, isPrimary: pointerId === 1, bubbles: true }),
+        )
+      touch('pointerdown', 270, 560)
+      touch('pointermove', 262, 600)
+      expect(middle(rectOf(one('.walk')))).toEqual({ x: 262, y: 600 })
+      expect(faint()).toBe(true)
+      touch('pointerdown', 262, 700, 2)
+      touch('pointermove', 262, 700, 2)
+      touch('pointerup', 262, 600)
+      touch('pointermove', 262, 700)
+      expect(middle(rectOf(one('.walk')))).toEqual({ x: 262, y: 600 })
+      expect(faint()).toBe(false)
+    })
+
+    it('comes as near as everything fits, and says so', () => {
+      editor.open('thumb')
+      const count = boxes().length
+      tap({ x: 60, y: 120 })
+      expect(note()).toBe('As near as everything fits. Save it, or touch another place.')
+      expect(boxes().filter(b => rectOf(b).w > 0)).toHaveLength(count)
+      // Everything is as far up and to the side as it goes.
+      const { y } = middle(rectOf(one('.walk')))
+      expect(y).toBeLessThan(500)
+      tap({ x: 262, y: 640 })
+      expect(note()).toBe('Save it, or touch another place.')
+    })
+
+    it('says it again after a turn, and saves both ways to hold the phone', () => {
+      editor.open('thumb')
+      tap({ x: 262, y: 640 })
+      hold('sideways')
+      expect(note()).toBe('Touch the place where your thumb rests.')
+      tap({ x: 640, y: 230 })
+      press('Save')
+      const { upright, sideways } = controls.preferences.now.one.moved
+      expect([upright, sideways].map(m => Object.keys(m))).toEqual([['stick'], ['stick']])
+    })
+
+    it('gives everything back with Cancel', () => {
+      const before = controls.preferences.now
+      editor.open('thumb')
+      tap({ x: 262, y: 640 })
+      press('Cancel')
+      expect([editor.isOpen, controls.preferences.now]).toEqual([false, before])
+    })
+
+    it('is only for one hand', () => {
+      controls.preferences.change({ hands: 'two' })
+      editor.open('thumb')
+      const before = places()
+      tap(free.upright)
+      expect(places()).toEqual(before)
+      expect(note()).toMatch(/^Drag a button/)
+    })
+  })
+
+  describe('that taps twice by accident', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(any-pointer: coarse)' }))
+      document.body.classList.add('one-hand')
+      play()
+    })
+    afterEach(() => {
+      document.body.classList.remove('one-hand')
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    })
+    const tapOn = (name: string) =>
+      button(name).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+
+    it('moves nothing with the tap that has opened it, and saves nothing', () => {
+      editor.open('thumb')
+      const before = places()
+      vi.advanceTimersByTime(REST - 1)
+      tap({ x: 262, y: 640 })
+      tapOn('Cancel')
+      expect([places(), editor.isOpen]).toEqual([before, true])
+      vi.advanceTimersByTime(1)
+      tap({ x: 262, y: 640 })
+      expect(places()).not.toEqual(before)
+    })
+
+    it('presses nothing on a panel that has just come there', () => {
+      high(100)
+      editor.open('thumb')
+      const before = panel()
+      vi.advanceTimersByTime(REST)
+      tap({ x: 262, y: 680 })
+      expect(panel()).not.toEqual(before)
+      tapOn('Save')
+      expect(editor.isOpen).toBe(true)
+      vi.advanceTimersByTime(REST)
+      tapOn('Save')
+      expect(editor.isOpen).toBe(false)
+    })
   })
 })

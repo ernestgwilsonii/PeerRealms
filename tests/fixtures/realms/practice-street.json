@@ -1,0 +1,44 @@
+{
+  "peerrealms": 1,
+  "name": "Practice Street",
+  "description": "Nobody else drives here, and three things stand in the way",
+  "sky": {
+    "time": 13,
+    "fog": 0.1,
+    "weather": "clear"
+  },
+  "terrain": {
+    "biome": "city",
+    "height": 0,
+    "seed": 5
+  },
+  "city": {
+    "blocks": 3,
+    "height": 30
+  },
+  "spawn": [0, 1.2, 22],
+  "rules": {
+    "build": "everyone",
+    "max_players": 16
+  },
+  "objects": [
+    { "kind": "car", "id": "car", "pos": [0, 0.15, 27], "rot": [0, 180, 0], "color": "#0f4c9c" },
+    { "kind": "car", "id": "parked", "pos": [-62, 0, 35.62], "rot": [0, 90, 0], "color": "#b3121d" },
+    {
+      "kind": "box",
+      "id": "wall",
+      "pos": [-111.6, 0.6, 2],
+      "size": [4, 1.2, 0.6],
+      "color": "#a4553f",
+      "material": "brick"
+    },
+    {
+      "kind": "box",
+      "id": "box",
+      "pos": [-111.6, 0.9, -78],
+      "size": [1.8, 1.8, 1.8],
+      "color": "#b98a4e",
+      "material": "wood"
+    }
+  ]
+}

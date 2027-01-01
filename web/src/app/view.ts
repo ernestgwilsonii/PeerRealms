@@ -100,6 +100,8 @@ export class View {
   /** How much you see from top to bottom, in degrees, when you do not aim. */
   private wide = 68
   private size = { width: innerWidth, height: innerHeight }
+  /** How far the middle of the view is from that of the picture, in points: to the right, and down. */
+  private aside = { x: 0, y: 0 }
   renderer: THREE.WebGPURenderer
   /** Shared by everything that draws, so it is changed in place and never replaced. */
   quality: Quality
@@ -139,9 +141,28 @@ export class View {
     this.size = { width, height }
     this.camera.aspect = width / height
     this.camera.fov = this.wide = width < height ? 78 : 68
-    this.camera.updateProjectionMatrix()
+    this.shape()
     // Before the graphics card has answered, there is nothing to change yet.
     if (this.resolution) this.renderer.setSize(width, height, false)
+  }
+
+  /**
+   * Where the middle of the view is in the picture, in points. It is somewhere else than that of the picture when buttons
+   * for a single hand would lie over that. The camera looks the same way, so whatever aims with it aims as before.
+   */
+  center({ x, y }: { x: number; y: number }) {
+    const { width, height } = this.size
+    const aside = { x: x - width / 2, y: y - height / 2 }
+    if (aside.x === this.aside.x && aside.y === this.aside.y) return
+    this.aside = aside
+    this.shape()
+  }
+
+  private shape() {
+    const { camera, aside, size } = this
+    const { width, height } = size
+    if (aside.x || aside.y) camera.setViewOffset(width, height, -aside.x, -aside.y, width, height)
+    else camera.clearViewOffset()
   }
 
   /** How high the picture is, in points. */

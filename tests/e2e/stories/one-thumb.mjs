@@ -1,164 +1,174 @@
 /**
- * Somebody has only one hand free, so one finger does everything: it walks, turns, looks around, builds, drives and goes
- * through a PeerGate. First in the right lower corner, because most people are right-handed, then in the left one.
+ * Somebody has one hand for everything, and says so on the start page: which hand it is, and how they want to get about.
+ * From then on a single finger does it all, in the right lower corner of the phone or in the left one. All the rest that
+ * the game offers is in the stories one-stick, one-arrows and one-tap.
  */
 import { setTimeout as wait } from 'node:timers/promises'
-import { Fingers, phone } from '../fingers.mjs'
-import { fits } from '../layout.mjs'
+import { phone } from '../fingers.mjs'
+import { cramped, fits } from '../layout.mjs'
+import { OneArrows, OneStick, OneTap, REST } from '../one-hand.mjs'
 import { apart } from '../player.mjs'
 
-/** The only one there is. */
-const THUMB = 1
+const upright = [390, 844, { top: 47, bottom: 34 }]
+const REALM = 'realm:practice-one-thumb'
 
-export default async function oneThumb({ check, join, picture }) {
-  const una = await join('Una', 'realm:practice-one-thumb', phone(390, 844))
-  check('a phone enters the practice ground', await una.arrives('Practice Ground'))
+/**
+ * Runs in the page: the buttons that are too far away for a thumb, in millimetres. The phone lies in the hand on this
+ * side, so the thumb begins at its edge, 12 mm above the lower one. An iPhone has 6.04 points in a millimetre.
+ */
+const beyond = hand => {
+  const { places } = peerrealms.controls.layout
+  // Seldom needed, and all of it is in the list of all actions as well.
+  const far = ['menu', 'map', 'item']
+  const [x, y] = [hand === 'left' ? 0 : innerWidth, innerHeight - 12 * 6.04]
+  return Object.entries(places)
+    .filter(([slot]) => !far.includes(slot))
+    .map(([slot, r]) => [slot, Math.round(Math.hypot(r.x + r.w / 2 - x, r.y + r.h / 2 - y) / 6.04)])
+    .filter(([, way]) => Number(way) > 70)
+}
+
+/** Runs in the page: where the car with this name is now. */
+const placeOf = id => [...peerrealms.session.objects.cars].find(([name]) => name === id)[1].group.position.toArray()
+
+/** Runs in the page: the buttons that lie on what the game says. */
+const covered = () => {
+  const words = document.getElementById('hint').getBoundingClientRect()
+  return [...document.querySelectorAll('#pads button')]
+    .filter(b => b.checkVisibility())
+    .filter(b => {
+      const r = b.getBoundingClientRect()
+      return r.left < words.right && words.left < r.right && r.top < words.bottom && words.top < r.bottom
+    })
+    .map(b => b.textContent)
+}
+
+export default async function oneThumb({ site, check, join, picture }) {
+  const una = await join('Una', '', phone(390, 844))
   const { page } = una
-  const fingers = await Fingers.of(una)
-  await fingers.hold(390, 844, { top: 47, bottom: 34 })
-  const tap = what => fingers.tap(what, THUMB)
-  const place = async () => (await una.look()).place
-  const view = () => page.evaluate(() => [peerrealms.controls.yaw, peerrealms.controls.pitch])
-  const alone = () => page.evaluate(() => peerrealms.controls.auto)
-  const sets = async what => {
-    for (const next of ['#b-menu-touch', '#b-controls', `#settings >> text=${what}`, '#settings header button'])
-      await tap(next)
-    await tap('#resume')
+  const wishes = () => page.evaluate(() => peerrealms.controls.preferences.now)
+  const only = () => page.evaluate(() => peerrealms.controls.preferences.only)
+  await una.sees(() => document.querySelector('#hand fieldset'))
+  check('two hands are the usual, until somebody says something else', (await only()) === undefined)
+  // The same finger as in the game: it can do one thing at a time.
+  const hand = new OneStick(una)
+  await hand.begins()
+  const { fingers } = hand
+  await page.evaluate(() => peerrealms.controls.preferences.setHands('two', 'upright'))
+  await fingers.hold(...upright)
+  const says = async (...answers) => {
+    for (const answer of answers) {
+      await wait(REST)
+      await fingers.tap(`#hand label:has(span:text-is("${answer}"))`)
+    }
   }
-  /** Pushes the stick. Says how far that led, and how far the view turned meanwhile, in radians to the right. */
-  const walks = async (right, forward, ms = 600) => {
-    const [from, [before]] = [await place(), await view()]
-    await fingers.push(THUMB, right, forward)
-    await wait(ms)
-    const [after] = await view()
-    await fingers.lift(THUMB)
-    await una.stands()
-    return { far: apart(from, await place()), turned: before - after }
-  }
-  /** Drags over the game, above the stick and beside the buttons. Says how far the view turned to the right, and up. */
-  const looks = async (dx, dy) => {
-    const side = await page.evaluate(() => peerrealms.controls.layout.side)
-    const before = await view()
-    await fingers.put(THUMB, [side === 'left' ? 320 : 70, 420])
-    await fingers.drag(THUMB, dx, dy)
-    await fingers.lift(THUMB)
-    const after = await view()
-    return [before[0] - after[0], after[1] - before[1]]
-  }
+  await says('One hand', 'Left hand', 'Arrows')
+  const { one } = await wishes()
+  check('the start page asks which hand, and how you want to move', (await only()) === 'left' && one.moves === 'arrows')
+  await says('Right hand', 'Stick')
+  const small = await page.evaluate(cramped, '#home')
+  check('and all of it is big enough for a thumb', !small.length, small)
+  await picture(una, 'one-thumb-start')
 
-  await sets('One thumb')
-  check('the page explains how it goes', await una.hears('Your thumb walks at the bottom'))
-  const covered = await page.evaluate(() => {
-    const words = document.getElementById('hint').getBoundingClientRect()
-    return [...document.querySelectorAll('#pads button')]
-      .filter(b => b.checkVisibility())
-      .filter(b => {
-        const r = b.getBoundingClientRect()
-        return r.left < words.right && words.left < r.right && r.top < words.bottom && words.top < r.bottom
-      })
-      .map(b => b.textContent)
-  })
-  check('and no button lies on these words', !covered.length, covered)
+  await una.goes(site, REALM)
+  await page.reload()
+  check('they enter the practice ground', await una.arrives('Practice Ground'))
+  const layout = () => page.evaluate(() => peerrealms.controls.layout)
+  const kept = await wishes()
+  check('and the game still knows', (await layout()).alone === 'stick' && kept.one.hand === 'right', kept.one)
+  check('it explains how it goes', await una.hears('Push the stick up to walk, to the side to turn'))
+  const under = await page.evaluate(covered)
+  check('and no button lies on these words', !under.length, under)
   await picture(una, 'one-thumb')
 
-  for (const side of ['right', 'left']) {
-    if (side === 'left') await sets('Swap sides')
-    const name = `in the ${side} corner`
-    const far = await page.evaluate(left => {
-      const places = Object.entries(peerrealms.controls.layout.places)
-      const beside = places.filter(([, { x, w }]) => (left ? x > innerWidth / 2 : x + w < innerWidth / 2))
-      return beside.map(([slot]) => slot).filter(slot => !['menu', 'map'].includes(slot))
-    }, side === 'left')
-    check(`${name}: everything is on that side`, !far.length, far)
-
+  const ways = { stick: OneStick, arrows: OneArrows, tap: OneTap }
+  for (const [moves, Hand] of Object.entries(ways)) {
+    const hand = new Hand(una)
+    hand.fingers = fingers
+    for (const side of ['left', 'right']) {
+      const name = `${moves}, ${side} hand`
+      await page.evaluate(one => peerrealms.controls.preferences.changeOne(one), { moves, hand: side })
+      await wait(150)
+      const far = await page.evaluate(beyond, side)
+      check(`${name}: the thumb reaches everything`, !far.length, far)
+      await una.respawns(Math.PI)
+      const from = (await una.look()).place
+      await hand.start('forward')
+      await wait(500)
+      await hand.stop('forward')
+      await una.stands()
+      const way = apart(from, (await una.look()).place)
+      check(`${name}: it walks`, way > 1.5, way)
+    }
+    await fits(check, fingers, `${moves}, on foot`)
+    await hand.does('build')
+    await fits(check, fingers, `${moves}, building`)
+    await hand.does('build')
     await una.respawns(Math.PI)
-    const ahead = await walks(0, 1)
-    check(`${name}: straight ahead the view stays`, ahead.far > 2 && !ahead.turned, ahead)
-    const [right, left] = [await walks(0.7, 0.7), await walks(-0.7, 0.7)]
-    check(`${name}: the view turns with the way`, right.turned > 0.3 && left.turned < -0.3, [right, left])
-    const aside = await walks(1, 0)
-    check(`${name}: to the side it does not`, aside.far > 2 && !aside.turned, aside)
-    const [turned, up] = await looks(-60, -40)
-    check(`${name}: above the stick the thumb looks around`, turned < -0.3 && up > 0.2, [turned, up])
-    const own = await walks(0.7, 0.7, 300)
-    await wait(1300)
-    const again = await walks(0.7, 0.7)
-    check(`${name}: right after that the view is left alone`, !own.turned && again.turned > 0.3, [own, again])
-    await tap('#recenter')
-    check(`${name}: Center looks straight ahead`, Math.abs((await view())[1] + 0.1) < 0.01, await view())
+    // Wherever the last one has left it.
+    const [x, , z] = await page.evaluate(placeOf, 'car')
+    await hand.goes(x, z + 3.2, 0.8)
+    await una.faces(x, z)
+    await una.sees(() => peerrealms.play.interact.choice.current?.id.startsWith('sit:'))
+    await hand.does('interact')
+    check(`${moves}: into a car`, await una.sees(() => peerrealms.session.driving?.seat === 0))
+    await fits(check, fingers, `${moves}, in a car`)
 
-    await una.respawns(Math.PI)
-    await tap('#auto')
-    const walking = [await una.pace(30), (await looks(-60, 0))[0], await una.pace(30)]
-    const on = walking[0] > 4 && walking[1] < -0.3 && walking[2] > 4
-    check(`${name}: Walk on walks while the thumb looks`, on && (await una.says('auto', 'Stop')), walking)
-    await tap('#auto')
+    // Nobody holds anything here, and nobody stops first.
+    await hand.start('gas')
+    await una.sees(() => peerrealms.session.driving.speed > 4.5)
+    await hand.stop('gas')
+    await wait(700)
+    const speed = await page.evaluate(() => peerrealms.session.driving?.speed ?? 0)
+    check(`${moves}: the car goes on by itself`, speed > 4, speed)
+    await hand.does('exit')
+    check(`${moves}: Get out stops it first`, await una.sees(() => !peerrealms.session.driving))
     await una.stands()
-    check(`${name}: Stop ends that`, (await una.pace(30)) < 0.05 && (await una.says('auto', 'Walk on')))
   }
 
-  // Walking on ends with everything that gives the thumb something else to do.
+  // Whatever goes on by itself ends with everything that gives the thumb something else to do.
+  await page.evaluate(() => peerrealms.controls.preferences.changeOne({ moves: 'stick', hand: 'right' }))
   const ends = async (why, what) => {
     await una.respawns(Math.PI)
-    await tap('#auto')
+    await hand.does('auto')
     const on = (await una.pace(20)) > 4
     await what()
     await una.stands()
-    check(`walking on ends with ${why}`, on && !(await alone()) && (await una.pace(30)) < 0.05)
+    const { goes } = await hand.state()
+    check(`walking on ends with ${why}`, on && !goes && (await una.pace(30)) < 0.05)
   }
-  await ends('the stick', () => walks(0, -1, 300))
+  await ends('Stop', () => hand.stopsWalking())
+  await ends('the stick, pulled', async () => {
+    await hand.start('back')
+    await wait(200)
+    await hand.stop('back')
+  })
+  await ends('a list', async () => {
+    await hand.lists()
+    await hand.back()
+  })
   await ends('the menu', async () => {
-    await tap('#b-menu-touch')
-    await tap('#resume')
+    await hand.does('menu')
+    await hand.back()
   })
   await ends('another app', () => page.evaluate(() => dispatchEvent(new Event('blur'))))
   await ends('the phone on its side', async () => {
     await fingers.hold(844, 390, { left: 59, bottom: 21 })
-    check('sideways there is room for two thumbs', !(await page.locator('#auto').isVisible()))
-    await fingers.hold(390, 844, { top: 47, bottom: 34 })
+    check('sideways one hand has everything as well', (await layout()).alone === 'stick')
+    await fingers.hold(...upright)
   })
-  await fits(check, fingers, 'with one thumb')
-
-  await tap('#more')
-  await tap('#sheet >> text=Build')
-  check('one thumb builds', await una.says('main', 'Place'))
-  await fits(check, fingers, 'with one thumb, building')
-  const things = async () => (await una.look()).things
-  await una.respawns(Math.PI)
-  const before = await things()
-  await tap('#main')
-  check('it places a piece', await una.sees(n => peerrealms.session.objects.things.size === n + 1, before))
-  await tap('#second')
-  check('and removes it again', await una.sees(n => peerrealms.session.objects.things.size === n, before))
-  await tap('#more')
-  await tap('#sheet >> text=Stop building')
-
-  await fingers.walk(9, 3.2, 0.5, THUMB)
-  await una.faces(9, 0)
-  await una.says('use', 'Enter driver seat')
-  await tap('#auto')
-  await tap('#use')
-  check(
-    'it gets into a car, and that ends walking on',
-    (await una.sees(() => peerrealms.session.driving)) && !(await alone()),
-  )
-  await fits(check, fingers, 'with one thumb, driving')
-  const speed = () => page.evaluate(() => peerrealms.session.driving.speed)
-  await fingers.push(THUMB, 0, 1)
-  await wait(900)
-  const fast = await speed()
-  await fingers.push(THUMB, 0, -1)
-  const stops = await una.sees(() => Math.abs(peerrealms.session.driving.speed) < 0.1, undefined, 5000)
-  await fingers.lift(THUMB)
-  check('the stick is Go and Brake as well', fast > 3 && stops, fast)
-  await tap('#exit')
-  check('it gets out', await una.sees(() => !peerrealms.session.driving))
-  await una.stands()
 
   await una.respawns()
-  await fingers.walk(0, -6, 0.5, THUMB)
+  await hand.goes(0, -6, 0.5)
   await una.faces(0, -12)
-  await tap('#auto')
-  check('it walks on through a PeerGate', await una.arrives('The Other Side'))
-  check('and stands there', !(await alone()) && (await una.pace(30)) < 0.05)
+  await hand.does('auto')
+  check('they walk on through a PeerGate', await una.arrives('The Other Side'))
+  check('and stand there', !(await hand.state()).goes && (await una.pace(30)) < 0.05)
+
+  // Somebody else takes the phone, with both hands.
+  await hand.does('menu')
+  await says('Two hands')
+  await fingers.tap('#resume')
+  await wait(200)
+  const both = await layout()
+  check('with two hands all is as it always was', !both.alone && both.side === 'left' && (await only()) === undefined)
 }

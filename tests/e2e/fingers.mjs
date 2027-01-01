@@ -12,7 +12,7 @@ export class Fingers {
   down = new Map()
 
   /** `browser` is a line to the browser itself, which knows more than a page does. */
-  constructor(player, browser) {
+  constructor(player, browser = undefined) {
     this.player = player
     this.page = player.page
     this.browser = browser
@@ -89,7 +89,11 @@ export class Fingers {
 
   /** Touches something, as briefly as people do. With other fingers down, the browser sends no click for it. */
   async tap(what, id = 9) {
-    await this.put(id, await this.middle(what))
+    await this.tapAt(await this.middle(what), id)
+  }
+
+  async tapAt(at, id = 9) {
+    await this.put(id, at)
     await wait(90)
     await this.lift(id)
     await wait(120)

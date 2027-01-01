@@ -4,13 +4,14 @@
  * windows, but does nothing by itself with the focus or with a key that is held. What a browser does is played here.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Capture } from '../../../web/src/app/capture.ts'
+import { Capture, knows } from '../../../web/src/app/capture.ts'
 import { show } from '../../../web/src/app/dialogs.ts'
 import { $, el } from '../../../web/src/app/dom.ts'
 import { store } from '../../../web/src/app/store.ts'
 import { type ActionId, PAD } from '../../../web/src/input/actions.ts'
 import { Controls, JUMP } from '../../../web/src/input/controls.ts'
 import { Introduction } from '../../../web/src/input/gamepad.ts'
+import type { Hand } from '../../../web/src/input/settings.ts'
 import { Armoury } from '../../../web/src/practice/armoury.ts'
 import { eachWithANewPage, ground, hold, key, pad } from '../input/setup.ts'
 import { openPage, walking } from './setup.ts'
@@ -176,7 +177,7 @@ describe('a new button of the gamepad', () => {
     hold(pad(0, 0, PAD.south))
     frames()
     const answer = capture.choose('pad', 'jump', 0)
-    expect(asks()).toBe('Press the new button of the gamepad for "Jump"')
+    expect(asks()).toBe('Press the new button of the controller for "Jump"')
     expect(status().textContent).toBe('Menu leaves everything as it is.')
     frames(5)
     tap()
@@ -191,7 +192,7 @@ describe('a new button of the gamepad', () => {
 
   it('can come from a gamepad that is only connected now', async () => {
     const answer = capture.choose('pad', 'jump', 1)
-    expect(status().textContent).toBe('No gamepad yet. Connect one and press the button twice.')
+    expect(status().textContent).toBe('No controller yet. Connect one and press the button twice.')
     // The browser tells of a gamepad when one of its buttons is pressed. So this press is not the answer yet.
     tap(PAD.view)
     expect(await said(answer)).toBe('still waits')
@@ -215,8 +216,8 @@ describe('a new button of the gamepad', () => {
     })
     const [none, unknown] = [heard[0], heard[3]]
     expect(heard).toEqual([none, none, unknown, unknown])
-    expect(none).toMatch(/^No gamepad yet/)
-    expect(unknown).toBe('Your browser does not know this gamepad. Set it up first.')
+    expect(none).toMatch(/^No controller yet/)
+    expect(unknown).toBe('Your browser does not know this controller. Set it up first.')
     hold()
     expect(says()).toBe(none)
   })
@@ -230,6 +231,74 @@ describe('a new button of the gamepad', () => {
     expect(buttons('menu')).toEqual([PAD.menu, PAD.south])
     tap(PAD.south)
     expect(done).toEqual(['confirm'])
+  })
+
+  describe('for one hand', () => {
+    const [right, left] = [
+      () => controls.preferences.now.halves.right,
+      () => JSON.stringify([controls.preferences.now.halves.left, controls.preferences.now.pad]),
+    ]
+    beforeEach(() => {
+      controls.preferences.change({
+        half: 'right',
+        halves: { right: {}, left: { jump: [PAD.up] } },
+        pad: { duck: [16] },
+      })
+      tap()
+    })
+    const give = async (id: ActionId, button: number, index = 0) => {
+      const answer = capture.choose('pad', id, index)
+      frames()
+      tap(button)
+      return said(answer)
+    }
+
+    it('is only for that hand, and says what the button did where it does something else now', async () => {
+      const others = left()
+      // In a car it still opens that list.
+      const lost = 'Y does "Jump" now, and where it does, nothing is left for "More actions".'
+      expect(await give('jump', PAD.north)).toBe(lost)
+      expect([buttons('jump'), buttons('more'), right()]).toEqual([[PAD.north], [PAD.north], { jump: [PAD.north] }])
+      expect(controls.bindings.button(PAD.south, 'foot', controls.intents.can)).toBeUndefined()
+      expect(await give('jump', PAD.east)).toBe(
+        'B does "Jump" now, and where it does, nothing is left for "Crouch" and "Turn the piece".',
+      )
+      expect(left()).toBe(others)
+    })
+
+    it('counts more than an older wish for the same one', async () => {
+      await give('jump', PAD.east)
+      expect(await give('duck', PAD.east)).toMatch(/^B does "Crouch" now, .* nothing is left for "Jump"/)
+      expect(right()).toEqual({ jump: [], duck: [PAD.east] })
+    })
+
+    it('can be one more, and one of them can be taken away, such as the stick that is pressed by accident', async () => {
+      expect(buttons('auto')).toEqual([PAD.rightTrigger, PAD.rightStick])
+      const answer = capture.choose('pad', 'auto', 1)
+      click('Take the old one away')
+      expect([await said(answer), buttons('auto')]).toEqual(['', [PAD.rightTrigger]])
+      expect(controls.bindings.button(PAD.rightStick, 'foot', controls.intents.can)).toBeUndefined()
+      expect(await give('jump', PAD.rightStick, 1)).toBe('')
+      expect(buttons('jump')).toEqual([PAD.south, PAD.rightStick])
+    })
+  })
+
+  it.each<['both' | Hand, number, string, number[]]>([
+    ['right', PAD.menu, 'Menu', [PAD.south]],
+    ['left', PAD.view, 'View', [PAD.down]],
+    // Whoever holds the left half may still press the usual one with something else.
+    ['left', PAD.menu, 'View', [PAD.down]],
+    ['both', PAD.view, 'Menu', [PAD.view]],
+  ])('is not the way out that these hands reach: %s, button %i', async (half, button, out, now) => {
+    controls.preferences.change({ half })
+    tap()
+    tap(PAD.rightStick)
+    const answer = capture.choose('pad', 'jump', 0)
+    frames()
+    expect(status().textContent).toBe(`${out} leaves everything as it is.`)
+    tap(button)
+    await said(answer)
+    expect([buttons('jump'), left()]).toEqual([now, nothing])
   })
 
   it('does not go when Enter, which has opened the question, is held a moment too long', async () => {
@@ -299,7 +368,7 @@ describe('a gamepad that the browser does not know', () => {
     holds()
     frames(14)
   }
-  const knows = () => capture.knows(NAME)
+  const known = () => knows(controls, NAME)
   const introduced = () => {
     const ready = capture.introduce()
     frames(14)
@@ -319,7 +388,7 @@ describe('a gamepad that the browser does not know', () => {
       // This one has no small button left of the middle.
       shows(i === 12 ? sticks[0] : answers[i])
     }
-    expect([await said(ready), knows(), left(), done]).toEqual(['', true, nothing, []])
+    expect([await said(ready), known(), left(), done]).toEqual(['', true, nothing, []])
     visit()
     menu = false
     holds()
@@ -331,7 +400,7 @@ describe('a gamepad that the browser does not know', () => {
     expect(done).toEqual(['menu'])
   })
 
-  const late = 'Nothing was pushed or pressed for half a minute, so this gamepad is as unknown as before.'
+  const late = 'Nothing was pushed or pressed for half a minute, so this controller is as unknown as before.'
   it.each<[string, () => void, string?]>([
     ['somebody cancels it', () => click('Cancel')],
     ['the browser closes the window', () => window().close()],
@@ -354,7 +423,7 @@ describe('a gamepad that the browser does not know', () => {
     expect(await said(ready)).toBe('still waits')
     leave()
     frames(2)
-    expect([await said(ready), knows(), left(), done]).toEqual([words, false, nothing, []])
+    expect([await said(ready), known(), left(), done]).toEqual([words, false, nothing, []])
     expect(controls.preferences.now.pads).toEqual({})
   })
 
@@ -377,7 +446,7 @@ describe('a gamepad that the browser does not know', () => {
     for (const answer of answers.slice(0, -1)) shows(answer)
     holds(12)
     frames()
-    expect([await said(ready), knows()]).toEqual(['', true])
+    expect([await said(ready), known()]).toEqual(['', true])
     frames(30)
     expect(done).toEqual([])
   })
@@ -388,11 +457,11 @@ describe('a gamepad that the browser does not know', () => {
     frames()
     expect([await said(unwilling), window().open]).toEqual(['', false])
     const chosen = capture.choose('pad', 'jump', 0)
-    expect(asks()).toBe('Set up this gamepad')
+    expect(asks()).toBe('Set up this controller')
     frames(14)
     for (const answer of answers) shows(answer)
     await said(chosen)
-    expect(asks()).toBe('Press the new button of the gamepad for "Jump"')
+    expect(asks()).toBe('Press the new button of the controller for "Jump"')
     frames(2)
     shows(3)
     expect(await said(chosen)).toBe('West does "Jump" now, and nothing is left for "Do what the button says".')
@@ -402,16 +471,16 @@ describe('a gamepad that the browser does not know', () => {
     const axes = [0, 1, 2, 3].map((axis): [number, 1] => [axis, 1])
     controls.preferences.change({ pads: { [NAME]: { axes, buttons: [0, 1, 2] } } })
     shows(2)
-    expect(knows()).toBe(true)
+    expect(known()).toBe(true)
     controls.preferences.reset('pad')
-    expect(knows()).toBe(false)
+    expect(known()).toBe(false)
   })
 })
 
 it('a gamepad that the browser knows can be set up anew, and does nothing else meanwhile', async () => {
   tap()
   tap(PAD.north)
-  expect(capture.knows(pad().id!)).toBe(true)
+  expect(knows(controls, pad().id!)).toBe(true)
   done = []
   const ready = capture.introduce()
   frames(14)
@@ -423,5 +492,5 @@ it('a gamepad that the browser knows can be set up anew, and does nothing else m
 
 it('without a gamepad there is nothing to set up, and its buttons are called by their places', async () => {
   expect([await capture.introduce(), left()]).toEqual(['', nothing])
-  expect([capture.knows('Nobody'), capture.nameOf(PAD.south)]).toEqual([false, 'South'])
+  expect([knows(controls, 'Nobody'), capture.nameOf(PAD.south)]).toEqual([false, 'South'])
 })

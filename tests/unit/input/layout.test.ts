@@ -1,6 +1,6 @@
 /**
- * Whether two thumbs find everything, on every screen that we could think of: phones, tablets, windows on a computer,
- * and many more by chance. The numbers are what thumbs need, and not what the code happens to do.
+ * Whether two thumbs find everything, or a single hand, on every screen that we could think of: phones, tablets, windows
+ * on a computer, and many more by chance. The numbers are what thumbs need, and not what the code happens to do.
  */
 import { describe, expect, it } from 'vitest'
 import { type Point, rim, type Sides } from '../../../web/src/input/axes.ts'
@@ -23,6 +23,7 @@ import {
   walksAt,
   wishFor,
 } from '../../../web/src/input/layout.ts'
+import type { Moves } from '../../../web/src/input/settings.ts'
 
 /** What can be there at the same time, the most important first. */
 const walking: Slot[] = ['menu', 'more', 'jump', 'duck', 'interact', 'choose']
@@ -34,8 +35,21 @@ const situations: Record<string, Slot[]> = {
   driver: ['menu', 'more', 'gas', 'brake', 'exit', 'seat', 'handbrake', 'horn', 'map', 'boost'],
   passenger: ['menu', 'more', 'exit', 'seat', 'map'],
 }
-/** Nobody can play without these. `auto` and `recenter` are for somebody who has only one thumb free. */
-const needed = 'menu more done jump duck interact main gas brake exit auto recenter'.split(' ') as Slot[]
+/** The same for a single hand. Its stick or its arrows drive as well. */
+const goes: Record<Moves, Slot[]> = { stick: ['auto'], tap: ['auto'], arrows: ['ahead', 'behind', 'toLeft', 'toRight'] }
+const single = (moves: Moves): Record<string, Slot[]> => {
+  const always: Slot[] = ['menu', 'more', ...goes[moves]]
+  return {
+    'on foot': [...always, 'interact', 'jump', 'choose', 'duck', 'map'],
+    armed: [...always, 'interact', 'jump', 'main', 'choose', 'look', 'duck', 'second', 'third', 'item', 'map'],
+    building: [...always, 'main', 'piece', 'done', 'jump', 'look', 'second', 'third', 'duck', 'map'],
+    driver: [...always, 'exit', 'handbrake', 'horn', 'boost', 'map'],
+    passenger: ['menu', 'more', 'exit', ...(moves === 'arrows' ? goes.arrows : []), 'map'],
+  }
+}
+/** Nobody can play without these. A single hand finds how to crouch in the list of all actions. */
+const needed = 'menu more done jump duck interact main gas brake exit'.split(' ') as Slot[]
+const neededAlone = [...needed.filter(slot => slot !== 'duck'), 'piece', ...goes.stick, ...goes.arrows] as Slot[]
 
 const sides = ['left', 'right'] as const
 const none: Sides = { left: 0, top: 0, right: 0, bottom: 0 }
@@ -66,13 +80,10 @@ interface Case {
 
 function look(stage: Stage, ground: Ground, situation: string): Case {
   const { width, height, safe } = stage
-  const { side, oneThumb, size = 1 } = ground
-  const slots = situations[situation].flatMap((slot): Slot[] =>
-    slot === 'choose' && oneThumb ? ['choose', 'auto', 'recenter'] : [slot],
-  )
-  const wishes = { ...ground, slots }
+  const { side, alone, size = 1 } = ground
+  const wishes = { ...ground, slots: (alone ? single(alone) : situations)[situation] }
   const edges = Object.values(safe).some(Boolean) ? `, covered ${Object.values(safe).join(' ')}` : ''
-  const how = `stick ${side}${oneThumb ? ', one thumb' : ''}, size ${size.toFixed(2)}`
+  const how = `${side}${alone ? ` hand, ${alone}` : ''}, size ${size.toFixed(2)}`
   const name = `${width}x${height}${edges}, ${how}, ${situation}`
   return { name, situation, stage, wishes, layout: arrange(stage, wishes) }
 }
@@ -123,16 +134,23 @@ for (const [width, height] of [...screens, ...screens.map(([short, long]) => [lo
   for (const safe of covered[upright ? 'upright' : 'sideways'])
     for (const side of sides) {
       for (const size of [1, 1.5]) cases.push(...always({ width, height, safe }, { side, size }))
-      if (upright) cases.push(...always({ width, height, safe }, { side, size: 1, oneThumb: true }))
+      for (const [alone, size] of [
+        ['stick', 1],
+        ['arrows', 1],
+        ['stick', 1.5],
+        ['arrows', 2],
+      ] as const)
+        cases.push(...always({ width, height, safe }, { side, size, alone }))
     }
 }
 const chance = dice(2026)
 for (let i = 0; i < 250; i++) {
   const [width, height] = [chance.whole(320, 1400), chance.whole(260, 1000)]
   const safe = chance.one(covered[height >= width ? 'upright' : 'sideways'])
-  const oneThumb = height >= width && chance.one([true, false])
-  const size = chance.one([1, 1.25, chance.any(1, 1.5)])
-  cases.push(...always({ width, height, safe }, { side: chance.one(sides), size, oneThumb }))
+  const alone = chance.one([undefined, undefined, 'stick', 'arrows', 'tap'] as const)
+  const size = chance.one([1, 1.25, chance.any(1, alone ? 2 : 1.5)])
+  const below = height >= width ? chance.one([0, 98]) : 0
+  cases.push(...always({ width, height, safe, below }, { side: chance.one(sides), size, alone }))
 }
 
 /** Screens with room for thumbs: from the smallest phone on. On smaller ones something may be missing. */
@@ -141,6 +159,9 @@ const roomy = cases.filter(({ stage: { width, height }, layout: { upright } }) =
 )
 /** The stick is the same in every situation. */
 const once = (all: readonly Case[]) => all.filter(c => c.situation === 'passenger')
+/** With two thumbs one of them walks and the other one does everything else. */
+const two = ({ layout }: Case) => !layout.alone
+const withStick = ({ layout: { alone = 'stick' } }: Case) => alone === 'stick'
 
 /** Where something is wrong, and what. A few of them are enough to see what is going on. */
 function wrong(all: readonly Case[], find: (c: Case) => readonly string[]) {
@@ -165,14 +186,15 @@ const between = (a: Rect, b: Rect) => Math.max(a.x - b.x - b.w, b.x - a.x - a.w,
 const same = (a?: Rect, b?: Rect) =>
   a === b || (!!a && !!b && (['x', 'y', 'w', 'h'] as const).every(k => Math.abs(a[k] - b[k]) < 0.01))
 /** What nobody can play without, and has no place. */
-const missing = ({ layout }: Pick<Case, 'layout'>) => layout.left.filter(slot => needed.includes(slot))
+const missing = ({ layout: { left, alone } }: Pick<Case, 'layout'>) =>
+  left.filter(slot => (alone ? neededAlone : needed).includes(slot))
 
 /** From the middle of the screen to the buttons. Here a thumb comes down to look around. */
-function open({ stage: { width, height, safe }, layout: { upright, oneThumb, side } }: Case): Rect {
-  // With one thumb all buttons are on the side of the stick, and come up to the middle.
-  const from = oneThumb ? 5 : 0
-  const w = upright ? width / 2 - from : 64
-  const x = side === 'left' ? width / 2 + from : width / 2 - from - w
+function open({ stage: { width, height, safe }, layout: { upright, alone, side, lane } }: Case): Rect {
+  // A single hand has all its buttons together, and this is right above them, or beside them.
+  if (alone) return lane
+  const w = upright ? width / 2 : 64
+  const x = side === 'left' ? width / 2 : width / 2 - w
   // On a very low screen it begins below the first row of controls.
   const y = Math.max(height / 2 - 20, safe.top + 62)
   return { x, y, w, h: upright ? 60 : height - y }
@@ -269,7 +291,7 @@ describe('every screen', () => {
       ...(s.w < 120 ? [`has only ${s.w} points`] : []),
     ]
     // There is no phone of 568 by 320 points with a camera in its screen.
-    const real = roomy.filter(({ stage, layout }) => !layout.oneThumb && (stage.width !== 568 || !stage.safe.left))
+    const real = roomy.filter(({ stage, layout: { alone } }) => !alone && (stage.width !== 568 || !stage.safe.left))
     expect(wrong(real, bad)).toEqual([])
   })
 
@@ -322,15 +344,19 @@ const squat = [
 
 describe('the lines of the chat', () => {
   /** Where they may be: under the line about the realm, and above what a thumb needs to look around or to walk. */
-  const under = ({ stage, layout: { status, upright, lane, rest, radius } }: Case): Rect => {
+  const under = ({ stage: { width, height, safe }, layout }: Case): Rect => {
+    const { status, upright, lane, rest, radius, alone } = layout
     const y = status.y + status.h + 8
-    const [left, right] = [Math.max(stage.safe.left + 6, 14), stage.width - Math.max(stage.safe.right + 6, 14)]
-    return { x: left, y, w: right - left, h: Math.min(160, (upright ? lane.y : rest.y - radius) - 8 - y) }
+    const [left, right] = [Math.max(safe.left + 6, 14), width - Math.max(safe.right + 6, 14)]
+    // Held sideways, a single hand has its stick beside them.
+    const end = upright ? lane.y : alone ? height - Math.max(safe.bottom + 6, 16) : rest.y - radius
+    return { x: left, y, w: right - left, h: Math.min(160, end - 8 - y) }
   }
   /** All that they must not cover: the controls, and what you look at, with its name. */
-  const others = ({ stage: { width, height }, layout }: Case) => [
-    ...Object.values(layout.places),
-    { x: width / 2 - 60, y: height / 2 - 20, w: 120, h: 60 },
+  const others = ({ layout: { places, alone, clear, middle } }: Case) => [
+    ...Object.values(places),
+    ...(alone ? [clear] : []),
+    { x: middle.x - 60, y: middle.y - 20, w: 120, h: 60 },
   ]
   /** More than this is of no use to them. */
   const use = ({ w, h }: Rect) => Math.min(w, 340) * Math.min(h, 104)
@@ -357,7 +383,7 @@ describe('the lines of the chat', () => {
       const [wide, high] = [width - safe.left - safe.right, height - safe.top - safe.bottom]
       return height >= width ? situation !== 'building' || high >= 568 : wide >= 568 && high >= 320
     }
-    const phones = roomy.filter(c => c.situation !== 'armed' && !c.layout.oneThumb && enough(c))
+    const phones = roomy.filter(c => c.situation !== 'armed' && two(c) && enough(c))
     expect(phones.length).toBeGreaterThan(1000)
     expect(wrong(phones, c => (c.layout.log ? [] : ['nowhere']))).toEqual([])
   })
@@ -383,7 +409,7 @@ describe('the lines of the chat', () => {
 })
 
 describe('the most important controls', () => {
-  const twoThumbs = roomy.filter(c => !c.layout.oneThumb)
+  const twoThumbs = roomy.filter(two)
 
   it('are all there, from the smallest phone on', () => {
     const usual = twoThumbs.filter(c => c.wishes.size === 1)
@@ -394,9 +420,10 @@ describe('the most important controls', () => {
     expect(wrong(twoThumbs, missing)).toEqual([])
   })
 
-  it('are all there for one thumb, with Walk on and Center', () => {
-    const oneThumb = roomy.filter(c => c.layout.oneThumb)
-    expect(wrong(oneThumb, missing)).toEqual([])
+  it('are all there for a single hand as well, however big it wants them', () => {
+    const alone = roomy.filter(c => !two(c))
+    expect(alone.length).toBeGreaterThan(1000)
+    expect(wrong(alone, missing)).toEqual([])
   })
 
   it.each([
@@ -404,7 +431,8 @@ describe('the most important controls', () => {
     ['a small phone', 667, 265, none],
     ['the smallest phone', 568, 232, none],
   ])('are all there on %s that is held sideways while the browser shows its bars', (_, width, height, safe) => {
-    const all = sides.flatMap(side => always({ width, height, safe }, { side }))
+    const ways = [undefined, 'stick', 'arrows', 'tap'] as const
+    const all = sides.flatMap(side => ways.flatMap(alone => always({ width, height, safe }, { side, alone })))
     expect(wrong(all, missing)).toEqual([])
   })
 
@@ -425,9 +453,9 @@ describe('the most important controls', () => {
   })
 
   it('have a trigger of 56 to 64 points', () => {
-    const other = ({ layout: { places, oneThumb }, wishes }: Case) => {
+    const other = ({ layout: { places, alone }, wishes }: Case) => {
       const { main } = places
-      if (!main || oneThumb || wishes.size !== 1) return []
+      if (!main || alone || wishes.size !== 1) return []
       return Math.min(main.w, main.h) >= 56 && Math.max(main.w, main.h) <= 64 ? [] : [`${main.w} by ${main.h}`]
     }
     expect(wrong(cases, other)).toEqual([])
@@ -440,18 +468,20 @@ describe('the most important controls', () => {
   })
 
   it('do no harm when somebody taps twice to get into a car or out of it', () => {
-    /** What is there before, and what must not be there afterwards. Horn, handbrake and Center do no harm. */
+    /** What is there before, and what must not be there afterwards. The horn and the handbrake do no harm. */
     const twice = [
-      ['on foot', 'interact', 'driver', ['exit', 'gas', 'brake', 'boost', 'menu', 'more']],
-      ['driver', 'exit', 'armed', ['interact', 'choose', 'auto', 'main', 'jump', 'menu', 'more']],
-      ['passenger', 'exit', 'armed', ['interact', 'choose', 'auto', 'main', 'jump', 'menu', 'more']],
+      ['on foot', 'interact', 'driver', ['exit', 'gas', 'brake', 'boost', 'auto', 'ahead', 'menu', 'more']],
+      ['driver', 'exit', 'armed', ['interact', 'auto', 'ahead', 'main', 'jump', 'menu', 'more']],
+      ['passenger', 'exit', 'armed', ['interact', 'auto', 'ahead', 'main', 'jump', 'menu', 'more']],
     ] as const
-    const harm = ({ stage, wishes: { slots, ...ground }, situation }: Case) =>
+    const harm = ({ stage, wishes: { slots, ...ground }, situation, layout }: Case) =>
       twice.flatMap(([from, slot, to, others]) => {
-        const [before, after] = [from, to].map(s => look(stage, ground, s).layout.places)
-        if (situation !== from || !before[slot]) return []
-        const at = middle(before[slot])
-        return others.filter(other => after[other] && inside(at, after[other])).map(other => `${slot}, then ${other}`)
+        const before = situation === from && layout.places[slot]
+        if (!before) return []
+        const after = look(stage, ground, to).layout.places
+        return others
+          .filter(other => after[other] && inside(middle(before), after[other]))
+          .map(other => `${slot}, then ${other}`)
       })
     expect(wrong([...cases, ...squat], harm)).toEqual([])
   })
@@ -470,8 +500,14 @@ describe('swapping the sides', () => {
     ...stage,
     safe: { ...safe, left: safe.right, right: safe.left },
   })
-  /** Previous, item, next is read from the left on both sides. So in the mirror the arrows change places. */
-  const partner = (slot: Slot): Slot => (slot === 'previous' ? 'next' : slot === 'next' ? 'previous' : slot)
+  /** Left stays left, and previous, item, next is read from the left on both sides. So in the mirror these change places. */
+  const pairs: Partial<Record<Slot, Slot>> = {
+    previous: 'next',
+    next: 'previous',
+    toLeft: 'toRight',
+    toRight: 'toLeft',
+  }
+  const partner = (slot: Slot): Slot => pairs[slot] ?? slot
 
   it('makes a mirror image of everything', () => {
     const different = ({ stage, wishes, layout: one }: Case) => {
@@ -495,6 +531,18 @@ describe('swapping the sides', () => {
     expect(wrong(cases, turnedRound)).toEqual([])
   })
 
+  it('leaves the arrows of a single hand as they point', () => {
+    const turnedRound = ({ layout: { places } }: Case) => {
+      const { toLeft, ahead, behind, toRight } = places
+      if (!toLeft || !ahead || !behind || !toRight) return []
+      const order = toLeft.x < behind.x && behind.x < toRight.x && ahead.x === behind.x && ahead.y < behind.y
+      return order ? [] : ['they point elsewhere']
+    }
+    const arrows = cases.filter(c => c.layout.alone === 'arrows')
+    expect(arrows.length).toBeGreaterThan(500)
+    expect(wrong(arrows, turnedRound)).toEqual([])
+  })
+
   it('is up to the player: turning a phone round by 180 degrees does not do it', () => {
     const stage = { width: 874, height: 402, safe: { left: 62, top: 0, right: 0, bottom: 20 } }
     for (const now of [stage, turned(stage)])
@@ -513,32 +561,31 @@ describe('the stick', () => {
       const v = height - safe.bottom - rest.y
       return u >= 85 && u <= 105 && v >= 90 && v <= 115 ? [] : [`${u} inwards, ${v} above`]
     }
-    expect(wrong(once(roomy), elsewhere)).toEqual([])
+    expect(wrong(once(roomy).filter(two), elsewhere)).toEqual([])
     // In a window that is too small for that, it is still where a thumb can walk.
-    expect(wrong(once(cases), ({ layout }) => (walksAt(layout.rest, layout, false) ? [] : ['no stick']))).toEqual([])
+    const none = ({ layout }: Case) => (walksAt(layout.rest, layout, false) ? [] : ['no stick'])
+    expect(wrong(once(cases).filter(withStick), none)).toEqual([])
   })
 
   it('begins in the lower 45 percent of its half, and in the lower 65 percent held sideways', () => {
     const elsewhere = ({ stage: { width, height, safe }, layout }: Case) => {
-      const { upright, oneThumb, side } = layout
-      const part = oneThumb ? 0.32 : upright ? 0.45 : 0.65
+      const { upright, side } = layout
+      const part = upright ? 0.45 : 0.65
       const seen = height - safe.top - safe.bottom
       /** So many points from the side of the stick, and at this part of what you see, from below. */
       const at = (x: number, up: number) =>
         walksAt({ x: side === 'left' ? x : width - x, y: height - safe.bottom - seen * up }, layout, false)
-      const inner = oneThumb ? width * 0.65 : width / 2 - 42
       const outer = (side === 'left' ? safe.left : safe.right) + 16
-      const good = [outer, inner].every(x => at(x, part - 0.01) && at(x, 0.1) && !at(x, part + 0.01))
-      return good && !at(oneThumb ? width * 0.7 : width / 2 + 1, 0.1) ? [] : ['walks elsewhere']
+      const good = [outer, width / 2 - 42].every(x => at(x, part - 0.01) && at(x, 0.1) && !at(x, part + 0.01))
+      return good && !at(width / 2 + 1, 0.1) ? [] : ['walks elsewhere']
     }
-    expect(wrong(once(cases), elsewhere)).toEqual([])
+    expect(wrong(once(cases).filter(two), elsewhere)).toEqual([])
   })
 
   it('leaves your own figure in the middle alone: a finger there looks around, on every screen', () => {
     // On a phone held upright it is about 50 points wide, and a thumb aims no better than that.
     const walks = ({ stage: { width, height }, layout }: Case) => {
-      const { rest, radius, oneThumb } = layout
-      if (oneThumb) return [] // walks below and looks above
+      const { rest, radius } = layout
       const found: string[] = []
       for (const x of [width / 2 - 38, width / 2 - 20, width / 2, width / 2 + 20])
         for (let y = 0; y < height; y += 20)
@@ -552,23 +599,23 @@ describe('the stick', () => {
           }
       return found
     }
-    expect(wrong(once(cases), walks)).toEqual([])
+    expect(wrong(once(cases).filter(two), walks)).toEqual([])
   })
 
-  it('goes by where you see yourself, but not with one thumb, which walks below and looks above', () => {
+  it('goes by where you see yourself, but not for a single hand, whose stick is in the same place all the time', () => {
     const phone: Stage = { width: 402, height: 874, safe: { left: 0, top: 62, right: 0, bottom: 34 } }
     const { width, height } = phone
     const figure = { x: 100, y: 0, w: 80, h: height }
-    const walks = (oneThumb: boolean) => {
-      const layout = arrange(phone, { side: 'left', slots: walking, oneThumb })
+    const walks = (alone?: Moves) => {
+      const layout = arrange(phone, { side: 'left', slots: walking, alone })
       const { rest, radius } = layout
       // On the figure, and too far from the stick to be meant for that.
       const at = { x: 140, y: rest.y - Math.sqrt((radius + 29) ** 2 - (140 - rest.x) ** 2) }
       expect(at.x < width / 2 && at.y > layout.region.y).toBe(true)
       return [walksAt(at, layout, false), walksAt(at, layout, false, figure)]
     }
-    expect(walks(false)).toEqual([true, false])
-    expect(walks(true)).toEqual([true, true])
+    expect(walks()).toEqual([true, false])
+    expect(walks('stick')).toEqual([true, true])
   })
 
   it('walks wherever you see the stick, up to the middle of the screen', () => {
@@ -582,7 +629,7 @@ describe('the stick', () => {
         .filter(at => at.y >= layout.region.y && !inside(at, lane) && !walksAt(at, layout, false))
         .map(at => `no stick at ${words(at)}`)
     }
-    expect(wrong(once(cases), lost)).toEqual([])
+    expect(wrong(once(cases).filter(withStick), lost)).toEqual([])
   })
 
   it('begins well away from the edge of the glass, where phones want fingers for themselves', () => {
@@ -590,7 +637,7 @@ describe('the stick', () => {
       const [edge, covered] = side === 'left' ? [region.x, safe.left] : [width - region.x - region.w, safe.right]
       return edge < 46 || edge < covered + 8 ? [`${edge} points from the edge, ${covered} are covered`] : []
     }
-    expect(wrong(once(cases), near)).toEqual([])
+    expect(wrong(once(cases).filter(withStick), near)).toEqual([])
   })
 
   it('can be pushed all the way in every direction, wherever a thumb comes down for it', () => {
@@ -616,7 +663,7 @@ describe('the stick', () => {
       }
       return found
     }
-    expect(wrong(once(cases), stuck)).toEqual([])
+    expect(wrong(once(cases).filter(withStick), stuck)).toEqual([])
   })
 
   it('has a good way to go to each side when a thumb comes down in its region', () => {
@@ -624,7 +671,7 @@ describe('the stick', () => {
       corners(region)
         .filter(p => Math.min(...Object.values(reachFrom(p, stage, radius))) < 40)
         .map(words)
-    expect(wrong(once(cases), short)).toEqual([])
+    expect(wrong(once(cases).filter(withStick), short)).toEqual([])
   })
 
   it('has a way of 56 points, and a shorter one on a very small screen', () => {
@@ -664,66 +711,264 @@ describe('the stick', () => {
   })
 })
 
-describe('one thumb', () => {
-  it('is for a phone that is held upright. Sideways there are always two', () => {
-    const stage = { width: 844, height: 390, safe: none }
-    const wishes = { side: 'left', slots: situations.armed } as const
-    const layout = arrange(stage, { ...wishes, oneThumb: true })
-    expect(layout.oneThumb).toBe(false)
-    expect(layout).toEqual(arrange(stage, wishes))
+describe('a single hand', () => {
+  /** An iPhone in Safari, whose bar covers what is below the page, and the same one from the Home Screen. */
+  const safari: Stage = { width: 402, height: 714, safe: none, below: 98 }
+  const home: Stage = { width: 402, height: 874, safe: { left: 0, top: 62, right: 0, bottom: 34 } }
+  const flat: Stage = { width: 874, height: 402, safe: { left: 62, top: 0, right: 62, bottom: 20 } }
+  const top: Slot[] = ['menu', 'item', 'map']
+  const ways = ['stick', 'arrows', 'tap'] as const
+
+  it('pushes its stick where its thumb is at ease: 215 points above the lower edge of the glass', () => {
+    for (const stage of [safari, home])
+      for (const side of sides) {
+        const { rest } = look(stage, { side, alone: 'stick' }, 'on foot').layout
+        expect(stage.height + (stage.below ?? 0) - rest.y).toBeCloseTo(215)
+        expect(side === 'left' ? rest.x : stage.width - rest.x).toBeCloseTo(110)
+      }
   })
 
-  it('has all its buttons above the stick, and none farther inwards than the thumb walks', () => {
-    const atTheTop: Slot[] = ['menu', 'more', 'bag', 'done', 'previous', 'item', 'next', 'map']
-    const far = ({ layout }: Case) => {
-      const { x, y, w } = layout.region
-      return placed(layout).flatMap(([slot, r]) => {
-        const reached = r.y + r.h <= y && (layout.side === 'left' ? r.x + r.w <= x + w : r.x >= x)
-        return atTheTop.includes(slot) || reached ? [] : [slot]
-      })
+  it('reaches everything without letting go of the phone, but for what is at the top', () => {
+    /** The joint at the root of the thumb, beside the edge of the glass, and a long reach from there: 66 mm. */
+    const far = ({ stage: { width, height, below = 0 }, layout }: Case) => {
+      const joint = { x: layout.side === 'left' ? -14 : width + 14, y: height + below - 78 }
+      return placed(layout)
+        .filter(([slot]) => !top.includes(slot) && slot !== 'duck')
+        .map(([slot, r]) => [slot, Math.hypot(middle(r).x - joint.x, middle(r).y - joint.y) / 6.04] as const)
+        .filter(([, mm]) => mm > 66)
+        .map(([slot, mm]) => `${slot} is ${Math.round(mm)} mm away`)
     }
-    const oneThumb = cases.filter(c => c.layout.oneThumb)
-    expect(wrong(oneThumb, far)).toEqual([])
+    const all = [safari, home].flatMap(stage =>
+      sides.flatMap(side => ways.flatMap(alone => always(stage, { side, alone }))),
+    )
+    expect(wrong(all, far)).toEqual([])
   })
 
-  it.each([
-    ['in a browser', 390, 664, none],
-    ['on the Home Screen', 402, 874, { left: 0, top: 62, right: 0, bottom: 34 }],
-    ['of the smallest kind, between the bars of its browser', 375, 553, none],
-  ])('reaches the list of all actions, the bag and Done, on a phone %s', (_, width, height, safe) => {
+  it('knows what its thumb does not get to: the top of the screen, and with bigger buttons also some of them', () => {
+    for (const side of sides) {
+      const { beyond, places } = look(home, { side, alone: 'stick' }, 'armed').layout
+      // How to crouch is in the list of all actions anyway.
+      expect(beyond.toSorted()).toEqual(['duck', ...top].toSorted())
+      expect(beyond.filter(slot => !places[slot])).toEqual([])
+      const driving = [1, 1.5, 2].map(size => {
+        const { beyond } = look(home, { side, alone: 'stick', size }, 'driver').layout
+        return beyond.filter(slot => !top.includes(slot)).toSorted()
+      })
+      expect(driving).toEqual([[], ['boost', 'exit'], ['boost', 'horn']])
+      expect(look(home, { side }, 'driver').layout.beyond).toEqual([])
+    }
+  })
+
+  it('always gets to the list of all actions, which has the rest', () => {
+    const all = [safari, home, flat].flatMap(stage =>
+      sides.flatMap(side => ways.flatMap(alone => [1, 1.5, 2].flatMap(size => always(stage, { side, alone, size })))),
+    )
+    const far = ({ layout }: Case) => layout.beyond.filter(slot => slot === 'more')
+    expect(wrong(all, far)).toEqual([])
+  })
+
+  it('has the menu, the thing in its hands and the map at the top, on the side of the other hand', () => {
     for (const side of sides)
-      for (const c of always({ width, height, safe }, { side, oneThumb: true })) {
-        const { places, region } = c.layout
-        const near = (['more', 'bag', 'done'] as const).flatMap(slot => places[slot] ?? [])
-        expect(near.length, c.name).toBe(['armed', 'building'].includes(c.situation) ? 2 : 1)
-        for (const { x, w, y, h } of near) {
-          expect(side === 'left' ? x + w : width - x, c.name).toBeLessThan(width / 2)
-          expect(y + h, c.name).toBeLessThan(region.y)
+      for (const stage of [safari, home, flat]) {
+        const { places } = look(stage, { side, alone: 'stick' }, 'armed').layout
+        const { menu, item, map } = places
+        const fromEdge = (r: Rect) =>
+          side === 'left' ? stage.width - stage.safe.right - r.x - r.w : r.x - stage.safe.left
+        expect(fromEdge(menu!)).toBeLessThan(15)
+        expect(fromEdge(map!)).toBeLessThan(15)
+        expect(fromEdge(item!)).toBeGreaterThan(fromEdge(menu!) + 64)
+        expect([item!.y, map!.y > menu!.y + menu!.h]).toEqual([menu!.y, true])
+      }
+  })
+
+  it('leaves the other half of a phone that is held sideways free', () => {
+    const beyond = ({ stage: { width }, layout }: Case) =>
+      placed(layout)
+        .filter(
+          ([slot, r]) => !top.includes(slot) && (layout.side === 'left' ? r.x + r.w > width / 2 : r.x < width / 2),
+        )
+        .map(([slot]) => slot)
+    const all = sides.flatMap(side =>
+      ways.flatMap(alone => [1, 1.5, 2].flatMap(size => always(flat, { side, alone, size }))),
+    )
+    expect(wrong(all, beyond)).toEqual([])
+  })
+
+  /** The first row of what is round its thumb. */
+  const upper = ({ layout }: Case) =>
+    Math.min(...placed(layout).flatMap(([slot, r]) => (top.includes(slot) ? [] : [r.y])))
+
+  it('sees its figure and its car above its buttons, and still the sky', () => {
+    for (const stage of [safari, home])
+      for (const side of sides)
+        for (const alone of ways)
+          for (const size of [1, 1.5]) {
+            const c = look(stage, { side, alone, size }, 'armed')
+            const { x, y } = c.layout.middle
+            const up = 0.5 - y / stage.height
+            const shown = (upper(c) - y) / stage.height
+            const name = `${c.name}: up by ${up.toFixed(3)}, and ${shown.toFixed(3)} are free below it`
+            expect(x, name).toBe(stage.width / 2)
+            // Somebody who stands there reaches down by 22 % of the height, and a car by a little less.
+            expect(up > 0.02 && up < 0.135 && (shown > 0.21 || up > 0.119), name).toBe(true)
+          }
+  })
+
+  it('has the middle of its view a little further away from its hand when the phone is held sideways', () => {
+    for (const alone of ways)
+      for (const size of [1, 1.5, 2]) {
+        const [left, right] = sides.map(side => look(flat, { side, alone, size }, 'armed').layout.middle)
+        expect([left.y, right.y]).toEqual([201, 201])
+        expect(left.x - 437).toBeCloseTo(437 - right.x)
+        expect(left.x - 437).toBeGreaterThan(0)
+        expect(left.x - 437).toBeLessThan(60)
+      }
+  })
+
+  it('has buttons as big as it wants them, and fewer where they do not all fit', () => {
+    const jump = (size: number) => look(safari, { side: 'right', alone: 'stick', size }, 'armed').layout
+    expect([1, 1.5, 2].map(size => jump(size).places.jump!.w)).toEqual([56, 84, 112])
+    expect([1, 1.5, 2].map(size => jump(size).left.length)).toEqual([0, 0, 4])
+    expect(jump(2).grown).toBe(2)
+  })
+
+  it('has everything move along with its stick, as far as there is room', () => {
+    for (const side of sides)
+      for (const alone of ways) {
+        const ground = { side, alone }
+        const before = look(home, ground, 'armed').layout
+        const { x, y } = before.rest
+        const inwards = side === 'left' ? 1 : -1
+        const to = { x: x + 14 * inwards - 56, y: y - 90 - 56, w: 112, h: 112 }
+        const custom = { stick: wishFor('stick', to, home, ground) }
+        const after = look(home, { ...ground, custom }, 'armed').layout
+        expect([after.rest.x - x, after.rest.y - y]).toEqual([expect.closeTo(14 * inwards), expect.closeTo(-90)])
+        for (const [slot, r] of placed(before))
+          expect(after.places[slot], slot).toMatchObject(
+            top.includes(slot) ? r : { x: expect.closeTo(r.x + 14 * inwards), y: expect.closeTo(r.y - 90) },
+          )
+        // Somebody holds the phone at its upper end. Nothing gets lost there but the map.
+        const high = { stick: wishFor('stick', { ...to, y: -500 }, home, ground) }
+        expect(look(home, { ...ground, custom: high }, 'armed').layout.left).toEqual(['map'])
+      }
+  })
+
+  it('keeps what it has moved under its thumb when the bar of Safari goes away, and when it comes back', () => {
+    /** The same phone, whose bar has gone. The page ends lower now. */
+    const taller: Stage = { ...safari, height: 797, below: safari.height + 98 - 797 }
+    const glass = ({ height, below = 0 }: Stage, { y, h }: Rect) => height + below - y - h / 2
+    for (const [from, to] of [
+      [safari, taller],
+      [taller, safari],
+    ])
+      for (const side of sides)
+        for (const alone of ways) {
+          const ground = { side, alone }
+          const { rest, places } = look(from, ground, 'armed').layout
+          const stick = wishFor('stick', { x: rest.x - 56, y: rest.y - 96, w: 112, h: 112 }, from, ground)
+          const jump = wishFor('jump', { ...places.jump!, x: 180, y: places.jump!.y - 200 }, from, ground)
+          const [before, after] = [from, to].map(stage => look(stage, { ...ground, custom: { stick, jump } }, 'armed'))
+          expect([before, after].map(c => glass(c.stage, { ...c.layout.rest, w: 0, h: 0 }))).toEqual(
+            Array(2).fill(expect.closeTo(glass(from, { ...rest, y: rest.y - 40, w: 0, h: 0 }))),
+          )
+          expect(glass(to, after.layout.places.jump!), before.name).toBeCloseTo(glass(from, before.layout.places.jump!))
+          // The menu is at the top, and stays there.
+          expect(after.layout.places.menu).toEqual(before.layout.places.menu)
         }
+  })
+
+  it('keeps a button that it has put somewhere else, also when the row it was taken from has no room any more', () => {
+    const lost = ways.flatMap(alone => {
+      const ground = { side: 'right', alone } as const
+      const at = (slot: Slot, size: number, custom?: Custom) =>
+        look(flat, { ...ground, size, custom }, 'armed').layout.places[slot]
+      const gone = situations.armed.filter(slot => at(slot, 1) && !at(slot, 2) && !top.includes(slot))
+      for (const slot of gone) {
+        const custom = { [slot]: wishFor(slot, { x: 180, y: 180, w: 56, h: 56 }, flat, ground) }
+        expect(at(slot, 1, custom), slot).toMatchObject({ x: expect.closeTo(180), y: expect.closeTo(180) })
+        expect(middle(at(slot, 2, custom)!), slot).toEqual({ x: expect.closeTo(208), y: expect.closeTo(208) })
       }
+      return gone
+    })
+    expect(new Set(lost)).toEqual(new Set(['duck', 'second', 'third']))
   })
 
-  it('has the list at the top again where the rest needs the height', () => {
-    const { places } = look({ width: 320, height: 454, safe: none }, { side: 'left', oneThumb: true }, 'on foot').layout
-    expect(places.more).toEqual({ x: 320 - 14 - 76, y: 8, w: 76, h: 48 })
+  it('walks with its stick only. Arrows and tapping leave every place on the screen for looking around', () => {
+    const at = { x: 110, y: 597 }
+    const walks = ways.map(alone => {
+      const { layout } = look(safari, { side: 'left', alone }, 'on foot')
+      return walksAt(at, layout, false) || walksAt(at, layout, true)
+    })
+    expect(walks).toEqual([true, false, false])
+  })
+})
+
+describe('the middle of what you see', () => {
+  /** With one hand, on every phone and in every window that is no smaller, also while a browser shows its bars. */
+  const alone = cases.filter(
+    ({ layout, stage: { width, height } }) =>
+      layout.alone && (layout.upright ? height >= 454 : width >= 480 && height >= 232),
+  )
+  /** The crosshair, and below it the name of what you look at. */
+  const sight = ({ layout: { middle } }: Case): Rect => ({ x: middle.x - 48, y: middle.y - 24, w: 96, h: 64 })
+
+  it('is that of the screen for two thumbs, and nothing special stays free for it', () => {
+    const elsewhere = ({ layout, stage: { width, height } }: Case) => {
+      const { middle, sight, words: free } = layout
+      return middle.x === width / 2 && middle.y === height / 2 && !sight && !free ? [] : [words(middle)]
+    }
+    expect(wrong(cases.filter(two), elsewhere)).toEqual([])
   })
 
-  it('has the map on the other side, under both rows at the top, as big as for two thumbs', () => {
-    const safe = { left: 0, top: 62, right: 0, bottom: 34 }
-    for (const side of sides)
-      for (const size of [1, 1.2]) {
-        const { places } = look({ width: 402, height: 874, safe }, { side, size, oneThumb: true }, 'armed').layout
-        const { x, y, w, h } = places.map!
-        expect([w, h]).toEqual([104, 104])
-        expect(side === 'left' ? 402 - x - w : x).toBe(14)
-        expect(y).toBeGreaterThanOrEqual(places.item!.y + places.item!.h + 8)
-      }
+  it('has no button in front of it with one hand, whatever they do and however big they are', () => {
+    const covers = (c: Case) => [
+      ...placed(c.layout).flatMap(([slot, r]) => (overlap(r, sight(c)) ? [slot] : [])),
+      ...(overlap(c.layout.status, sight(c)) ? ['the name of the realm'] : []),
+      ...(same(c.layout.sight, sight(c)) ? [] : ['nothing stays free']),
+    ]
+    expect(alone.length).toBeGreaterThan(2000)
+    expect(wrong(alone, covers)).toEqual([])
   })
 
-  it('can walk on most of the width, and still has a side to look around', () => {
-    const { layout } = look({ width: 390, height: 844, safe: none }, { side: 'left', oneThumb: true }, 'on foot')
-    expect(walksAt({ x: 240, y: 800 }, layout, false)).toBe(true)
-    expect(walksAt({ x: 300, y: 800 }, layout, false)).toBe(false)
+  it('stays where it is while somebody walks, builds or drives, so that the picture never jumps', () => {
+    const all = Map.groupBy(alone, ({ stage: { width, height, safe, below }, wishes: { side, alone, size } }) =>
+      JSON.stringify([width, height, safe, below, side, alone, size]),
+    )
+    const jumps = [...all].filter(([, group]) => new Set(group.map(c => words(c.layout.middle))).size > 1)
+    expect([jumps, all.size > 400]).toEqual([[], true])
+  })
+
+  it('has room beside it for a few words that come and go. They never lie on a button, and rather on it', () => {
+    const on = (c: Case) => overlap(c.layout.words!, sight(c))
+    const faults = ({ stage, layout }: Case) => {
+      const { x, w, h } = layout.words!
+      const near = placed(layout).filter(([slot]) => !['menu', 'item', 'map'].includes(slot))
+      return [
+        ...(x < 14 || x + w > stage.width - 14 + 0.01 || w < 170 ? [`from ${x} to ${x + w}`] : []),
+        // Two lines of them.
+        ...(h < 56 ? [`only ${h} high`] : []),
+        ...near.filter(([, r]) => overlap(r, layout.words!)).map(([slot]) => slot),
+      ]
+    }
+    const phones = alone.filter(({ layout, stage }) => layout.upright || (stage.width >= 640 && stage.height >= 290))
+    expect(wrong(phones, faults)).toEqual([])
+    // Only very big buttons, or a very low page, leave no room beside the crosshair.
+    const usual = phones.filter(({ layout, stage }) => !layout.upright || (layout.grown < 1.3 && stage.height > 640))
+    expect([usual.length > 800, wrong(usual, c => (on(c) ? ['on the crosshair'] : []))]).toEqual([true, []])
+  })
+
+  it('has a name below it that never runs behind the buttons beside it', () => {
+    const behind = ({ layout }: Case) => {
+      const { middle, narrow = 0 } = layout
+      const name = { x: middle.x - narrow / 2, y: middle.y, w: narrow, h: 40 }
+      return placed(layout).flatMap(([slot, r]) => (overlap(r, name) ? [slot] : []))
+    }
+    const beside = alone.filter(c => c.layout.narrow)
+    expect(beside.length).toBeGreaterThan(500)
+    expect(wrong(beside, behind)).toEqual([])
+    // Enough for the longest word. Held upright, a phone has its buttons below that.
+    expect(Math.min(...beside.map(c => c.layout.narrow!))).toBeGreaterThan(95)
+    expect(beside.filter(c => c.layout.upright && c.stage.width < 500)).toEqual([])
   })
 })
 
@@ -768,27 +1013,13 @@ describe('bigger controls', () => {
       { width: height, height: width, safe: { left: top, top: 0, right: top, bottom: bottom && 21 } },
     ])
     // With a Sprint button as well, for whoever does not like to sprint at the rim of the stick.
-    const wishes = sides.flatMap(side =>
-      [false, true].flatMap(oneThumb => [1.1, 1.2, 1.3, 1.5].map(size => ({ side, oneThumb, size, sprint: true }))),
-    )
-    const gone = ({ stage, wishes, layout: { left, oneThumb } }: Case) => {
+    const wishes = sides.flatMap(side => [1.1, 1.2, 1.3, 1.5].map(size => ({ side, size, sprint: true })))
+    const gone = ({ stage, wishes, layout: { left } }: Case) => {
       const before = arrange(stage, { ...wishes, size: 1 }).left
-      // With one thumb the small one is above the stick, where there is room for it.
-      return left.filter(slot => !before.includes(slot) && (oneThumb || slot !== 'third'))
+      return left.filter(slot => !before.includes(slot) && slot !== 'third')
     }
     const bigger = stages.flatMap(stage => wishes.flatMap(wish => always(stage, wish)))
     expect(wrong(bigger, gone)).toEqual([])
-  })
-
-  it('get higher for one thumb, which has no room to the side', () => {
-    const [usual, bigger] = [1, 1.5].map(
-      size => look({ width: 402, height: 874, safe: none }, { side: 'left', oneThumb: true, size }, 'on foot').layout,
-    )
-    for (const slot of ['jump', 'duck', 'interact', 'auto', 'recenter', 'more'] as const) {
-      const [a, b] = [usual.places[slot]!, bigger.places[slot]!]
-      expect([b.x, b.w, b.h / a.h], slot).toEqual([a.x, a.w, expect.closeTo(bigger.grown)])
-    }
-    expect(bigger.grown).toBeGreaterThan(1.3)
   })
 
   it('tell how much bigger they are, so that nobody wonders why the rest of their wish does nothing', () => {
@@ -859,15 +1090,15 @@ describe('a control that the player has moved', () => {
     const large: Stage = { ...phone, width: 440, height: 956 }
     // The first one is the highest above the thumb.
     for (const side of sides)
-      for (const oneThumb of [false, true])
-        for (const slot of [oneThumb ? 'third' : 'sprint', 'item'] as const) {
-          const c = look(phone, { side, oneThumb }, 'armed')
-          // With one thumb, the map is right below the weapon.
-          const was = shifted(c.layout.places[slot]!, 0, slot !== 'item' ? -40 : oneThumb ? 170 : 60)
+      for (const alone of [undefined, 'stick'] as const)
+        for (const slot of [alone ? 'duck' : 'sprint', 'item'] as const) {
+          const c = look(phone, { side, alone }, 'armed')
+          // Buttons for one hand end where its free view begins. Under the weapon there may be the map.
+          const was = shifted(c.layout.places[slot]!, 0, slot !== 'item' ? (alone ? 0 : -40) : alone ? 170 : 60)
           const now = again(drag(c, slot, was)!, large, { slots: [slot] }).places[slot]!
           // Buttons are at the corner of the thumb that acts, or of the only one. What is at the top never changes.
-          const atRight = (side === 'left') !== (oneThumb && slot !== 'item')
-          const name = `${slot}, stick ${side}${oneThumb ? ', one thumb' : ''}`
+          const atRight = (side === 'left') !== (!!alone && slot !== 'item')
+          const name = `${slot}, ${side}${alone ? ' hand' : ''}`
           expect(now.x - was.x, name).toBeCloseTo(atRight ? 440 - 402 : 0)
           expect(now.y - was.y, name).toBeCloseTo(slot === 'item' ? 0 : 956 - 874)
         }
@@ -1026,17 +1257,22 @@ describe('a control that the player has moved', () => {
     // Not over an edge, and never smaller than a finger needs.
     expect(at({ x: 500, y: -90, w: 60, h: 60 })).toEqual({ x: 402 - 14 - 60, y: 62 + 20, w: 60, h: 60 })
     expect(at({ x: 200, y: 300, w: 20, h: 20 })).toMatchObject({ w: 48, h: 48 })
-    // Only one thumb needs a button for walking on.
+    // Only a single hand needs a button for walking on.
     expect(placeOf('auto', { u: 90, v: 400, size: 1 }, stage, wishes)).toBeUndefined()
   })
 
   it('is not remembered when this screen does not have it', () => {
     const to = { x: 100, y: 300, w: 60, h: 52 }
     expect(wishFor('auto', to, phone, { side: 'left' })).toBeUndefined()
-    expect(wishFor('auto', to, phone, { side: 'left', oneThumb: true })).toBeDefined()
-    // Moved while one thumb did everything. For two there is no such button.
+    expect(wishFor('auto', to, phone, { side: 'left', alone: 'stick' })).toBeDefined()
+    // Two hands have no such button.
     const custom = { auto: { u: 90, v: 400, size: 1 } }
     expect(arrange(phone, { side: 'left', slots: ['auto'], custom })).toMatchObject({ places: {}, left: ['auto'] })
+  })
+
+  it('has an end also when somebody asks for the same one twice', () => {
+    const { places, left } = arrange(phone, { side: 'left', alone: 'arrows', slots: ['behind', 'behind'] })
+    expect([Object.keys(places), left]).toEqual([['behind'], ['behind']])
   })
 
   it('does no harm with numbers that make no sense, from an old or broken store', () => {
@@ -1148,7 +1384,7 @@ describe('what is wrong with a layout while somebody changes it', () => {
       const near = [
         ...placed(c.layout).flatMap(([other, q]) => (other !== slot && between(to, q) < 7.5 ? [other] : [])),
         ...(between(to, c.layout.clear) < 0 ? ['stick'] : []),
-        ...(between(to, c.layout.lane) < 0 ? ['view'] : []),
+        ...([c.layout.lane, c.layout.sight].some(r => r && between(to, r) < 0) ? ['view'] : []),
       ]
       const told = problems(c.layout, { [slot]: to })
       expect(told.map(p => p.with).sort(), c.name).toEqual(near.sort())

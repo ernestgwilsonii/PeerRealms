@@ -72,6 +72,9 @@ describe('every action', () => {
     farther: 'eyes',
     toLeft: 'confirm',
     toRight: 'confirm',
+    // Pedals and a stick do that, and with one hand halves.ts has a button for Go.
+    go: 'gas',
+    reverse: 'brake',
     ...Object.fromEntries(actionIds.filter(id => /^slot\d/.test(id)).map(id => [id, 'slots'])),
   }
 
@@ -182,7 +185,21 @@ describe('what works', () => {
   it('is in the help everywhere, except for what only few realms can do', () => {
     // What mechanics.ts can bring.
     const rare: Ability[] = ['weapons', 'inventory', 'slots', 'carry', 'secondary']
-    expect(new Set(common)).toEqual(new Set(abilities.filter(ability => !rare.includes(ability))))
+    expect(new Set(common)).toEqual(new Set(abilities.filter(ability => ![...rare, 'alone'].includes(ability))))
+  })
+
+  it('is more for a single hand: what two hands do at the same time', () => {
+    const more = (context: Context) => at(context, realm('alone')).filter(id => !works(id, context, realm()))
+    expect(contexts.flatMap(context => more(context).map(id => `${context} ${id}`))).toEqual([
+      'foot turnRound',
+      'foot look',
+      'build turnRound',
+      'build look',
+      'driver turnRound',
+      'driver look',
+      'driver go',
+      'driver reverse',
+    ])
   })
 
   it('lets you look around, open the menu and talk to others wherever you play', () => {

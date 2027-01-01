@@ -354,3 +354,47 @@ describe('a drag that is forgotten', () => {
     expect(look).toMatchObject({ yaw, pitch, looked })
   })
 })
+
+describe('a turn by an exact angle', () => {
+  it('is that far, whatever the speeds are and also while somebody aims', () => {
+    const look = looking({ horizontal: 3, vertical: 0.4, stick: 2, aimed: 0.2 })
+    const { yaw, pitch } = look
+    look.by({ x: degrees(15), y: degrees(10) })
+    look.update(1 / 60, nowhere, true, 1000)
+    expect([yaw - look.yaw, look.pitch - pitch]).toEqual([
+      expect.closeTo(degrees(15), 9),
+      expect.closeTo(degrees(10), 9),
+    ])
+    look.update(1 / 60, nowhere, true, 1016)
+    expect(yaw - look.yaw).toBeCloseTo(degrees(15), 9)
+  })
+
+  it('goes the other way up and down for whoever has that turned over', () => {
+    const look = looking({ invertY: true })
+    const { pitch } = look
+    look.by({ x: 0, y: 0.1 })
+    look.update(1 / 60, nowhere, false, 1000)
+    expect(look.pitch - pitch).toBeCloseTo(-0.1, 9)
+  })
+
+  it('is forgotten with everything else that has not been used yet', () => {
+    const look = looking()
+    const { yaw } = look
+    look.by({ x: 1, y: 0 })
+    look.forget()
+    look.update(1 / 60, nowhere, false, 1000)
+    expect(look.yaw).toBe(yaw)
+  })
+
+  it('knows when somebody last looked up or down, which is not the same as to the side', () => {
+    const look = looking()
+    look.by({ x: 0.2, y: 0 })
+    look.update(1 / 60, nowhere, false, 1000)
+    expect([look.looked, look.tilted]).toEqual([1000, Number.NEGATIVE_INFINITY])
+    look.by({ x: 0, y: 0.2 })
+    look.update(1 / 60, nowhere, false, 2000)
+    expect([look.looked, look.tilted]).toEqual([2000, 2000])
+    look.recenter()
+    expect(look.tilted).toBe(Number.NEGATIVE_INFINITY)
+  })
+})

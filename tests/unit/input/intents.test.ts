@@ -584,3 +584,51 @@ describe('thousands of events in any order', () => {
     }
   })
 })
+
+describe('arrows on the screen', () => {
+  it('are no stick: one press of them lasts, which somebody else looks after', () => {
+    const intents = walker()
+    intents.press('forward', 'touch', 'finger 1')
+    intents.press('turnLeft', 'touch', 'finger 2')
+    expect([intents.move.value, intents.turn.value]).toEqual([nowhere, nowhere])
+    expect(intents.take().map(({ id, down }) => [id, down])).toEqual([
+      ['forward', true],
+      ['turnLeft', true],
+    ])
+    intents.press('forward', 'keys', 'KeyW')
+    intents.press('turnLeft', 'keys', 'ArrowLeft')
+    expect([intents.move.value, intents.turn.value]).toEqual([
+      { x: 0, y: 1 },
+      { x: -1, y: 0 },
+    ])
+    // The finger still lies there, and does not hold what the key has let go of.
+    intents.lift('forward', 'KeyW')
+    expect(intents.move.value).toEqual(nowhere)
+  })
+})
+
+describe('a keyboard', () => {
+  it.each<[ActionId, Context]>([
+    ['forward', 'foot'],
+    ['left', 'build'],
+    ['gas', 'driver'],
+    ['steerRight', 'driver'],
+    ['brake', 'driver'],
+  ])('is known by the one who walks or drives with it: %s', (id, context) => {
+    const intents = walker()
+    intents.enter(context)
+    for (const device of ['touch', 'pad', 'mouse'] as const) intents.press(id, device, device)
+    expect(intents.keyed).toBe(false)
+    intents.press(id, 'keys', 'a key')
+    expect(intents.keyed).toBe(true)
+    intents.lift(id, 'a key')
+    expect(intents.keyed).toBe(false)
+  })
+
+  it('is not known by a key that does something else, such as a jump', () => {
+    const intents = walker()
+    intents.press('jump', 'keys', 'Space')
+    intents.press('turnLeft', 'keys', 'ArrowLeft')
+    expect(intents.keyed).toBe(false)
+  })
+})

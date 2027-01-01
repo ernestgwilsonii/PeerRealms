@@ -3,6 +3,7 @@ import type { Ability, ActionId, Context } from '../input/actions.ts'
 import { onFoot } from '../input/context.ts'
 import type { Slot } from '../input/layout.ts'
 import type { Tool, Weapon } from '../input/mechanics.ts'
+import type { Moves } from '../input/settings.ts'
 import type { Target } from '../input/targets.ts'
 
 /** What one button shows and does. */
@@ -29,8 +30,8 @@ export interface Shown {
 export interface Moment {
   context: Context
   can: (ability: Ability) => boolean
-  /** The player's wishes. */
-  oneThumb: boolean
+  /** A single hand plays on the screen, and this is how it gets about. */
+  alone?: Moves
   edgeSprint: boolean
   ducks: boolean
   /** There is no room to stand up. */
@@ -38,6 +39,19 @@ export interface Moment {
   sprints: boolean
   aims: boolean
   auto: boolean
+  /** The only stick, or the arrows, turn the view now, and up and down do not walk. */
+  looks: boolean
+  /** One press of Fire holds it, and this says whether it is held now. */
+  fires?: boolean
+  /** The car moves, or it is about to. */
+  rolls: boolean
+  /** It is at a standstill now. */
+  stands: boolean
+  boosts: boolean
+  /** They want to get out, and the car brakes for that. */
+  leaves: boolean
+  /** It stands before something, and waiting any longer would be of no use. */
+  stuck: boolean
   target?: Target
   /** Whether there is more than one thing to do. */
   others: boolean
@@ -131,9 +145,94 @@ const low = ({ keptDown, ducks }: Moment): Shown => ({
   lit: ducks || keptDown,
 })
 
+const always: Buttons = { menu: { does: 'menu', text: 'Menu' }, more: { does: 'more', text: 'Actions' } }
+
+/** On and off with one press each. What it `said` tells the two apart, so that a second tap undoes nothing. */
+const flips = (does: ActionId, text: string, on: boolean): Shown => ({ does, text, on, said: `${does} ${on}` })
+
+/** Drawn as triangles. The words are for whoever cannot see them, but Stop is for everybody. */
+const arrow = (does: ActionId, label: string): Shown => ({ does, text: '', label })
+
+/** The four arrows, for a hand that pushes no stick. */
+function arrows(m: Moment): Buttons {
+  const { context, auto, rolls, looks } = m
+  if (context === 'driver' && !looks)
+    return {
+      ahead: arrow('gas', rolls ? 'Drive faster' : 'Drive'),
+      behind: rolls && !m.stuck ? { does: 'brake', text: 'Stop', said: 'stop' } : arrow('brake', 'Drive back'),
+      toLeft: arrow('steerLeft', 'Steer left'),
+      toRight: arrow('steerRight', 'Steer right'),
+    }
+  const tilts = looks || context === 'passenger'
+  const stops = auto && !tilts
+  return {
+    ahead: tilts ? arrow('lookUp', 'Look up') : arrow('forward', auto ? 'Go faster' : 'Walk'),
+    behind: tilts
+      ? arrow('lookDown', 'Look down')
+      : stops
+        ? { does: 'back', text: 'Stop', said: 'stop' }
+        : arrow('back', 'Step back'),
+    toLeft: arrow('turnLeft', 'Turn left'),
+    toRight: arrow('turnRight', 'Turn right'),
+  }
+}
+
+/** Go and Stop are one button, and it never says what is not true. */
+const goes = (does: ActionId, on: boolean, what: string): Shown =>
+  on ? { does, text: 'Stop', lit: true, said: 'stop' } : { does, text: 'Go', said: what }
+
+/** One hand: what it needs most stands round its stick or its arrows, and the rest is in the list of all actions. */
+function single(m: Moment): Buttons {
+  const { context, can, alone } = m
+  const ways = alone === 'arrows' ? arrows(m) : {}
+  /** Whoever taps to get about looks around by dragging, all the time. In a car it is for the time that it stands. */
+  const look = (wanted: boolean): Buttons =>
+    alone !== 'tap' && (m.looks || wanted) ? { look: flips('look', 'Look', m.looks) } : {}
+  const exit: Buttons = {
+    exit: { does: 'exit', text: 'Get out', waits: m.asks, lit: m.leaves, said: `exit ${m.leaves}` },
+  }
+  if (context === 'passenger') return { ...always, ...ways, ...exit }
+  if (context === 'driver')
+    return {
+      ...always,
+      ...(alone === 'arrows' ? ways : { auto: goes('go', m.rolls, 'drive') }),
+      ...exit,
+      ...(can('horn') ? { horn: { does: 'horn', text: 'Horn', now: true } } : {}),
+      // Nobody needs the handbrake while the car stands. The lower arrow goes back by itself.
+      ...(!m.stands
+        ? { handbrake: driver.handbrake }
+        : alone === 'arrows'
+          ? {}
+          : { handbrake: { does: 'reverse', text: 'Back', label: 'Drive back' } }),
+      boost: flips('boost', 'Boost', m.boosts),
+      ...look(alone === 'arrows' && !m.rolls),
+    }
+  if (!onFoot(context)) return {}
+  const builds = context === 'build'
+  const target = builds ? undefined : toDo(m)
+  const { main, second, third, item, done } = hands(m)
+  const { fires } = m
+  return {
+    ...always,
+    ...(alone === 'arrows' ? ways : { auto: goes('auto', m.auto, 'walk') }),
+    jump: { does: 'jump', text: 'Jump' },
+    ...(can('duck') && (m.ducks || m.keptDown) ? { duck: { ...low(m), said: `duck ${m.ducks}` } } : {}),
+    ...look(builds || alone === 'arrows'),
+    ...(target ? { interact: target } : {}),
+    ...(m.others && !builds ? { choose: { does: 'choose', text: 'Other', label: 'Other things to do here' } } : {}),
+    ...(main ? { main: fires === undefined ? main : { ...main, on: fires, said: `fire ${fires}` } } : {}),
+    ...(second ? { second: second.does === 'aim' ? flips('aim', 'Aim', m.aims) : second } : {}),
+    ...(done ? { done } : {}),
+    // To reload is in the list, and a thing that is empty does it when you fire.
+    ...(builds ? { third, piece: item } : item ? { third: nextWeapon, item } : {}),
+  }
+}
+
+const nextWeapon: Shown = { does: 'nextWeapon', text: 'Next', label: 'Next weapon' }
+
 export function buttonsFor(m: Moment): Buttons {
   const { context, can } = m
-  const always: Buttons = { menu: { does: 'menu', text: 'Menu' }, more: { does: 'more', text: 'Actions' } }
+  if (m.alone) return single(m)
   const exits: Buttons = {
     exit: { does: 'exit', text: 'Get out', waits: m.asks },
     ...(can('seats') ? { seat: { does: 'seat', text: 'Seats' } } : {}),
@@ -157,12 +256,6 @@ export function buttonsFor(m: Moment): Buttons {
     ...(m.others ? { choose: { does: 'choose', text: 'Other', label: 'Other things to do here' } } : {}),
     ...hands(m),
     ...(m.edgeSprint ? {} : { sprint: { does: 'sprint', text: 'Sprint', on: m.sprints } }),
-    ...(m.oneThumb
-      ? {
-          auto: { does: 'auto', text: m.auto ? 'Stop' : 'Walk on', lit: m.auto, said: m.auto ? 'stop' : 'walk on' },
-          recenter: { does: 'recenter', text: 'Center' },
-        }
-      : {}),
   }
 }
 
@@ -173,18 +266,23 @@ export function buttonsFor(m: Moment): Buttons {
 export function placesFor({
   context,
   can,
-  oneThumb,
+  alone,
   edgeSprint,
-}: Pick<Moment, 'context' | 'can' | 'oneThumb' | 'edgeSprint'>) {
+}: Pick<Moment, 'context' | 'can' | 'alone' | 'edgeSprint'>) {
   const slots: Slot[] = ['menu', 'more']
-  if (context === 'driver') {
-    slots.push('gas', 'brake', 'exit', 'seat', 'handbrake', 'horn', 'map')
-    // With one thumb the rim of the stick does it.
-    if (!(oneThumb && edgeSprint)) slots.push('boost')
-  } else if (context === 'passenger') slots.push('exit', 'seat', 'map')
+  if (alone) {
+    if (alone === 'arrows') slots.push('ahead', 'behind', 'toLeft', 'toRight')
+    else if (context !== 'passenger') slots.push('auto')
+    if (context === 'driver')
+      slots.push('exit', 'handbrake', 'horn', 'boost', ...(alone === 'tap' ? [] : ['look' as const]))
+    else if (context === 'passenger') slots.push('exit')
+    else if (context === 'build') slots.push('main', 'piece', 'done', 'jump', 'look', 'second', 'third', 'duck')
+    else slots.push('interact', 'jump', 'main', 'choose', 'look', 'duck', 'second', 'third', 'item')
+    slots.push('map')
+  } else if (context === 'driver') slots.push('gas', 'brake', 'exit', 'seat', 'handbrake', 'horn', 'map', 'boost')
+  else if (context === 'passenger') slots.push('exit', 'seat', 'map')
   else {
     slots.push('jump', 'duck', 'interact', 'choose')
-    if (oneThumb) slots.push('auto', 'recenter')
     if (context === 'build' || can('weapons') || can('carry')) slots.push('main')
     if (context === 'build' || can('weapons')) slots.push('second', 'third')
     // The way out of building stands where the bag is otherwise. That is in the list of actions then.

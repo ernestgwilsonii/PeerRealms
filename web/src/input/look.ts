@@ -33,8 +33,12 @@ export class Look {
   pitch = -0.18
   /** When you last looked around, in milliseconds. A tremble does not count. */
   looked = Number.NEGATIVE_INFINITY
+  /** The same for looking up or down. */
+  tilted = Number.NEGATIVE_INFINITY
   private right = 0
   private up = 0
+  /** In radians, to the right and up, whatever the speeds are that somebody has set. */
+  private exact: Point = { x: 0, y: 0 }
   private glide = new Glide()
   /** How far you have turned since then, in radians, where to and fro is nothing. */
   private sway: Point = { x: 0, y: 0 }
@@ -73,6 +77,11 @@ export class Look {
     this.up -= dy * k
   }
 
+  /** Exactly so far to the right and up in the next picture, in radians. */
+  by({ x, y }: Point) {
+    this.exact = { x: this.exact.x + x, y: this.exact.y + y }
+  }
+
   /**
    * Once for each picture, after `dt` seconds. `now` is the time of the picture itself, and not when we get round to
    * working on it. A drag is a distance and is used up here, whatever the frame rate is.
@@ -80,16 +89,20 @@ export class Look {
    */
   update(dt: number, turn: Point, aims: boolean, now: number) {
     const { horizontal, vertical, aimed, stick, invertY } = this.feel()
+    const { exact } = this
     const way = this.glide.take(now)
     const dragged = { x: this.right + way.x, y: this.up + way.y }
     this.right = this.up = 0
+    this.exact = { x: 0, y: 0 }
     if (dragged.x || dragged.y) this.dragged = now
     const rate = now - this.dragged < DRAGS ? 0 : dt * stick
     const right = dragged.x + turn.x * TURN * rate
     const up = dragged.y + turn.y * TILT * rate
-    if (!right && !up) return
+    if (!right && !up && !exact.x && !exact.y) return
     const k = aims ? aimed : 1
-    const [across, along] = [right * horizontal * k, up * vertical * k * (invertY ? -1 : 1)]
+    const across = right * horizontal * k + exact.x
+    const along = (up * vertical * k + exact.y) * (invertY ? -1 : 1)
+    if (along) this.tilted = now
     this.yaw -= across
     this.pitch = clamp(this.pitch + along, -STEEPEST, STEEPEST)
     this.sway = { x: this.sway.x + across, y: this.sway.y + along }
@@ -101,6 +114,7 @@ export class Look {
   /** What was dragged and not used yet belongs to the past. */
   forget() {
     this.right = this.up = 0
+    this.exact = { x: 0, y: 0 }
     this.glide.forget()
   }
 
@@ -109,6 +123,6 @@ export class Look {
     this.forget()
     this.yaw = heading
     this.pitch = -0.1
-    this.looked = Number.NEGATIVE_INFINITY
+    this.looked = this.tilted = Number.NEGATIVE_INFINITY
   }
 }

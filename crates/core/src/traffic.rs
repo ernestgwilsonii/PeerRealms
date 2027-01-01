@@ -1,12 +1,17 @@
 //! The cars that drive about in a city by themselves. Only the host runs them.
 //! They keep to their lane and to the lights, give way, stop for people, and
 //! anyone can take one that has stopped.
-use crate::car::ahead;
+use crate::car::{ahead, reach};
 use crate::city::{City, Dice, hash, light, round};
 use crate::manifest::{Manifest, Object};
 use crate::sim::{DT, World};
 use rapier3d::prelude::Vector;
 use std::f32::consts::FRAC_PI_2;
+
+/// Metres that the city's cars leave between them and that of a player.
+const GAP: f32 = 1.5;
+/// How hard they brake at most, in metres per second squared.
+const BRAKES: f32 = 9.0;
 
 /// Someone else's car on its way through the city.
 #[derive(Clone, Debug, Default)]
@@ -104,8 +109,8 @@ impl Traffic {
         }
     }
 
-    /// One tick. `obstacles` are cars driven or left by players (true) and people on foot (false).
-    pub fn step(&mut self, seconds: f32, obstacles: &[(Vector, bool)]) {
+    /// One tick. `obstacles` are cars driven or left by players, with their heading, and people on foot, without one.
+    pub fn step(&mut self, seconds: f32, obstacles: &[(Vector, Option<f32>)]) {
         let city = self.city;
         let poses: Vec<(Vector, f32)> = self.drivers.iter().map(|d| city.place(d)).collect();
         let before = self.drivers.clone();
@@ -131,7 +136,7 @@ impl Traffic {
                 red = wait;
                 if !wait && d.s > line - 14.0 {
                     let left = (d.next + 4 - d.dir) % 4 == 3;
-                    wait = before.iter().enumerate().any(|(j, o)| {
+                    let others = before.iter().enumerate().any(|(j, o)| {
                         if j == i || o.away {
                             return false;
                         }
@@ -140,11 +145,15 @@ impl Traffic {
                         // Turning left gives way to those coming the other way.
                         // Two of them turning left would cross: the one further on goes first.
                         let also = (o.next + 4 - o.dir) % 4 == 3;
+                        // But not to somebody who waits as well, for a street that is full.
                         let coming = left
                             && o.dir == (d.dir + 2) % 4
                             && step(o.node, o.dir) == node
+                            && (o.stuck < 60 || o.v > 0.0)
                             && if also {
-                                o.s > line + 0.4 || (o.s, j) > (d.s, i) && o.s > line - 14.0
+                                // Or the one that cannot stop before the crossing any more.
+                                o.s + o.v * o.v / (2.0 * BRAKES) > line + 0.4
+                                    || (o.s, j) > (d.s, i) && o.s > line - 14.0
                             } else {
                                 // The turn takes almost five seconds. This is how far they get
                                 // in that time, gaining speed all the way.
@@ -153,6 +162,9 @@ impl Traffic {
                             };
                         full || coming
                     });
+                    let players =
+                        obstacles.iter().any(|(at, car)| car.is_some_and(|h| city.fills(node, d.next, *at, h)));
+                    wait = others || players;
                 }
                 if wait {
                     top = top.min(slow(0.0, line - d.s));
@@ -163,12 +175,10 @@ impl Traffic {
             }
 
             let mut room = f32::MAX;
-            let mut see = |at: Vector, half: f32, long: f32| {
+            let see = |at: Vector, half: f32, long: f32| {
                 let off = at - p;
                 let (along, across) = (off.dot(f), off.dot(right).abs());
-                if along > 0.5 && along < 32.0 && across < half && off.y.abs() < 2.5 {
-                    room = room.min(along - long)
-                }
+                if along > 0.5 && along < 32.0 && across < half && off.y.abs() < 2.5 { along - long } else { f32::MAX }
             };
             // After a long wait for each other, someone has to go first.
             if d.stuck > 480 + i as u32 * 20 {
@@ -179,17 +189,25 @@ impl Traffic {
             for (j, (at, h)) in poses.iter().enumerate() {
                 // But nobody drives into the back of a car that goes the same way.
                 if j != i && !before[j].away && (d.pushy == 0 || ahead(*h).dot(f) > 0.87) {
-                    see(*at, 1.9, 5.6)
+                    room = room.min(see(*at, 1.9, 5.6))
                 }
             }
             for (at, car) in obstacles {
-                if *car { see(*at, 2.0, 6.2) } else { see(*at, 1.7, 4.2) }
+                room = room.min(match car {
+                    None => see(*at, 1.7, 4.2),
+                    Some(h) if turning => city.until(d, *at, *h) - GAP,
+                    // It takes up more of the street when it stands at an angle.
+                    Some(h) => {
+                        let ((nose, side), (long, wide)) = (reach(0.0), reach(h - heading));
+                        see(*at, side + wide, nose + long + GAP)
+                    }
+                })
             }
             if room < f32::MAX {
                 top = top.min(if room < 0.2 { 0.0 } else { slow(0.0, room) })
             }
 
-            let change = if top > d.v { 2.6 } else { 9.0 } * DT;
+            let change = if top > d.v { 2.6 } else { BRAKES } * DT;
             d.v += (top - d.v).clamp(-change, change);
             d.stuck = if d.v > 0.3 {
                 d.stuck.saturating_sub(4)
@@ -308,6 +326,36 @@ impl City {
         let at = step(d.node, d.dir);
         let open: Vec<u8> = [0, 0, 1, 3].into_iter().map(|t| (d.dir + t) % 4).filter(|t| self.leads(at, *t)).collect();
         open[(d.seed >> 16) as usize % open.len()]
+    }
+
+    /// Whether a car that stands there leaves no room behind this crossing for one that goes on in that direction.
+    fn fills(&self, node: [i32; 2], dir: u8, at: Vector, heading: f32) -> bool {
+        let (f, r) = (way(dir), way((dir + 1) % 4));
+        let off = at - self.cross(node) - f * (self.road / 2.0) - r * self.lane();
+        let (_, wide) = reach(heading + dir as f32 * FRAC_PI_2);
+        (0.0..8.0).contains(&off.dot(f)) && off.dot(r).abs() < reach(0.0).1 + wide && off.y.abs() < 2.5
+    }
+
+    /// Metres until a car that turns at the next crossing touches one that stands there. It looks round the corner.
+    fn until(&self, d: &Driver, at: Vector, heading: f32) -> f32 {
+        const LOOKS: f32 = 20.0;
+        const STEP: f32 = 0.5;
+        let (p, h) = self.place(d);
+        // What is behind it or beside it does not matter.
+        if (at - p).length() > LOOKS || (at - p).dot(ahead(h)) < 0.5 {
+            return f32::MAX;
+        }
+        let whole = self.block + self.through(d);
+        let (nose, side) = reach(0.0);
+        let touches = |by: f32| {
+            let s = d.s + by;
+            let (node, dir, s) = if s < whole { (d.node, d.dir, s) } else { (step(d.node, d.dir), d.next, s - whole) };
+            let (p, h) = self.place(&Driver { node, dir, s, next: d.next, ..Default::default() });
+            let (f, off) = (ahead(h), at - p);
+            let (long, wide) = reach(heading - h);
+            off.y.abs() < 2.5 && off.dot(f).abs() < nose + long && (off.x * f.z - off.z * f.x).abs() < side + wide
+        };
+        (0..(LOOKS / STEP) as u32).map(|n| n as f32 * STEP).find(|by| touches(*by)).unwrap_or(f32::MAX)
     }
 
     /// Metres driven inside the crossing.

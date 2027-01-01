@@ -156,11 +156,11 @@ Without a `size` a model keeps its own, and people walk through it. A height alo
 all three numbers it is solid as well: an invisible box of that size, which people bump into and stand on. If the model
 does not load, they see that box in its place.
 
-```bash
-npm run realms -- optimize chair.glb        # shrink a model and add it to the library
-npm run realms -- fetch wooden_crate_01     # add a free scan from polyhaven.com
-npm run realms -- person Female_Adult_05 Kim    # add a character that players can choose
-```
+| Command                                        | What it does                                      |
+| ---------------------------------------------- | ------------------------------------------------- |
+| `npm run realms -- optimize chair.glb`         | Shrinks a model and adds it to the library        |
+| `npm run realms -- fetch wooden_crate_01`      | Adds a free scan from polyhaven.com               |
+| `npm run realms -- person Female_Adult_05 Kim` | Adds a character that players can choose          |
 
 The characters are `Female_Adult_01` to `17` and `Male_Adult_01` to `21` of Microsoft Rocketbox, which has
 [pictures of them](https://github.com/microsoft/Microsoft-Rocketbox/tree/master/Assets/Avatars/Adults).

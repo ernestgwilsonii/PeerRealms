@@ -176,7 +176,8 @@ describe('PEERREALMS_PORT', () => {
 })
 
 it('PEERREALMS_DIR gives a server Realms of its own, so that several can run side by side', async () => {
-  vi.stubEnv('PEERREALMS_DIR', '../others')
+  // Command Prompt leaves a space there.
+  vi.stubEnv('PEERREALMS_DIR', '../others ')
   const others = resolve(root, '../others')
   expect(await run('serve', '--no-open')).toEqual([`server --bind 127.0.0.1 --port 15150 --realms ${others}`])
   vi.stubEnv('PEERREALMS_DIR', '')

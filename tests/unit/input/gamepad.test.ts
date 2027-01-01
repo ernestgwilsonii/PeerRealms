@@ -7,8 +7,9 @@ import type { ActionId, Context } from '../../../web/src/input/actions.ts'
 import type { Point } from '../../../web/src/input/axes.ts'
 import { Bindings } from '../../../web/src/input/bindings.ts'
 import { Introduction, type PadState, Pads } from '../../../web/src/input/gamepad.ts'
+import { type InHands, onHalf, reach } from '../../../web/src/input/halves.ts'
 import { Intents } from '../../../web/src/input/intents.ts'
-import { type Settings, settingsFrom } from '../../../web/src/input/settings.ts'
+import { type Hand, type Settings, settingsFrom } from '../../../web/src/input/settings.ts'
 
 /** The order in which browsers count the buttons of a gamepad that they know. Up, Down, Left and Right are the cross. */
 const names = [
@@ -601,6 +602,43 @@ describe('a list', () => {
     expect(began()).toEqual([way])
   })
 
+  it('is gone through with either stick, so that nobody has to say first which half they hold', () => {
+    intents.context = 'inventory'
+    const pad = inHand()
+    for (const pushed of ['right', 'left'] as const)
+      for (const [y, way] of [
+        [1, 'down'],
+        [-1, 'up'],
+      ] as const) {
+        pad[pushed](0, y)
+        frames()
+        expect(began()).toEqual([way])
+        pad[pushed](0, 0)
+        frames()
+      }
+    // Both at once are one step, and the one that is pushed farther has it.
+    pad.left(0, 0.7)
+    pad.right(0, -1)
+    frames()
+    expect(began()).toEqual(['up'])
+  })
+
+  it('has a button for its choice on each half of the start page and the settings, and only there', () => {
+    const pad = inHand()
+    for (const [where, does] of [
+      ['menu', ['confirm']],
+      ['inventory', []],
+      ['foot', ['fire']],
+    ] as const) {
+      intents.context = where
+      tap(pad, 'RT')
+      expect(began()).toEqual(does)
+    }
+    intents.context = 'menu'
+    tap(pad, 'LT')
+    expect(began()).toEqual(['confirm'])
+  })
+
   it.each(['stick', 'cross'])('goes on while the %s is held, first after a moment and then evenly', how => {
     intents.context = 'inventory'
     const pad = inHand()
@@ -1056,6 +1094,372 @@ describe('a gamepad with less on it', () => {
     frames()
     expect(look()).toEqual([1, 0])
   })
+})
+
+describe.each<[Hand, Hand]>([
+  ['right', 'left'],
+  ['left', 'right'],
+])('a gamepad in the %s hand alone', (hand, other) => {
+  let half: 'both' | Hand
+  let hands: InHands
+  beforeEach(() => {
+    half = hand
+    hands = 'empty'
+    const bindings = new Bindings(
+      () => settings,
+      () => false,
+      () => half,
+      () => hands,
+    )
+    pads = new Pads(
+      intents,
+      bindings,
+      () => settings,
+      () => half,
+    )
+  })
+  const [trigger, bumper, south, west, east, north, small, stick] = reach[hand].map(i => names[i])
+
+  it.each<Context>(['foot', 'build', 'driver', 'passenger'])(
+    'moves with either stick, and never the view (%s)',
+    where => {
+      intents.context = where
+      const pad = inHand()
+      const turns = vi.spyOn(intents.turn, 'set')
+      for (const pushed of [hand, other]) {
+        pad[pushed](0.6, -0.8)
+        expect(frames()).toBe(true)
+        expect(walk()).toEqual([0.6, 0.8])
+        pad[pushed](0, 0)
+        frames()
+        expect(walk()).toEqual(nothing)
+      }
+      // What the only stick is for, walking, steering or looking around, is not decided here.
+      expect(turns).not.toHaveBeenCalled()
+    },
+  )
+
+  it('goes by the stick that is pushed farther, and by the one of its half when both are', () => {
+    const pad = inHand()
+    pad[hand](0, -0.5)
+    pad[other](1, 0)
+    frames()
+    expect(walk()).toEqual([1, 0])
+    pad[hand](0, -1)
+    frames()
+    expect(walk()).toEqual([0, 1])
+    pad[hand](0, -0.5)
+    pad[other](0.2, 0)
+    frames()
+    expect(walk()[0]).toBe(0)
+    expect(walk()[1]).toBeGreaterThan(0.3)
+  })
+
+  it('says once for each picture where its stick is', () => {
+    const pad = inHand()
+    const moves = vi.spyOn(intents.move, 'set')
+    pad[hand](1, 0)
+    pad[other](0, 0.3)
+    frames(5)
+    expect(moves.mock.calls).toEqual(Array(5).fill(['pad', 1, -0]))
+  })
+
+  it('takes no notice of a stick on the other half that is worn and does not rest in the middle', () => {
+    const pad = inHand({ axes: other === 'left' ? [0.25, 0.1, 0, 0] : [0, 0, 0.25, 0.1] })
+    expect(walk()).toEqual(nothing)
+    pad[hand](0, -0.2)
+    frames()
+    expect(walk()[0]).toBe(0)
+    expect(walk()[1]).toBeGreaterThan(0)
+  })
+
+  it('walks with the only stick of a gamepad that has one', () => {
+    const pad = plug({ axes: [0, 0] })
+    frames(10)
+    pad.left(0, -1)
+    frames()
+    expect(walk()).toEqual([0, 1])
+  })
+
+  it('runs at the rim, and until the stick has come back a little', () => {
+    const pad = inHand()
+    const runs = [0.9, 0.96, 0.9, 0.87, 0.9, 1, 0].map(far => {
+      pad[hand](0, -far)
+      frames()
+      return intents.rim
+    })
+    expect(runs).toEqual([false, true, true, false, false, true, false])
+  })
+
+  it.each([
+    ['one that the browser knows', 'standard'],
+    ['one that it does not know', ''],
+  ])('does not go on running when it is unplugged, or when another gamepad is used: %s', (_, mapping) => {
+    const [first, second] = [inHand({ index: 0 }), inHand({ index: 1, mapping })]
+    const run = (pad: Fake) => {
+      pad[hand](0, 0)
+      later()
+      pad[hand](0, -1)
+      later()
+      return intents.rim
+    }
+    expect(run(first)).toBe(true)
+    tap(second, 'Home')
+    expect([intents.rim, walk()]).toEqual([false, nothing])
+    expect(run(first)).toBe(true)
+    unplug(first)
+    expect([intents.rim, walk()]).toEqual([false, nothing])
+  })
+
+  it('leaves the rim of the stick on the screen alone while a finger moves you with that', () => {
+    const pad = inHand()
+    /** As in touch.ts. A finger that lies still does not say it again. */
+    const finger = (x: number, y: number, rim: boolean) => {
+      intents.move.set('touch', x, y)
+      intents.rim = rim
+    }
+    finger(0, 1, true)
+    frames(3)
+    expect([walk(), intents.rim]).toEqual([[0, 1], true])
+    pad[hand](0.6, 0)
+    frames()
+    expect(intents.rim).toBe(false)
+    // The one of the gamepad is held at its rim now, and the finger comes back all the same.
+    pad[hand](1, 0)
+    for (const rim of [false, true]) {
+      finger(0, 0, false)
+      frames()
+      expect([walk(), intents.rim]).toEqual([[1, 0], true])
+      finger(-1, 0, rim)
+      frames(3)
+      expect([walk(), intents.rim]).toEqual([[-1, 0], rim])
+    }
+    pad[hand](0, 0)
+    frames(3)
+    expect([walk(), intents.rim]).toEqual([[-1, 0], true])
+  })
+
+  it('takes its own rim along when it stops, whoever moves you then', () => {
+    const pad = inHand()
+    intents.move.set('touch', 0, 0.5)
+    pad[hand](1, 0)
+    frames()
+    expect([walk(), intents.rim]).toEqual([[1, 0], true])
+    pad[hand](0, 0)
+    frames()
+    expect([walk(), intents.rim]).toEqual([[0, 0.5], false])
+    intents.move.clear()
+    pad[hand](1, 0)
+    frames()
+    intents.press('back', 'keys', 'KeyS')
+    frames()
+    expect([walk(), intents.rim]).toEqual([[0, -1], false])
+    intents.lift('back', 'KeyS')
+    frames()
+    expect([walk(), intents.rim]).toEqual([[1, 0], true])
+  })
+
+  it.each<[Context, InHands]>([
+    ['foot', 'empty'],
+    ['foot', 'weapon'],
+    ['foot', 'tool'],
+    ['foot', 'full'],
+    ['build', 'empty'],
+    ['driver', 'empty'],
+    ['passenger', 'empty'],
+  ])('needs no more than the stick and one button at the same time (%s, %s)', (where, these) => {
+    intents.context = where
+    hands = these
+    const pad = inHand()
+    pad[hand](0, -1)
+    frames()
+    for (const i of reach[hand]) {
+      const [id] = onHalf(hand, i, where, these)
+      pad.press(names[i])
+      frames(30)
+      expect(began(), names[i]).toEqual(id ? [id] : [])
+      expect(walk(), names[i]).toEqual([0, 1])
+      pad.release(names[i])
+      frames()
+      expect(id && intents.holds(id), names[i]).toBeFalsy()
+    }
+  })
+
+  it.each<Hand>(['right', 'left'])('goes through a list with the %s stick', pushed => {
+    intents.context = 'inventory'
+    const pad = inHand()
+    for (const [x, y, way] of [
+      [0, 1, 'down'],
+      [0, -1, 'up'],
+      [1, 0, 'toRight'],
+      [-1, 0, 'toLeft'],
+    ] as const) {
+      pad[pushed](x, y)
+      frames()
+      expect(began()).toEqual([way])
+      pad[pushed](0, 0)
+      frames()
+    }
+    pad[pushed](0, 1)
+    frames(60)
+    expect(began().length).toBeGreaterThan(3)
+  })
+
+  it('takes one step when both sticks are pushed together, and with the stick and the cross', () => {
+    intents.context = 'inventory'
+    const pad = inHand()
+    pad.left(0, 1)
+    pad.right(0, 1)
+    frames()
+    expect(began()).toEqual(['down'])
+    pad.left(0, 0)
+    pad.right(0, 0)
+    frames()
+    pad.press('Down')
+    pad[hand](0, 1)
+    frames()
+    expect(began()).toEqual(['down'])
+  })
+
+  it('goes on and on through a list with the cross, on whichever half that is', () => {
+    intents.context = 'menu'
+    const pad = inHand()
+    pad.press('Down')
+    frames(60)
+    const steps = began()
+    expect(steps.length).toBeGreaterThan(3)
+    expect(new Set(steps)).toEqual(new Set(['down']))
+  })
+
+  it('chooses, goes back and turns to the next group with its own buttons', () => {
+    intents.context = 'inventory'
+    const pad = inHand()
+    const all = [trigger, bumper, south, west, east, north, small, stick]
+    const does = all.map(button => {
+      tap(pad, button)
+      return began().join() || 'nothing'
+    })
+    expect(does).toEqual(
+      hand === 'right'
+        ? ['confirm', 'dismiss', 'confirm', 'previousTab', 'dismiss', 'nextTab', 'dismiss', 'nothing']
+        : ['confirm', 'dismiss', 'down', 'toLeft', 'toRight', 'up', 'dismiss', 'confirm'],
+    )
+  })
+
+  it('chooses nothing in a list with a stick that clicks because it is pushed so hard', () => {
+    intents.context = 'menu'
+    const pad = inHand()
+    pad[hand](0, 1)
+    frames()
+    expect(began()).toEqual(['down'])
+    tap(pad, stick)
+    expect(began()).toEqual([])
+    // At rest it means that, on the half that has no other button for the thumb.
+    for (const rest of [0.3, 0]) {
+      pad[hand](0, rest)
+      frames()
+      tap(pad, stick)
+      expect(began()).toEqual(hand === 'left' ? ['confirm'] : [])
+    }
+    // While you walk it is what it always is.
+    intents.context = 'foot'
+    pad[hand](0, -1)
+    frames()
+    began()
+    tap(pad, stick)
+    expect(began()).toEqual(onHalf(hand, reach[hand].at(-1)!, 'foot', 'empty').slice(0, 1))
+  })
+
+  it.each<['both' | Hand, 'both' | Hand]>([
+    [hand, 'both'],
+    [hand, other],
+    ['both', hand],
+  ])('holds nothing any more when somebody changes from %s to %s, before a fresh press', (before, after) => {
+    half = before
+    hands = 'weapon'
+    const pad = inHand()
+    pad.left(0, -1)
+    pad.right(1, 0)
+    pad.press('RT', 'LT')
+    frames()
+    expect(intents.holds('fire')).toBe(true)
+    began()
+    half = after
+    // The page lets go of everything then: see how controls.ts watches the preferences.
+    intents.clear()
+    frames(60)
+    expect(began()).toEqual([])
+    expect(['fire', 'aim'].filter(id => intents.holds(id as ActionId))).toEqual([])
+    expect({ walk: walk(), look: look(), rim: intents.rim }).toEqual({ walk: nothing, look: nothing, rim: false })
+    pad.left(0, 0)
+    pad.right(0, 0)
+    pad.release('RT', 'LT')
+    frames()
+    pad.left(0, -1)
+    pad.press(after === 'left' ? 'LT' : 'RT')
+    frames()
+    expect([walk(), began()]).toEqual([[0, 1], ['fire']])
+  })
+
+  it.each<['both' | Hand, 'both' | Hand]>([
+    ['both', hand],
+    [hand, other],
+    [hand, 'both'],
+  ])('does nothing more with the press that has just chosen this in a list: from %s to %s', (before, after) => {
+    // Behind a window nothing is held, so nobody lets go of anything there.
+    intents.context = 'menu'
+    const pad = inHand()
+    intents.onAction = id => {
+      did.push(id)
+      half = after
+    }
+    for (const button of names) {
+      half = before
+      pad.press(button)
+      frames(20)
+      pad.release(button)
+      frames()
+      expect(began().length, button).toBeLessThan(2)
+    }
+  })
+
+  it('does not walk on by itself because the weapon is gone while a finger is on the trigger', () => {
+    hands = 'weapon'
+    const pad = inHand()
+    pad.press(trigger)
+    frames()
+    hands = 'empty'
+    frames(30)
+    expect(began()).toEqual(['fire'])
+    pad.release(trigger)
+    frames()
+    tap(pad, trigger)
+    expect(began()).toEqual(['auto'])
+    expect(intents.holds('fire')).toBe(false)
+  })
+
+  it('gives a button to the settings while they wait for one, and does nothing else', () => {
+    intents.context = 'menu'
+    const pad = inHand()
+    const chosen: number[] = []
+    pads.capture = button => chosen.push(button)
+    tap(pad, trigger)
+    expect([chosen, began()]).toEqual([[numberOf(trigger)], []])
+  })
+})
+
+it('leaves the rim of the stick on the screen to a finger as long as both hands hold the gamepad', () => {
+  const pad = inHand()
+  pad.left(0, -1)
+  frames()
+  expect(intents.rim).toBe(false)
+  intents.rim = true
+  for (const y of [-1, 0, -1]) {
+    pad.left(0, y)
+    frames()
+  }
+  unplug(pad)
+  expect(intents.rim).toBe(true)
 })
 
 describe('choosing a button in the settings', () => {

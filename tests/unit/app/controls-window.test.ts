@@ -3,15 +3,23 @@
  * The window in which players set up their controls, and in which the help stands. happy-dom has windows, but it has no
  * layout, and it does nothing by itself with the focus. What a browser does besides is played here.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { placesFor } from '../../../web/src/app/buttons.ts'
-import { ControlsWindow, preview } from '../../../web/src/app/controls-window.ts'
+import { ControlsWindow, preview, previewAlone } from '../../../web/src/app/controls-window.ts'
 import { $ } from '../../../web/src/app/dom.ts'
+import { REST, tooEarly } from '../../../web/src/app/pages.ts'
 import { store } from '../../../web/src/app/store.ts'
-import { type ActionId, actionIds, actions, common, PAD } from '../../../web/src/input/actions.ts'
+import { type Ability, type ActionId, actionIds, actions, common, PAD } from '../../../web/src/input/actions.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
-import type { Side } from '../../../web/src/input/layout.ts'
-import { type Held, type Learned, type Settings, usual } from '../../../web/src/input/settings.ts'
+import { arrange, type Rect, type Side } from '../../../web/src/input/layout.ts'
+import {
+  type Hand,
+  type Held,
+  type Learned,
+  type Moves,
+  type Settings,
+  usual,
+} from '../../../web/src/input/settings.ts'
 import { Armoury } from '../../../web/src/practice/armoury.ts'
 import { eachWithANewPage, hold, key, pad, press, screen } from '../input/setup.ts'
 import { openPage, walking } from './setup.ts'
@@ -19,7 +27,7 @@ import { openPage, walking } from './setup.ts'
 eachWithANewPage()
 
 type Tab = NonNullable<Parameters<ControlsWindow['open']>[0]>
-const tabs: Tab[] = ['Touch', 'Looking', 'Keyboard and mouse', 'Gamepad', 'Comfort', 'Help']
+const tabs: Tab[] = ['Touch', 'Looking', 'Keyboard and mouse', 'Controller', 'Comfort', 'Help']
 
 let controls: Controls
 let settings: ControlsWindow
@@ -101,7 +109,8 @@ function turnPhone() {
   dispatchEvent(new Event('resize'))
 }
 
-const inputs = () => [...body().querySelectorAll('input')]
+/** Those that you see. What belongs to another answer is still there, but hidden. */
+const inputs = () => [...body().querySelectorAll('input')].filter(input => !input.closest('[hidden]'))
 /** What a screen reader says for it: the words, without a picture that is hidden from it. */
 const words = (e: Element) =>
   [...e.children]
@@ -135,7 +144,17 @@ const other: Settings = {
   sameSide: false,
   stick: 'fixed',
   edgeSprint: false,
-  oneThumb: true,
+  hands: 'two',
+  half: 'left',
+  one: {
+    hand: 'left',
+    moves: 'arrows',
+    size: 2,
+    moved: { upright: { stick: { u: 120, v: 150, size: 1 } }, sideways: {} },
+    keeps: false,
+    helps: false,
+    fire: 'toggle',
+  },
   aimByTouch: 'hold',
   size: 1.2,
   opacity: { upright: 0.5, sideways: 0.4 },
@@ -146,6 +165,7 @@ const other: Settings = {
   sprint: 'toggle',
   aim: 'toggle',
   pad: { jump: [3] },
+  halves: { right: { jump: [2] }, left: { jump: [14] } },
   dead: 0.3,
   pads: { [STRANGE]: learned },
   vibration: false,
@@ -161,23 +181,29 @@ describe('the settings', () => {
     ['Touch', 'Use the same side in both', s => s.sameSide],
     ['Touch', 'The stick: stays in its place', s => s.stick === 'fixed'],
     ['Touch', 'Push the stick to its rim to sprint', s => s.edgeSprint],
-    ['Touch', 'One thumb, while the phone is upright', s => s.oneThumb],
+    ['Touch', 'How do you play?: One hand', s => s.hands === 'one'],
     ['Touch', 'Size of the buttons', s => s.size, 1.25],
     ['Touch', 'How solid the buttons are', s => s.opacity.upright, 0.4],
     ['Looking', 'Dragging on the screen', s => s.feel.touch, 2.5],
     ['Looking', 'Mouse', s => s.feel.mouse, 0.5],
-    ['Looking', 'Stick of a gamepad, and arrow keys', s => s.feel.stick, 3],
+    ['Looking', 'Sticks and arrows', s => s.feel.stick, 3],
     ['Looking', 'To the sides', s => s.feel.horizontal, 1.5],
     ['Looking', 'Up and down', s => s.feel.vertical, 0.75],
     ['Looking', 'While you aim', s => s.feel.aimed, 0.3],
     ['Looking', 'Up and down the other way round', s => s.feel.invertY],
     ['Keyboard and mouse', 'Crouch: while the key is held', s => s.duck === 'hold'],
     ['Keyboard and mouse', 'Sprint: on and off', s => s.sprint === 'toggle'],
-    ['Gamepad', 'How far a stick has to be pushed before it counts', s => s.dead, 0.3],
-    ['Gamepad', 'Vibration', s => s.vibration],
+    ['Controller', 'Which hands hold it?: Left hand', s => s.half === 'left'],
+    ['Controller', 'Which hands hold it?: Right hand', s => s.half === 'right'],
+    ['Controller', 'How far a stick has to be pushed before it counts', s => s.dead, 0.3],
+    ['Controller', 'Vibration', s => s.vibration],
     ['Comfort', 'Strong contrast', s => s.contrast],
-    ['Comfort', 'Calm camera', s => s.calm],
-    ['Comfort', 'Vibration', s => s.vibration],
+    [
+      'Comfort',
+      'Calm camera: it does not turn, glide or follow by itself. With one hand it still turns where you steer',
+      s => s.calm,
+    ],
+    ['Comfort', 'Vibration, where the phone or controller can', s => s.vibration],
     ['Comfort', 'Show what the controls are doing', s => s.diagnostics],
   ])('%s: "%s" shows what is set, and changes it at once and for the next visit', (tab, name, of, to) => {
     const both = () => [of(controls.preferences.now), says(name)]
@@ -195,22 +221,30 @@ describe('the settings', () => {
   it('are all there, also those for weapons in a realm that has some', () => {
     controls.mechanics = new Armoury().player()
     // These are chosen by pressing something, or in the window for moving the buttons.
-    const seen = new Set(['version', 'keys', 'pad', 'pads', 'moved'])
-    for (const tab of tabs) {
-      settings.open(tab)
-      for (const input of inputs()) {
-        const before = controls.preferences.now
-        change(input, Number(input.max))
-        for (const [name, v] of Object.entries(controls.preferences.now))
-          if (JSON.stringify(v) !== JSON.stringify(before[name as keyof Settings])) seen.add(name)
+    const seen = new Set(['version', 'keys', 'pad', 'halves', 'pads', 'moved', 'one.moved'])
+    /** The wishes for one hand stand for themselves here, because two hands never see them. */
+    const all = ({ one, ...rest }: Settings) =>
+      Object.entries({
+        ...rest,
+        ...Object.fromEntries(Object.entries(one).map(([name, v]) => [`one.${name}`, v])),
+      }).map(([name, v]) => [name, JSON.stringify(v)])
+    for (const hands of ['two', 'one'] as const)
+      for (const tab of tabs) {
+        controls.preferences.setHands(hands, 'upright')
+        settings.open(tab)
+        for (const input of inputs()) {
+          const before = Object.fromEntries(all(controls.preferences.now))
+          change(input, Number(input.max))
+          for (const [name, v] of all(controls.preferences.now)) if (v !== before[name]) seen.add(name)
+        }
       }
-    }
-    expect(Object.keys(usual).filter(name => !seen.has(name))).toEqual([])
+    expect(all(usual).flatMap(([name]) => (seen.has(name) ? [] : [name]))).toEqual([])
+    expect(seen).toContain('one.fire')
   })
 
   it('say nothing about aiming where there is nothing to aim', () => {
     const aims = () =>
-      (['Touch', 'Keyboard and mouse', 'Gamepad'] as const).map(tab => {
+      (['Touch', 'Keyboard and mouse', 'Controller'] as const).map(tab => {
         settings.open(tab)
         return inputs().some(input => nameOf(input).startsWith('Aim'))
       })
@@ -220,26 +254,40 @@ describe('the settings', () => {
   })
 
   it.each<[Tab, string, string]>([
-    ['Touch', 'Reset touch controls', 'side sameSide stick edgeSprint oneThumb aimByTouch size opacity moved duck'],
+    ['Touch', 'Reset touch controls', 'side sameSide stick edgeSprint aimByTouch size opacity moved duck'],
     ['Looking', 'Reset looking', 'feel'],
     ['Keyboard and mouse', 'Reset keyboard and mouse', 'keys duck sprint aim'],
-    ['Gamepad', 'Reset gamepad', 'pad dead pads vibration duck aim'],
+    ['Controller', 'Reset controller', 'pad dead pads vibration duck aim'],
     ['Comfort', 'Reset comfort', 'contrast calm vibration diagnostics'],
   ])('%s: "%s" sets back everything that this part shows, and nothing else', (tab, name, mine) => {
-    controls.preferences.change(other)
+    const before = { ...other, half: 'both' as const }
+    controls.preferences.change(before)
     settings.open(tab)
     activate(button(name))
     const back = Object.fromEntries(mine.split(' ').map(key => [key, usual[key as keyof Settings]]))
-    expect(controls.preferences.now).toEqual({ ...other, ...back })
+    expect(controls.preferences.now).toEqual({ ...before, ...back })
     expect(focus()).toBe(name)
+  })
+
+  it('are set back for a controller in one hand as far as that hand sees them there', () => {
+    controls.preferences.change({ ...other, half: 'left' })
+    settings.open('Controller')
+    activate(button('Reset controller'))
+    const { dead, pads, vibration } = usual
+    const halves = { ...other.halves, left: {} }
+    const one = { ...other.one, keeps: true, helps: true, fire: 'hold' }
+    expect(controls.preferences.now).toEqual({ ...other, half: 'left', halves, dead, pads, vibration, one })
   })
 
   it('are all set back only after a question', async () => {
     controls.preferences.change(other)
     settings.open('Comfort')
+    // Nobody but the question changes who plays, and how.
+    const { hands, half, one } = other
+    const same = { hands, half, one: { ...usual.one, hand: one.hand, moves: one.moves } }
     for (const [answer, now] of [
       ['Cancel', other],
-      ['Reset everything', usual],
+      ['Reset everything', { ...usual, ...same }],
     ] as const) {
       activate(button('Reset everything'))
       expect([question().querySelector('h2')!.textContent, focus()]).toEqual([
@@ -290,6 +338,287 @@ describe('the settings', () => {
   })
 })
 
+describe('the part for touch with one hand', () => {
+  const QUESTION = 'How do you play?'
+  const shared = ['How solid the buttons are', 'Move or resize single buttons', 'Reset touch controls']
+  /** What you see, from top to bottom: the name of each setting, the buttons and the sentences. */
+  const lines = () =>
+    [...body().children]
+      .filter(e => !(e as HTMLElement).hidden)
+      .map(e => (e.querySelector('legend') ?? e.querySelector('label') ?? e).textContent)
+  const line = () => [...body().querySelectorAll('p')].find(p => !p.closest('[hidden]'))!.textContent
+  beforeEach(() => {
+    controls.preferences.setHands('one', 'upright')
+    settings.open('Touch')
+  })
+
+  it('has everything that one hand needs, in this order, and nothing for two', () => {
+    const keeps = 'The car keeps its speed when you lift your thumb'
+    const before = [QUESTION, 'Which hand?', 'How do you move?']
+    const size = ['Size of the buttons', 'Move everything to your thumb']
+    const helps = 'Help with driving: the car stays in its lane and brakes before it hits something'
+    expect(lines()).toEqual([...before, line(), ...size, keeps, helps, ...shared])
+    change(field('How do you move?: Arrows'))
+    expect(lines()).toEqual([...before, line(), ...size, helps, ...shared])
+    controls.mechanics = new Armoury().player()
+    settings.open('Touch')
+    expect(lines()).toEqual([...before, line(), ...size, helps, 'Fire', ...shared])
+  })
+
+  it('has nothing of it for two hands', () => {
+    change(field(`${QUESTION}: Two hands`))
+    expect(lines()).toEqual([
+      QUESTION,
+      'Swap sides',
+      line(),
+      'Movement stick side, phone upright',
+      'Movement stick side, phone sideways',
+      'Use the same side in both',
+      'The stick',
+      'Push the stick to its rim to sprint. Without this, there is a Sprint button',
+      'Crouch',
+      'Size of the buttons',
+      ...shared,
+    ])
+  })
+
+  it.each<[string, (s: Settings) => unknown, number?]>([
+    ['How do you play?: Two hands', s => s.hands === 'two'],
+    ['Which hand?: Left hand', s => s.one.hand === 'left'],
+    ['How do you move?: Arrows', s => s.one.moves === 'arrows'],
+    ['How do you move?: Tap a place', s => s.one.moves === 'tap'],
+    ['Size of the buttons: Large', s => s.one.size === 1.5],
+    ['Size of the buttons: Very large', s => s.one.size === 2],
+    ['The car keeps its speed', s => s.one.keeps],
+    ['Help with driving', s => s.one.helps],
+    ['Fire: on and off', s => s.one.fire === 'toggle'],
+    ['How solid the buttons are', s => s.opacity.upright, 0.4],
+  ])('"%s" shows what is set, and changes it at once and for the next visit', (name, of, to) => {
+    controls.mechanics = new Armoury().player()
+    settings.open('Touch')
+    const both = () => [of(controls.preferences.now), says(name)]
+    const [before, seen] = both()
+    expect(seen).toBe(before)
+    change(field(name), to)
+    expect(both()).toEqual(Array(2).fill(to ?? !before))
+    visit()
+    expect(of(controls.preferences.now)).toBe(to ?? !before)
+  })
+
+  it('says in a line what the thumb does, which goes with the way to move', () => {
+    expect(line()).toBe('Up walks, to the side turns you. A car keeps its speed until you press Stop.')
+    change(field('The car keeps its speed'))
+    expect(line()).toBe('Up walks, to the side turns you. A car drives while you push the stick up.')
+    change(field('How do you move?: Arrows'))
+    const arrows =
+      'Up goes, again goes faster, down stops. Left and right turn a little with each press, or while you hold them.'
+    expect(line()).toBe(`${arrows} In a city, one press to the side makes a car turn that way at the next crossing.`)
+    change(field('Help with driving'))
+    expect(line()).toBe(arrows)
+    change(field('How do you move?: Tap a place'))
+    expect(line()).toBe(
+      'Tap the ground, and you go there. In a city, a tap on the left or right makes a car turn that way at the next crossing. ' +
+        'Good when the phone lies on a table.',
+    )
+  })
+
+  it('says with bigger buttons that some of them are farther away, and where else they are', () => {
+    const more = /^Bigger buttons need more room, .* is under Actions as well\.$/
+    const says = () => lines().filter(text => more.test(text!)).length
+    const all = ['Normal', 'Large', 'Very large'].map(size => {
+      change(field(`Size of the buttons: ${size}`))
+      return says()
+    })
+    expect(all).toEqual([0, 1, 1])
+  })
+
+  it.each([
+    [1, 'Normal'],
+    [1.2, 'Normal'],
+    [1.25, 'Large'],
+    [1.7, 'Large'],
+    [1.8, 'Very large'],
+    [2, 'Very large'],
+  ])('shows the nearest size for one that somebody has from before: %f is %s', (size, name) => {
+    controls.preferences.changeOne({ size })
+    expect(['Normal', 'Large', 'Very large'].filter(text => says(`Size of the buttons: ${text}`))).toEqual([name])
+    expect(controls.preferences.now.one.size).toBe(size)
+  })
+
+  it('follows a hand that was only chosen for the controller, until somebody chooses here', () => {
+    controls.preferences.change({ hands: undefined, half: 'left' })
+    settings.refresh()
+    expect([says('How do you play?: One hand'), says('Which hand?: Left hand')]).toEqual([true, true])
+    change(field('Which hand?: Right hand'))
+    const { only, half } = controls.preferences
+    expect([says('Which hand?: Right hand'), only, half]).toEqual([true, 'right', 'left'])
+  })
+
+  it('shows the other lines at once, and stays where it is, with the focus on what was pressed', () => {
+    const all = () => [...body().querySelectorAll('*')].filter(e => !e.closest('svg'))
+    const before = all()
+    body().scrollTop = 60
+    for (const answer of ['Two hands', 'One hand']) {
+      const pressed = field(`${QUESTION}: ${answer}`)
+      const lines_ = lines()
+      activate(pressed)
+      expect([document.activeElement === pressed, body().scrollTop]).toEqual([true, 60])
+      expect(lines()).not.toEqual(lines_)
+    }
+    expect(all()).toEqual(before)
+  })
+
+  it('leads to the window for moving the buttons, for one of them or for all', () => {
+    const open = vi.spyOn(settings.editor, 'open').mockImplementation(() => {})
+    button('Move everything to your thumb').click()
+    button('Move or resize single buttons').click()
+    expect(open.mock.calls).toEqual([['thumb'], []])
+  })
+
+  it('"Reset touch controls" sets back what it shows, but not who plays and how, and nothing of two hands', () => {
+    controls.preferences.change({ ...other, hands: 'one' })
+    activate(button('Reset touch controls'))
+    const { hand, moves } = other.one
+    expect(controls.preferences.now).toEqual({
+      ...other,
+      hands: 'one',
+      one: { ...usual.one, hand, moves },
+      opacity: usual.opacity,
+    })
+    expect(focus()).toBe('Reset touch controls')
+  })
+
+  it.each<[Moves, Hand]>([
+    ['stick', 'left'],
+    ['stick', 'right'],
+    ['arrows', 'left'],
+    ['arrows', 'right'],
+    ['tap', 'left'],
+    ['tap', 'right'],
+  ])('has a picture for %s and the %s hand that shows where everything will be', (moves, hand) => {
+    const moment = { context: 'foot' as const, can: (a: Ability) => a === 'duck', alone: moves, edgeSprint: true }
+    const { region, rest, radius, places } = arrange(
+      { width: 390, height: 760, safe: { left: 0, top: 0, right: 0, bottom: 0 } },
+      { side: hand, slots: placesFor(moment), alone: moves },
+    )
+    const picture = previewAlone(hand, moves)
+    const numbers = (what: string, ...names: string[]) =>
+      [...picture.querySelectorAll(what)].map(e => names.map(name => Number(e.getAttribute(name))))
+    const box = ['x', 'y', 'width', 'height']
+    const at = ({ x, y, w, h }: Rect) => [x, y, w, h]
+    // Nothing for what is not there while your hands are empty and there is nothing to do.
+    const four = ['ahead', 'behind', 'toLeft', 'toRight'] as const
+    const there = [
+      'menu',
+      'more',
+      'jump',
+      ...(moves === 'arrows' ? [...four, 'look' as const] : ['auto' as const]),
+    ] as const
+    expect(numbers('.button', ...box).toSorted()).toEqual(there.map(slot => at(places[slot]!)).toSorted())
+    // Only a stick is pushed. A place to tap can be anywhere.
+    expect(numbers('.stick', 'cx', 'cy', 'r')).toEqual(moves === 'stick' ? [[rest.x, rest.y, radius]] : [])
+    expect(numbers('.walk', ...box)).toEqual(moves === 'stick' ? [at(region)] : [])
+    expect(picture.querySelectorAll('.tap')).toHaveLength(moves === 'tap' ? 1 : 0)
+    // Each arrow points up and is turned then. Left stays left for both hands.
+    const turned = [...picture.querySelectorAll('.arrow')].map(e => e.getAttribute('transform')).toSorted()
+    const middle = ({ x, y, w, h }: Rect) => `translate(${x + w / 2} ${y + h / 2})`
+    const turns = [0, 180, 270, 90]
+    expect(turned).toEqual(
+      moves === 'arrows' ? four.map((slot, i) => `${middle(places[slot]!)} rotate(${turns[i]})`).toSorted() : [],
+    )
+  })
+
+  it('draws the pictures anew for the other hand only', () => {
+    const drawn = () => [...body().querySelectorAll('fieldset:not([hidden]) .phone')].map(e => e.outerHTML)
+    const right = drawn()
+    expect(right).toEqual((['stick', 'arrows', 'tap'] as const).map(moves => previewAlone('right', moves).outerHTML))
+    const picture = body().querySelector('fieldset:not([hidden]) .phone')
+    change(field('Size of the buttons: Large'))
+    expect(body().querySelector('fieldset:not([hidden]) .phone')).toBe(picture)
+    change(field('Which hand?: Left hand'))
+    expect(drawn()).toEqual((['stick', 'arrows', 'tap'] as const).map(moves => previewAlone('left', moves).outerHTML))
+    expect(drawn()).not.toEqual(right)
+  })
+})
+
+describe('the window for one thumb', () => {
+  const more = () => button('More', $('settings'))
+  /** A finger comes down on it and is lifted. */
+  const touch = (on: Element) => {
+    for (const type of ['pointerdown', 'click'])
+      on.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, detail: 1 }))
+  }
+  const later = (ms = REST) => vi.advanceTimersByTime(ms)
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse') }))
+    const { preferences } = controls
+    // As web/src/main.ts does it.
+    preferences.watch(() => void document.body.classList.toggle('one-hand', !!preferences.only))
+    preferences.setHands('one', 'upright')
+    settings.open('Touch')
+    later()
+  })
+  afterEach(() => document.body.classList.remove('one-hand'))
+
+  it('leaves the buttons of the game alone while it is closed, also when the hand changes', () => {
+    settings.close()
+    later()
+    const { hand } = controls.preferences.now.one
+    controls.preferences.changeOne({ hand: hand === 'left' ? 'right' : 'left' })
+    expect(tooEarly()).toBe(false)
+  })
+
+  it('has a button for the next page at its end, so nothing has to be dragged', () => {
+    expect([more(), more().hidden]).toEqual([$('settings').lastElementChild, true])
+    Object.defineProperty(body(), 'clientHeight', { value: 200 })
+    Object.defineProperty(body(), 'scrollHeight', { value: 900 })
+    body().dispatchEvent(new Event('scroll'))
+    expect(more().hidden).toBe(false)
+    touch(more())
+    expect(body().scrollTop).toBeGreaterThan(100)
+  })
+
+  it.each<[string, () => void]>([
+    ['it has opened', () => settings.open('Touch')],
+    ['another part was chosen', () => touch(button('Comfort', $('settings')))],
+    ['it has come to the thumb', () => touch(field('How do you play?: One hand'))],
+    ['it has gone to the other thumb', () => touch(field('Which hand?: Left hand'))],
+    ['"More" was pressed', () => touch(more())],
+  ])('does nothing for a second tap by accident, right after %s', (what, comes) => {
+    if (what === 'it has come to the thumb') controls.preferences.setHands('two', 'upright')
+    later()
+    comes()
+    const { now } = controls.preferences
+    const last = () =>
+      inputs()
+        .filter(input => input.type !== 'range' && !input.checked)
+        .at(-1)!
+    for (const ms of [0, REST - 1]) {
+      later(ms)
+      touch(last())
+      expect(controls.preferences.now).toBe(now)
+    }
+    later(1)
+    touch(last())
+    expect(controls.preferences.now).not.toBe(now)
+  })
+})
+
+describe('the window for one thumb, when it has closed', () => {
+  it('leaves a moment in which nothing below it hears a press', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse') }))
+    document.body.classList.add('one-hand')
+    settings.open('Touch')
+    vi.advanceTimersByTime(REST)
+    expect(tooEarly()).toBe(false)
+    settings.close()
+    expect(tooEarly()).toBe(true)
+    vi.advanceTimersByTime(REST)
+    expect(tooEarly()).toBe(false)
+    document.body.classList.remove('one-hand')
+  })
+})
+
 describe('the side of the stick', () => {
   const lefts = () => ['upright', 'sideways'].map(held => says(`Movement stick side, phone ${held}: Left`))
   const walks = (side: string, hand = side === 'left' ? 'right' : 'left') =>
@@ -324,19 +653,6 @@ describe('the side of the stick', () => {
     expect(lefts()).toEqual([false, false])
   })
 
-  it('is that of the thumb, when there is only one, and that of the same hand as before', () => {
-    const tick = () => change(field('One thumb, while the phone is upright'))
-    tick()
-    expect(sentence()).toBe('For your right thumb now: the stick and the buttons are on the right.')
-    button('Swap sides').click()
-    expect(sentence()).toBe('For your left thumb now: the stick and the buttons are on the left.')
-    // Sideways it is played with two.
-    turnPhone()
-    expect(sentence()).toBe(walks('right'))
-    tick()
-    expect(lefts()).toEqual([false, false])
-  })
-
   it.each<[Held, Side, number, number]>([
     ['upright', 'left', 390, 760],
     ['upright', 'right', 390, 760],
@@ -346,7 +662,7 @@ describe('the side of the stick', () => {
     Object.assign(screen, { width, height })
     dispatchEvent(new Event('resize'))
     controls.preferences.change({ side: { upright: side, sideways: side } })
-    const slots = placesFor({ context: 'foot', can: a => a === 'duck', oneThumb: false, edgeSprint: true })
+    const slots = placesFor({ context: 'foot', can: a => a === 'duck', edgeSprint: true })
     const { region, rest, radius, places } = controls.arrange(slots.filter(slot => slot !== 'map'))
     const picture = preview(held, side)
     const numbers = (what: string, ...names: string[]) =>
@@ -365,7 +681,8 @@ describe('the side of the stick', () => {
 
 describe('keys and buttons', () => {
   const keyboard = 'Keyboard and mouse'
-  const lines = () => [...body().querySelectorAll('dt')]
+  /** Those that you see. */
+  const lines = () => [...body().querySelectorAll('dt')].filter(dt => !dt.hidden)
   /** The buttons in the line of an action. */
   const row = (label: string) => [
     ...(lines()
@@ -385,7 +702,7 @@ describe('keys and buttons', () => {
   it.each<[Tab, (id: ActionId) => boolean]>([
     [keyboard, () => true],
     // A stick does these, and no button can.
-    ['Gamepad', id => !actions[id].stick],
+    ['Controller', id => !actions[id].stick],
   ])('%s: can be chosen for everything but the ways through lists', (tab, can) => {
     settings.open(tab)
     const possible = actionIds.filter(id => {
@@ -395,6 +712,57 @@ describe('keys and buttons', () => {
     const missing = possible.map(id => actions[id].label).filter(label => !row(label).length)
     expect([missing, lines().length]).toEqual([[], possible.length])
     expect(body().querySelectorAll('dl:empty')).toHaveLength(0)
+  })
+
+  it('can be chosen for what only one hand needs while one hand holds the controller', async () => {
+    const all = actionIds.map(id => actions[id]).filter(({ needs }) => needs === 'alone')
+    const there = () => all.flatMap(({ label }) => (row(label).length ? [label] : []))
+    // One hand on the screen says nothing about a keyboard, nor about who holds the controller.
+    controls.preferences.change({ hands: 'one', half: 'both' })
+    settings.open(keyboard)
+    expect(there()).toEqual([])
+    settings.open('Controller')
+    expect(there()).toEqual([])
+    const menu = row('Settings and help')[0]
+    change(field('Which hands hold it?: Left hand'))
+    expect(there()).toEqual(all.map(({ label }) => label))
+    expect([row('Settings and help')[0] === menu, body().querySelectorAll('dd:not([hidden])').length]).toEqual([
+      true,
+      lines().length,
+    ])
+    // The other half of it is for nothing here, but it is heard.
+    tap(PAD.rightStick)
+    await ask(actions.turnRound.label, 0, () => {
+      frames(2)
+      tap(PAD.up)
+    })
+    expect([names(actions.turnRound.label), at(actions.turnRound.label)]).toEqual([['D-pad Up', '+'], 'D-pad Up'])
+    change(field('Which hands hold it?: Both hands'))
+    expect(there()).toEqual([])
+  })
+
+  it('shows the buttons that these hands have, and what you change is only for them', async () => {
+    settings.open('Controller')
+    tap(PAD.rightStick)
+    const hold = (hands: string) => {
+      change(field(`Which hands hold it?: ${hands}`))
+      return ['Jump', 'More actions', 'Menu', actions.auto.label].map(label => names(label).slice(0, -1).join())
+    }
+    const both = ['A', 'View', 'Menu', '']
+    expect(hold('Both hands')).toEqual(both)
+    expect(hold('Left hand')).toEqual(['D-pad Down', 'D-pad Up', 'View', 'LT,L3'])
+    expect(hold('Right hand')).toEqual(['A', 'Y', 'Menu', 'RT,R3'])
+    await ask('Jump', 0, () => {
+      frames(2)
+      tap(PAD.north)
+    })
+    expect(note()).toBe('Y does "Jump" now, and where it does, nothing is left for "More actions".')
+    expect(hold('Right hand')[0]).toBe('Y')
+    expect(hold('Left hand')[0]).toBe('D-pad Down')
+    expect(hold('Both hands')).toEqual(both)
+    // The way out stays for each of them.
+    change(field('Which hands hold it?: Left hand'))
+    expect(row('Menu').map(b => b.ariaLabel)).toEqual(['Menu: View. This one stays', 'Menu: add one more'])
   })
 
   it('can be chosen for weapons as soon as you are in a realm that has them', () => {
@@ -411,7 +779,7 @@ describe('keys and buttons', () => {
       keyboard,
       ['Menu: Esc. This one stays', 'Menu: P. Choose another', 'Menu: M. Choose another', 'Menu: add one more'],
     ],
-    ['Gamepad', ['Menu: Start. This one stays', 'Menu: add one more']],
+    ['Controller', ['Menu: Start. This one stays', 'Menu: add one more']],
   ])('%s: say what they do to those who only hear them, and nobody can take away the way out', (tab, all) => {
     settings.open(tab)
     expect(row('Menu').map(b => b.ariaLabel)).toEqual(all)
@@ -487,7 +855,7 @@ describe('keys and buttons', () => {
   it.each<[string, Tab, string, string, () => void]>([
     // On a French keyboard, A is where others have Q. Some browsers say so only when somebody presses it.
     ['keys', keyboard, 'Choose what to do', 'Q', () => key('keydown', 'KeyQ', { key: 'a' })],
-    ['buttons', 'Gamepad', 'Jump', 'South', () => tap(PAD.leftStick)],
+    ['buttons', 'Controller', 'Jump', 'South', () => tap(PAD.leftStick)],
   ])('are called what is printed on them, and keep the focus when that is found out: %s', (_, tab, does, name, use) => {
     settings.open(tab)
     row(does)[0].focus()
@@ -497,29 +865,94 @@ describe('keys and buttons', () => {
   })
 })
 
-describe('the part for gamepads', () => {
-  const setUp = () => button('Set up this gamepad') as HTMLButtonElement
-  beforeEach(() => settings.open('Gamepad'))
+describe('the part for controllers', () => {
+  const setUp = () => button('Set up this controller') as HTMLButtonElement
+  beforeEach(() => settings.open('Controller'))
 
-  it('says what is connected, whoever has named it, and whether it has to be set up', () => {
-    const none = 'No gamepad yet. Connect one and press any of its buttons twice.'
-    expect([sentence(), setUp().disabled]).toEqual([none, true])
+  const [toPhone, toComputer] = [
+    /^New to this phone\? Press the Xbox button .* open Settings, then Bluetooth, and choose the controller\.$/,
+    /^New to this computer\? Connect it with a cable, or in the Bluetooth settings of the computer\.$/,
+  ]
+  it.each([
+    ['a phone', ['pointer', 'any-pointer'], toPhone],
+    // Its touch screen is not what they point with first.
+    ['a laptop with a touch screen', ['any-pointer'], toComputer],
+    ['a computer', [], toComputer],
+  ])('says how to connect a new one to what they have: %s', (_, coarse, words) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: coarse.some(what => query === `(${what}: coarse)`) }))
+    settings.open('Controller')
+    const all = [...body().querySelectorAll('p')].filter(p => !p.hidden).map(p => p.textContent!)
+    expect(all.filter(text => /^New to/.test(text))).toEqual([expect.stringMatching(words)])
+  })
+
+  it('says what is connected, but not by its long name, and whether it has to be set up', () => {
+    const none = 'Turn the controller on, then press any of its buttons twice.'
+    /** How to connect one, as long as none is heard. */
+    const help = () => [...body().querySelectorAll('p')].some(p => !p.hidden && /^New to this /.test(p.textContent!))
+    const now = () => [sentence(), help(), setUp().disabled]
+    expect(now()).toEqual([none, true, true])
     tap(PAD.leftStick)
-    expect([sentence(), setUp().disabled]).toEqual([`Connected: ${pad().id}`, false])
+    expect(now()).toEqual(['Connected: Xbox controller.', false, false])
     const id = '<img src=x onerror=alert(1)>'
     for (const pressed of [[], [0], []]) {
       hold({ ...pad(0, 0, ...pressed), id, mapping: '' })
       frames(2)
     }
-    const strange = `Connected: ${id}. Your browser does not know its buttons and sticks, so set it up first.`
-    expect([sentence(), setUp().disabled]).toEqual([strange, false])
+    const strange = 'Connected: controller. Your browser does not know its buttons and sticks, so set it up first.'
+    expect(now()).toEqual([strange, false, false])
     controls.preferences.change({ pads: { [id]: learned } })
-    expect(sentence()).toBe(`Connected: ${id}`)
+    expect(sentence()).toBe('Connected: controller.')
     activate(setUp())
-    expect(question().querySelector('h2')!.textContent).toBe('Set up this gamepad')
+    expect(question().querySelector('h2')!.textContent).toBe('Set up this controller')
     hold()
     frames(2)
-    expect([question().open, sentence(), setUp().disabled]).toEqual([false, none, true])
+    expect([question().open, ...now()]).toEqual([false, none, true, true])
+  })
+
+  it('asks which hands hold it, and goes by the hand on the screen until somebody says so', () => {
+    const lit = () => ['Both hands', 'Left hand', 'Right hand'].filter(hand => says(`Which hands hold it?: ${hand}`))
+    expect(lit()).toEqual(['Both hands'])
+    controls.preferences.change({ hands: 'one', one: { ...usual.one, hand: 'left' } })
+    expect(lit()).toEqual(['Left hand'])
+    change(field('Which hands hold it?: Both hands'))
+    expect([lit(), controls.preferences.only]).toEqual([['Both hands'], 'left'])
+  })
+
+  it('has what helps a single hand to drive and to fire, and nothing that would do nothing for it', () => {
+    controls.mechanics = new Armoury().player()
+    settings.open('Controller')
+    const there = () =>
+      ['Crouch', 'Aim', 'The car keeps', 'Help with driving', 'Fire'].filter(name =>
+        inputs().some(input => nameOf(input).startsWith(name)),
+      )
+    expect(there()).toEqual(['Crouch', 'Aim'])
+    change(field('Which hands hold it?: Right hand'))
+    expect(there()).toEqual(['The car keeps', 'Help with driving', 'Fire'])
+    // Two hands on the screen have no such wishes.
+    expect(controls.preferences.setHands('two', 'upright')).toBeUndefined()
+    for (const name of ['The car keeps', 'Help with driving', 'Fire: on and off']) change(field(name))
+    expect(controls.preferences.now.one).toMatchObject({ keeps: false, helps: false, fire: 'toggle' })
+  })
+
+  it('says how the hands that hold it get through lists', () => {
+    tap(PAD.rightStick)
+    const lists = () => [...body().querySelectorAll('p')].flatMap(p => p.textContent!.match(/In lists, .*/) ?? [])
+    const says = (hands: string) => {
+      change(field(`Which hands hold it?: ${hands}`))
+      return [...lists(), ...[...body().querySelectorAll('p')].flatMap(p => p.textContent!.match(/^\S+ always/) ?? [])]
+    }
+    expect(says('Right hand')).toEqual([
+      'In lists, the stick goes up and down, RT chooses and RB goes back.',
+      'Menu always',
+    ])
+    expect(says('Left hand')).toEqual([
+      'In lists, the stick goes up and down, LT chooses and LB goes back.',
+      'View always',
+    ])
+    expect(says('Both hands')).toEqual([
+      'In lists, the cross goes up and down, A chooses and B goes back.',
+      'Menu always',
+    ])
   })
 
   it('shows where both sticks are, and from where on that counts', () => {
@@ -546,11 +979,11 @@ describe('the part for gamepads', () => {
       frames(2)
       return vi.getTimerCount()
     }
-    expect(looks(() => settings.open('Gamepad'))).toBe(1)
+    expect(looks(() => settings.open('Controller'))).toBe(1)
     expect(looks(() => settings.turn(1))).toBe(0)
     expect(looks(() => settings.turn(-1))).toBe(1)
     expect(looks(() => settings.close())).toBe(0)
-    expect(looks(() => settings.open('Gamepad'))).toBe(1)
+    expect(looks(() => settings.open('Controller'))).toBe(1)
   })
 })
 
@@ -568,7 +1001,7 @@ describe('the help', () => {
       { Forwards: 'W', Sprint: 'Shift or Right Shift', 'Look up': 'Mouse or Up arrow', Wave: '1' },
       'Left click or F',
     ],
-    ['Gamepad', { Forwards: 'Left stick', Jump: 'South', Menu: 'Start', Wave: 'Actions' }, 'RT'],
+    ['Controller', { Forwards: 'Left stick', Jump: 'South', Menu: 'Start', Wave: 'Actions' }, 'RT'],
   ])('says how everything is done that some realm can do: %s', (device, some, fire) => {
     settings.open('Help')
     change(field(`With: ${device}`))
@@ -587,7 +1020,58 @@ describe('the help', () => {
     settings.close()
     tap(PAD.leftStick)
     settings.open('Help')
-    expect([says('With: Gamepad'), help().Jump]).toEqual([true, 'Y'])
+    expect([says('With: Controller'), help().Jump]).toEqual([true, 'Y'])
+  })
+
+  it.each<[Moves, Record<string, string>, string[]]>([
+    ['stick', { Forwards: 'Stick up', 'Look left': 'Stick to the side' }, []],
+    ['arrows', { Forwards: 'Upper arrow', 'Look left': 'Arrow to the side', 'Walk slowly': 'Upper arrow, once' }, []],
+    ['tap', { Forwards: 'Tap the ground', 'Look left': 'Drag' }, ['Walk slowly']],
+  ])('says how one hand does it on the screen: %s', (moves, some, never) => {
+    controls.preferences.change({ hands: 'one', one: { ...usual.one, moves } })
+    settings.open('Help')
+    change(field('With: Touch'))
+    // Nobody steps aside with a single thumb: that turns.
+    expect(help()).toMatchObject({ ...some, Jump: 'Jump' })
+    expect(['Step left', ...never].filter(label => label in help())).toEqual([])
+    // With keys nothing is another way.
+    change(field('With: Keyboard and mouse'))
+    expect(help()).toMatchObject({ Forwards: 'W', 'Step left': 'A' })
+  })
+
+  it.each<[Hand, Record<string, string>]>([
+    ['right', { Jump: 'A', Menu: 'Menu', 'Extra speed': 'B' }],
+    ['left', { Jump: 'D-pad Down', Menu: 'View', 'Extra speed': 'D-pad Right' }],
+  ])('says how one hand does it with half a controller: %s', (half, some) => {
+    // The other hand could play on the screen. That says nothing about the controller.
+    controls.preferences.change({ hands: 'one', one: { ...usual.one, moves: 'arrows' }, half })
+    tap(PAD.rightStick)
+    settings.open('Help')
+    expect(says('With: Controller')).toBe(true)
+    const stick = { Forwards: 'Stick up', 'Look left': 'Stick to the side', Drive: 'Stick up' }
+    expect(help()).toMatchObject({ ...some, ...stick, Sprint: 'Push the stick to its rim' })
+    expect(['Step left', 'Look up'].filter(label => label in help())).toEqual([])
+    change(field('With: Touch'))
+    expect(help()).toMatchObject({ Forwards: 'Upper arrow', Drive: 'Upper arrow', Jump: 'Jump' })
+    controls.preferences.change({ half: 'both' })
+    change(field('With: Controller'))
+    expect(help()).toMatchObject({ Forwards: 'Left stick', Drive: 'RT', 'Step left': 'Left stick' })
+  })
+
+  it('has what only one hand needs just for the device that one hand plays with', () => {
+    const label = actions.turnRound.label
+    const where = () =>
+      ['Touch', 'Keyboard and mouse', 'Controller'].filter(device => {
+        settings.open('Help')
+        change(field(`With: ${device}`))
+        return label in help()
+      })
+    const { preferences } = controls
+    expect(where()).toEqual([])
+    preferences.change({ hands: 'one', half: 'both' })
+    expect(where()).toEqual(['Touch'])
+    preferences.change({ hands: 'two', half: 'right' })
+    expect(where()).toEqual(['Controller'])
   })
 })
 
@@ -595,7 +1079,7 @@ describe('the window', () => {
   it.each<[string, 'touch' | 'keys' | 'pad', Tab]>([
     ['at the part for thumbs', 'touch', 'Touch'],
     ['where they were for keys', 'keys', 'Comfort'],
-    ['where they were for a gamepad', 'pad', 'Comfort'],
+    ['where they were for a controller', 'pad', 'Comfort'],
   ])('opens %s, and the name of the part has the focus', (_, device, tab) => {
     settings.open('Comfort')
     settings.close()

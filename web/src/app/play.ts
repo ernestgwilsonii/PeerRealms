@@ -1,12 +1,15 @@
 /** What happens in the game when you press something, whatever it was that you pressed. */
 import { colors, palette } from '../game/build.ts'
+import { atEdge } from '../game/road.ts'
 import type { Session } from '../game/session.ts'
-import { type ActionId, actionIds, actions, common, LISTED, works } from '../input/actions.ts'
+import { type ActionId, actionIds, actions, type Context, common, LISTED, works } from '../input/actions.ts'
 import { moving, type Situation } from '../input/context.ts'
 import type { Controls } from '../input/controls.ts'
+import { WONDERS } from '../input/cruise.ts'
+import { REST } from '../input/drive.ts'
 import type { Device } from '../input/intents.ts'
 import type { Slot } from '../input/layout.ts'
-import { keyName, listed, shortWay } from '../input/names.ts'
+import { byTouch, keyName, listed, shortWay } from '../input/names.ts'
 import { type Body, bodyFrom } from '../input/stance.ts'
 import type { Target } from '../input/targets.ts'
 import { Bag } from './bag.ts'
@@ -18,9 +21,10 @@ import { invite } from './dialogs.ts'
 import { $, attribute, say } from './dom.ts'
 import { moveFocus, pressFocused, topmost } from './focus.ts'
 import type { Home } from './home.ts'
-import { hint, state } from './hud.ts'
+import { hint, state, unsaid } from './hud.ts'
 import { Interact } from './interact.ts'
 import { Overlay } from './overlay.ts'
+import { tooEarly } from './pages.ts'
 import { type Line, type List, Sheet } from './sheet.ts'
 import { store } from './store.ts'
 import type { Travel } from './travel.ts'
@@ -28,8 +32,8 @@ import type { Travel } from './travel.ts'
 const emotes = ['wave', 'dance', 'cheer', 'yes', 'no', 'clap'] as const
 /** At the end of the list. What takes you away is the last of all, where no thumb hits it by accident. */
 const last: readonly ActionId[] = ['eyes', 'recenter', 'menu', 'settings', 'respawn']
-/** These stand at the top of the screen, where the only thumb would have to let go of the phone. */
-const FAR: readonly Slot[] = ['menu', 'previous', 'item', 'next']
+/** What there is to do here. */
+const theirs = ['interact', 'choose'] as const
 /** How far one step of the wheel moves the camera, in metres, and how far back it can go. */
 const ZOOM = 0.8
 const FARTHEST = 14
@@ -39,6 +43,68 @@ const SOON = 400
 const LATER = 1000
 /** How long the first words stay. */
 const READ = 9000
+/** For whoever holds a controller that is there no more. */
+const GONE = 'The controller is gone. It may have switched itself off. Turn it on, then press any of its buttons twice.'
+/** At the end of the first words. */
+const ELSE = 'Everything else is under Actions.'
+/** Slower than this, in metres per second, a car is slow enough to get out. The host has more patience than that. */
+const SLOW = 1
+/** After so long we say once more why the car does not go on, in milliseconds. */
+const RARELY = 60_000
+/**
+ * Something that goes away by itself, or not, or that closes the whole street, or that comes the other way. The end of the
+ * last street, and of the realm. What the car has run against, before it or behind it, and no room either way.
+ */
+type Halt = 'waits' | 'thing' | 'closed' | 'over' | 'ends' | 'edge' | 'blocked' | 'behind' | 'tight'
+/** How long the words about that stay, in milliseconds. */
+const HALTS = 7000
+/**
+ * What to do about it, in the words for each way to play with one hand. Right before something no car can turn, so `back`
+ * comes first. Only in a street one press is enough, and that is `once`.
+ */
+const WAYS = {
+  stick: {
+    back: 'Pull the stick back, or press Back. Then',
+    on: 'push it up and to one side',
+    once: 'Push the stick to one side, and the car goes past it there.',
+    turn: 'Choose Turn round under Actions.',
+    lane: 'Press Back to return to your own, then push the stick up.',
+    ahead: 'Push the stick up.',
+    narrow: 'Steer to one side as the car goes on and back, or get out.',
+    ends: 'Steer',
+  },
+  pad: {
+    back: 'Pull the stick back, then',
+    on: 'push it up and to one side',
+    once: 'Push the stick to one side, and the car goes past it there.',
+    turn: 'Choose Turn round under More actions.',
+    lane: 'Pull the stick back to return to your own, then push it up.',
+    ahead: 'Push the stick up.',
+    narrow: 'Steer to one side as the car goes on and back, or get out.',
+    ends: 'Steer',
+  },
+  arrows: {
+    back: 'Press the lower arrow to drive back, then',
+    on: 'press the upper one and steer to one side',
+    once: 'Press an arrow to the side, and the car goes past it there.',
+    turn: 'Choose Turn round under Actions.',
+    lane: 'Press the lower arrow to return to your own, then the upper one.',
+    ahead: 'Press the upper arrow.',
+    narrow: 'Steer to one side as the car goes on and back, or get out.',
+    ends: 'Press an arrow',
+  },
+  tap: {
+    back: 'Press Back for a few seconds, then',
+    on: 'tap to one side',
+    once: 'Tap to the left or right of it, and the car goes past it there.',
+    turn: 'Choose Turn round under Actions.',
+    lane: 'Press Back to return to your own, then press Go.',
+    ahead: 'Tap the way ahead.',
+    narrow: 'Tap beside what is in the way, or press Get out.',
+    ends: 'Tap',
+  },
+}
+
 export class Play {
   /** What the simulation last said about your body. */
   body: Body = bodyFrom(1)
@@ -61,6 +127,14 @@ export class Play {
   private strange = ''
   /** The thing that they had in their hands in the last picture. */
   private holds?: string
+  /** Why their car does not go on, and when they were last told. */
+  private halted?: Halt
+  private told = Number.NEGATIVE_INFINITY
+  /** They know that it goes on by itself behind other cars. */
+  private patient = false
+  /** Whether the screen will go dark because nobody has touched it yet, and whether we have said so. See awake.ts. */
+  needsTap: () => boolean = () => false
+  private warned = false
   private lesson?: ReturnType<typeof setTimeout>
 
   constructor(controls: Controls, travel: Travel, home: Home, bar: BuildBar, settings: ControlsWindow) {
@@ -83,6 +157,7 @@ export class Play {
       return common.includes(ability) && !!s?.can.has(ability)
     }
     controls.situation = () => this.situation()
+    controls.tooEarly = tooEarly
     controls.onAction = (id, device) => {
       const does = this.does[id]
       if (!does) return
@@ -93,9 +168,19 @@ export class Play {
       // Whoever builds has taken the mouse to choose a piece. Another window may have taken it, too.
       if (document.hasFocus() && !bar.on && controls.enabled) home.open()
     }
+    controls.onPadLost = () => {
+      if (!this.travel.session) return
+      this.interact.tell(GONE, READ)
+      // The first words for the glass would take their place at once.
+      this.teach(READ + SOON)
+    }
     controls.onChange = () => {
       const { device } = controls.using
       if (device !== 'pad') this.byFinger = device === 'touch'
+      else {
+        unsaid(GONE)
+        this.sheet.unsay(GONE)
+      }
       home.refresh()
       settings.refresh()
       this.draw()
@@ -108,6 +193,7 @@ export class Play {
       controls.mouse.grab()
     }
     $('b-controls').onclick = () => settings.open()
+    home.onSetUp = () => settings.open('Controller')
   }
 
   private situation(): Situation {
@@ -128,7 +214,7 @@ export class Play {
   private readonly does: Partial<Record<ActionId, () => void>> = {
     interact: () => this.interact.act(),
     choose: () => this.sheet.show(() => this.targets()),
-    exit: () => this.interact.exit(),
+    exit: () => this.exit(),
     seat: () => this.sheet.show(() => this.seats()),
     horn: () => this.travel.session?.send({ t: 'horn' }),
     menu: () => this.home.open(),
@@ -143,8 +229,13 @@ export class Play {
     },
     nearer: () => this.zoom(-ZOOM),
     farther: () => this.zoom(ZOOM),
-    auto: () => {
-      this.controls.auto = !this.controls.auto
+    auto: () => this.controls.flip(),
+    go: () => this.controls.flip(),
+    reverse: () => this.controls.alone.back(),
+    turnRound: () => this.controls.turnRound(),
+    look: () => {
+      const { stride } = this.controls.alone
+      stride.looks = !stride.looks
     },
     build: () => this.build(),
     place: () => this.bar.place(),
@@ -175,6 +266,14 @@ export class Play {
     toRight: () => moveFocus('right'),
     previousTab: () => this.turn(-1),
     nextTab: () => this.turn(1),
+  }
+
+  /** A single hand cannot brake and press this at once. So the car stops first, unless they press it again. */
+  private exit() {
+    const { controls, interact, travel } = this
+    const car = travel.session?.driving
+    if (controls.moves && car?.seat === 0 && Math.abs(car.speed) >= SLOW) controls.alone.cruise.leave()
+    else interact.exit()
   }
 
   /** Whoever chooses something for their hands wants to use it now, also when it was in them before they built. */
@@ -214,18 +313,21 @@ export class Play {
     controls.mouse.release()
     if (this.onScreen) {
       // Their buttons say what they do. Only the first time somebody has to look for them.
-      if (!store.get('knows-build')) hint('Place puts it there, and Done beside Actions ends building.', 6000)
+      const where = controls.layout.alone ? '' : ' beside Actions'
+      if (!store.get('knows-build')) hint(`Place puts it there, and Done${where} ends building.`, 6000)
       store.set('knows-build', '1')
       return
     }
     const pad = controls.using.device === 'pad'
-    const [before, after, place, remove, stop] = (
-      ['previousPiece', 'nextPiece', 'place', 'remove', 'build'] as const
+    const [before, after, place, remove, stop, more] = (
+      ['previousPiece', 'nextPiece', 'place', 'remove', 'build', 'more'] as const
     ).map(id => (pad ? this.hint(id) : this.keyFor(id)))
     const ways = [
       before && after && `${before} and ${after} choose a piece`,
       place && `${place} places it`,
       remove && `${remove} removes what you look at`,
+      // Half a gamepad has fewer buttons.
+      pad && !stop && more && `${more} has the pieces, and the end of building`,
     ]
     const how =
       pad || controls.mouse.state === 'refused'
@@ -275,32 +377,40 @@ export class Play {
     return this.bar.on
   }
 
-  /** Whether there are buttons for thumbs. A touch brings them back at any time. */
+  /** Whether there are buttons for thumbs. With a gamepad they would only be in the way. A touch brings them back. */
   get onScreen() {
-    return this.coarse.matches || this.byFinger
+    return this.controls.using.device !== 'pad' && (this.coarse.matches || this.byFinger)
   }
 
   /** The key or button for it, but only if it does that here, or behind the list that is open. */
-  private hint(id: ActionId) {
+  private hint(id: ActionId, where?: Context) {
     const { using, bindings, intents, enabled } = this.controls
-    return shortWay(id, using, bindings, intents.can, [enabled ? intents.context : this.beneath()])
+    return shortWay(id, using, bindings, intents.can, [where ?? (enabled ? intents.context : this.beneath())])
   }
 
   private moment(): Moment {
-    const { controls, interact, bar, body, travel } = this
-    const { intents, stance, trigger, mechanics, preferences } = controls
-    const { oneThumb, edgeSprint } = preferences.now
+    const { controls, interact, bar, body, travel, onScreen } = this
+    const { intents, stance, trigger, mechanics, preferences, alone } = controls
+    const { edgeSprint, one } = preferences.now
+    const car = travel.session?.driving
     return {
       context: intents.context,
       can: intents.can,
-      oneThumb: oneThumb && controls.held === 'upright',
+      alone: onScreen && preferences.only ? one.moves : undefined,
       edgeSprint,
       ducks: body.ducked || stance.ducks,
       keptDown: body.keptDown,
       sprints: stance.fast,
       aims: trigger.aims,
-      auto: controls.auto,
-      target: travel.session?.driving ? undefined : interact.choice.current,
+      fires: controls.fires,
+      auto: controls.goesOn,
+      looks: alone.stride.looks,
+      rolls: alone.cruise.rolls,
+      stands: Math.abs(car?.speed ?? 0) <= REST,
+      boosts: alone.cruise.boosts,
+      leaves: alone.cruise.leaves,
+      stuck: alone.cruise.stuck,
+      target: car ? undefined : interact.choice.current,
       others: interact.choice.all.length > 1,
       asks: interact.busy,
       piece: bar.piece.name,
@@ -314,7 +424,69 @@ export class Play {
   frame(s: Session) {
     this.interact.update(s)
     this.hands()
+    this.drives(s)
     this.draw()
+    if (!this.lesson && this.darkens) this.teach()
+  }
+
+  /** With one hand at the wheel: the car stands, so they can get out. Or it stands only because it has to. */
+  private drives(s: Session) {
+    const { driving } = s
+    const { alone } = this.controls
+    const { cruise, guide } = alone
+    if (cruise.leaves && driving && Math.abs(driving.speed) < SLOW) {
+      cruise.leaves = false
+      this.interact.exit()
+    }
+    if (guide.nowhere) hint('No street leads there')
+    else if (alone.shut === 'side') hint('There is no room to get past it on that side')
+    else if (alone.shut) hint(this.wayOut('closed'), HALTS)
+    guide.nowhere = false
+    alone.shut = undefined
+    const halt = this.halts(s)
+    const again = halt === this.halted && performance.now() - this.told < RARELY
+    this.halted = halt
+    if (!halt || again || (halt === 'waits' && this.patient)) return
+    this.told = performance.now()
+    this.patient ||= halt === 'waits'
+    hint(this.wayOut(halt), HALTS)
+  }
+
+  /** Why the car does not go on, as soon as somebody may wonder. */
+  private halts(s: Session): Halt | undefined {
+    const { cruise, lane, tight, offers, closed } = this.controls.alone
+    const { blocked } = cruise
+    if (!blocked && cruise.waits < WONDERS) return
+    if (tight && blocked) return 'tight'
+    if (blocked === 'behind' || (!blocked && cruise.backs)) return 'behind'
+    // Whoever has run into something before that has another trouble first.
+    if (lane.ends && !blocked) return 'ends'
+    if (atEdge(s)) return 'edge'
+    if (blocked) return 'blocked'
+    if (!cruise.stuck) return 'waits'
+    if (lane.over && !offers) return 'over'
+    // They have tried that, and nobody tells them to press once more.
+    return offers && closed ? 'closed' : 'thing'
+  }
+
+  /** What to do about that, with what they have in their hands. */
+  private wayOut(halt: Halt) {
+    const { using, alone } = this.controls
+    const { back, on, once, turn, lane, ahead, narrow, ends } = WAYS[this.onScreen ? (using.alone ?? 'stick') : 'pad']
+    // On the side where the city ends, there is no street.
+    const side = ['to the right', 'to the left or right', 'to the left'][alone.lane.outside + 1]
+    return {
+      // At a red light, for example. Whoever drove back there would stand in the way of all others.
+      waits: 'Something is in the way. The car goes on by itself as soon as it can.',
+      thing: `Something is in the way. ${alone.offers ? once : `${back} ${on}.`}`,
+      closed: `There is no room to get past it. ${turn}`,
+      over: `Somebody comes towards you in this lane. ${lane}`,
+      blocked: `The car cannot go on here. ${back} ${on}.`,
+      behind: `Something is behind the car. ${ahead}`,
+      tight: `There is hardly any room here. ${narrow}`,
+      ends: `The street ends here. ${ends} ${side}.`,
+      edge: `The Realm ends here. ${back} ${on}.`,
+    }[halt]
   }
 
   /** Whoever takes something else into their hands wants to use that, and not to build any more. */
@@ -333,14 +505,19 @@ export class Play {
     if (controls.enabled) {
       const buttons = buttonsFor(m)
       const [places, shown] = onScreen ? [placesFor(m), buttons] : [[], desk(buttons)]
+      // Half a controller has no button for these, and then they are under More actions.
+      if (controls.using.device === 'pad')
+        for (const slot of ['choose', 'seat'] as const) if (!this.hint(slot)) delete shown[slot]
       overlay.draw(places, shown, id => this.hint(id), moving(m.context))
     }
+    // A phone with a gamepad: what only a mouse could press goes from the picture, too.
+    $('hud').classList.toggle('bare', !onScreen && this.coarse.matches)
     if (!onScreen) this.top()
     say($('target'), controls.enabled && m.target ? m.target.name : '')
     const blocked = m.keptDown && !controls.stance.ducks
     if (blocked && !this.blocked) hint('There is no room to stand up here')
     this.blocked = blocked
-    state(controls.auto ? 'Walking on by yourself' : m.keptDown ? 'No room to stand up' : '')
+    state(this.special(m) || (m.keptDown ? 'No room to stand up' : ''))
     const mouse = controls.mouse.state
     // Who builds has given the mouse back on purpose, to choose a piece.
     const free = mouse === 'refused' || (mouse === 'free' && !this.bar.on)
@@ -351,6 +528,16 @@ export class Play {
     this.wasBusy = interact.busy
   }
   private wasBusy = false
+
+  /** What goes on by itself. Where a button says so already, that is enough. */
+  private special({ alone, auto, looks, context }: Moment) {
+    const { guide, aside, lane } = this.controls.alone
+    const [past, side] = [aside || lane.round?.side, guide.turning?.side]
+    if (past) return `Going past it on the ${past < 0 ? 'left' : 'right'}`
+    if (side) return `Turning ${side < 0 ? 'left' : 'right'} at the next crossing`
+    if (alone || context === 'driver') return ''
+    return looks ? 'Looking around with the stick' : auto ? 'Walking on by yourself' : ''
+  }
 
   /** The buttons at the top of a computer's screen, and what the mouse shows about them. */
   private top() {
@@ -407,9 +594,12 @@ export class Play {
       this.lesson = undefined
       // A window covers the words, or they have taken something else in their hands.
       if (!this.controls.enabled || learns !== this.learns) return this.teach(LATER)
-      // They are all about walking. Building has words of its own, which must not go before anybody has read them.
-      if (this.bar.on || (learns !== 'strange' && this.controls.intents.context !== 'foot')) return this.teach(LATER)
+      // Building has words of its own, which must not go before anybody has read them.
+      const where = learns.endsWith('car') ? 'driver' : 'foot'
+      const always = learns === 'strange' || learns === 'dark'
+      if (this.bar.on || (!always && this.controls.intents.context !== where)) return this.teach(LATER)
       if (learns === 'strange') this.strange = this.controls.pads.active!.id
+      else if (learns === 'dark') this.warned = true
       else store.set(`knows-${learns}`, '1')
       hint(this.first[learns](), READ)
       // There may be more to say, but one thing at a time.
@@ -417,29 +607,81 @@ export class Play {
     }, wait)
   }
 
-  /** What they have not been told yet. */
+  /** What they have not been told yet. A car is something else for a single hand only. */
   private get learns() {
-    const { using, layout, pads } = this.controls
+    const { using, pads, intents } = this.controls
     const { active } = pads
     if (active && !active.known && active.id !== this.strange) return 'strange'
-    const uses = using.device === 'pad' ? 'pad' : !this.onScreen ? 'keys' : layout.oneThumb ? 'thumb' : 'touch'
-    return store.get(`knows-${uses}`) ? undefined : uses
+    const { device, alone } = using
+    const uses =
+      device === 'pad'
+        ? alone
+          ? ('half' as const)
+          : ('pad' as const)
+        : !this.onScreen
+          ? ('keys' as const)
+          : (alone ?? ('touch' as const))
+    const car = uses !== 'pad' && uses !== 'keys' && uses !== 'touch' && intents.context === 'driver'
+    const what = car ? (`${uses} car` as const) : uses
+    if (!store.get(`knows-${what}`)) return what
+    return this.darkens ? 'dark' : undefined
+  }
+
+  /** On a phone with a controller: nothing else keeps it awake, and only a tap can change that. */
+  private get darkens() {
+    return !this.warned && this.controls.using.device === 'pad' && this.coarse.matches && this.needsTap()
   }
 
   private readonly first = {
     /** It does nothing before that, and nobody would guess why. */
-    strange: () => 'Your browser does not know this gamepad. Set it up once: Menu, Settings and help, Gamepad.',
+    strange: () => 'Your browser does not know this controller. Set it up once: Menu, Settings and help, Controller.',
+    dark: () => 'Tap the screen once. Then it stays on while you play with the controller.',
     touch: () => {
       const { side } = this.controls.layout
       const other = side === 'left' ? 'right' : 'left'
       return `Your ${side} thumb walks, your ${other} thumb looks around. Everything else is under Actions.`
     },
-    thumb: () => 'Your thumb walks at the bottom and looks around above that. "Walk on" goes on without it.',
+    stick: () => `Push the stick up to walk, to the side to turn. Drag beside it to look around. ${ELSE}`,
+    'stick car': () =>
+      this.mine.keeps
+        ? `${this.go}The car drives on by itself, and your thumb only steers. Stop brakes.`
+        : 'Push the stick up to drive, to the side to steer. The car rolls out when you let go.',
+    arrows: () => `The upper arrow walks, and faster when you press it again. The lower one stops you. ${ELSE}`,
+    'arrows car': () =>
+      `The upper arrow sets off, and faster when you press it again. The lower one stops.${this.streets && this.mine.helps ? ' An arrow to the side makes the car turn that way at the next crossing.' : ''}`,
+    tap: () => `Tap the ground, and you walk there. Drag to look around. ${ELSE}`,
+    'tap car': () =>
+      this.streets
+        ? `${this.go}A tap on the left or right makes the car turn that way at the next crossing, one in the middle goes straight on.`
+        : 'Tap the ground, and the car drives there. Stop brakes.',
+    half: () => {
+      const [on, more] = (['auto', 'more'] as const).map(id => this.hint(id))
+      const chooses = this.hint('confirm', 'inventory')
+      return `Stick up to walk, to the side to turn. ${on} walks on by itself. ${more} has everything else, and there ${chooses} chooses.`
+    },
+    'half car': () => {
+      const [go, brake] = (['go', 'brake'] as const).map(id => this.hint(id))
+      return `${go} sets off. The car drives on by itself, and the stick only steers. ${brake} brakes.`
+    },
     keys: () => {
       const walk = (['forward', 'left', 'back', 'right'] as const).map(id => this.hint(id)).join(' ')
       return `${walk} to walk, ${this.others()}`
     },
     pad: () => `Left stick to walk, right stick to look around, ${this.others()}`,
+  }
+
+  private get mine() {
+    return this.controls.preferences.now.one
+  }
+
+  /** Whoever was quicker than the words has pressed it already, and now that button stops the car. */
+  private get go() {
+    return this.controls.alone.cruise.rolls ? '' : 'Press Go. '
+  }
+
+  /** Whether there are any to drive along. */
+  private get streets() {
+    return !!this.travel.session?.realm.city?.blocks
   }
 
   private others() {
@@ -513,27 +755,38 @@ export class Play {
   /** Everything that has no button within reach at the moment, neither on the screen nor on what you have in your hands. */
   private more(): List {
     const { controls, bar } = this
-    const { intents, layout } = controls
+    const { intents, layout, using } = controls
     // The list lies on top now, but it is about what was there before.
     const context = this.beneath()
     const m: Moment = { ...this.moment(), context }
-    const far = (slot: Slot) => !layout.places[slot] || (layout.oneThumb && FAR.includes(slot))
+    const far = (slot: Slot) => !layout.places[slot] || layout.beyond.includes(slot)
     const noButton = this.onScreen
       ? Object.entries(buttonsFor(m)).flatMap(([slot, b]) => (far(slot as Slot) ? b.does : []))
       : []
-    // Where Drop is otherwise, there is Place now.
-    if (this.onScreen && m.carried && context === 'build') noButton.push('drop')
+    // Where Drop is otherwise, there is Place now, and a single hand has the piece where it has these.
+    if (this.onScreen && context === 'build') noButton.push('drop', ...(m.alone && m.target ? theirs : []))
     const without = (id: ActionId) => !this.onScreen && listed(id) && !this.hint(id)
+    /** Nothing would come of it now. */
+    const idle: ActionId[] = [
+      ...(m.others ? [] : ['choose' as const]),
+      // Nobody has both arms round something and a weapon in their hands.
+      ...(m.carried ? (['previousWeapon', 'nextWeapon'] as const) : ['drop' as const]),
+      ...(m.weapon ? [] : ['reload' as const]),
+    ]
     const here = (id: ActionId) =>
       id !== 'more' &&
       works(id, context, intents.can) &&
-      (actions[id].touch?.startsWith(LISTED) || noButton.includes(id) || without(id))
+      !idle.includes(id) &&
+      // They may have one hand on the screen and both on a gamepad, or the other way round.
+      (actions[id].needs !== 'alone' || !!controls.moves) &&
+      (byTouch(id, using.alone)?.includes(LISTED) || noButton.includes(id) || without(id))
     const ids = [...actionIds.filter(id => !last.includes(id)), ...last].filter(here)
     const { current } = this.interact.choice
     const lines = ids.map((id): Line => {
       // There is no button to look at, so the line says it.
       if (id === 'interact' && current) return this.target(current)
-      const text = id === 'build' && bar.on ? 'Stop building' : actions[id].label
+      const text =
+        id === 'build' && bar.on ? 'Stop building' : id === 'duck' && m.ducks ? 'Stand up' : actions[id].label
       // One step of these is small.
       const by = { nearer: -ZOOM, farther: ZOOM }[id as string]
       return { id, text, key: this.hint(id), stays: !!by, act: () => (by ? this.zoom(by) : this.start(id)) }

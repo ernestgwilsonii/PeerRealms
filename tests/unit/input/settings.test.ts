@@ -15,11 +15,21 @@ import {
 /** Somebody who likes everything different. */
 const mine: Settings = {
   version: 1,
+  hands: 'one',
+  half: 'both',
+  one: {
+    hand: 'left',
+    moves: 'tap',
+    size: 1.75,
+    moved: { upright: { stick: { u: 120, v: 130, size: 1 } }, sideways: { jump: { u: 9, v: 8, size: 2 } } },
+    keeps: false,
+    helps: false,
+    fire: 'toggle',
+  },
   side: { upright: 'right', sideways: 'left' },
   sameSide: false,
   stick: 'fixed',
   edgeSprint: false,
-  oneThumb: true,
   size: 1.25,
   opacity: { upright: 0.5, sideways: 0.4 },
   moved: {
@@ -33,6 +43,7 @@ const mine: Settings = {
   aim: 'toggle',
   keys: { jump: ['KeyJ', 'Numpad0'], wave: [] },
   pad: { jump: [3, 12], interact: [] },
+  halves: { right: { jump: [2, 14], auto: [] }, left: { more: [4] } },
   dead: 0.25,
   pads: {
     'Old pad (Vendor: 0810 Product: 0001)': {
@@ -71,16 +82,26 @@ const list = (good: Check) => each(v => Array.isArray(v) && v.length < 10 && v.e
 const way = one('toggle', 'hold')
 
 /** For every setting, whether the game can work with this value. */
+const places = (v: any) =>
+  [v.upright, v.sideways].every(each(at => [at.u, at.v].every(Number.isFinite) && number(0.5, 2)(at.size)))
 const works: Record<keyof Settings, Check> = {
   version: v => v === 1,
+  hands: v => v === undefined || one('two', 'one')(v),
+  half: v => v === undefined || one('both', 'left', 'right')(v),
+  one: v =>
+    one('left', 'right')(v.hand) &&
+    one('stick', 'arrows', 'tap')(v.moves) &&
+    number(1, 2)(v.size) &&
+    places(v.moved) &&
+    [v.keeps, v.helps].every(flag) &&
+    way(v.fire),
   side: v => [v.upright, v.sideways].every(one('left', 'right')),
   sameSide: flag,
   stick: one('floating', 'fixed'),
   edgeSprint: flag,
-  oneThumb: flag,
   size: number(1, 2),
   opacity: v => [v.upright, v.sideways].every(number(0.2, 1)),
-  moved: v => [v.upright, v.sideways].every(each(at => [at.u, at.v].every(Number.isFinite) && number(0.5, 2)(at.size))),
+  moved: places,
   feel: v => Object.keys(usual.feel).every(name => (name === 'invertY' ? flag : number(0.1, 5))(v[name])),
   duck: way,
   sprint: way,
@@ -88,6 +109,7 @@ const works: Record<keyof Settings, Check> = {
   aim: way,
   keys: list(key => typeof key === 'string' && key.length > 0 && key.length < 30),
   pad: list(index),
+  halves: v => Object.keys(v).join() === 'right,left' && list(index)(v.right) && list(index)(v.left),
   dead: number(0.01, 0.6),
   pads: each(
     ({ axes, buttons }) =>
@@ -112,10 +134,15 @@ function browser(first?: unknown): Shelf {
 }
 
 describe('somebody new', () => {
+  it('plays with two hands, on the screen and with a gamepad', () => {
+    const preferences = new Preferences(browser())
+    expect([preferences.only, preferences.half]).toEqual([undefined, 'both'])
+  })
+
   it('walks with the left thumb, and has the usual ways to duck, sprint, aim and look', () => {
     const { now } = new Preferences(browser())
     expect(now).toEqual(usual)
-    expect(now).toMatchObject({ side: { upright: 'left', sideways: 'left' }, stick: 'floating', oneThumb: false })
+    expect(now).toMatchObject({ side: { upright: 'left', sideways: 'left' }, stick: 'floating' })
     expect(now).toMatchObject({ duck: 'toggle', sprint: 'hold', aim: 'hold', aimByTouch: 'toggle', diagnostics: false })
     // 1 is the usual speed, see look.ts.
     expect(now.feel).toMatchObject({ horizontal: 1, vertical: 1, touch: 1, mouse: 1, stick: 1, invertY: false })
@@ -157,15 +184,37 @@ describe('what was stored', () => {
   )
 
   it('never says that the stick is on the same side for both ways of holding the phone when it is not', () => {
-    const two = { ...mine, oneThumb: false }
     for (const sameSide of [null, 'nonsense', true]) {
-      expect(settingsFrom({ ...two, sameSide })).toEqual(two)
+      expect(settingsFrom({ ...mine, sameSide })).toEqual(mine)
       const side = { upright: 'right', sideways: 'right' }
-      expect(settingsFrom({ ...two, sameSide, side })).toEqual({ ...two, sameSide: true, side })
-      // One thumb has it on its own side, so the two differ although they are for the same hand.
-      expect(settingsFrom({ ...mine, sameSide })).toEqual({ ...mine, sameSide: true })
+      expect(settingsFrom({ ...mine, sameSide, side })).toEqual({ ...mine, sameSide: true, side })
     }
   })
+
+  it.each([
+    ['right', 'left'],
+    ['left', 'right'],
+  ] as const)(
+    'had a tick "One thumb" once. Whoever used it with the %s one still plays with one hand',
+    (hand, other) => {
+      const moved = { upright: { jump: { u: 40, v: 120, size: 1 } }, sideways: { jump: { u: 9, v: 9, size: 1 } } }
+      // With one thumb the stick was on its own side, but only while the phone was held upright.
+      const old = { oneThumb: true, size: 1.25, side: { upright: hand, sideways: other }, sameSide: true, moved }
+      const now = settingsFrom(old)
+      expect(now).toEqual({
+        ...usual,
+        hands: 'one',
+        half: 'both',
+        one: { ...usual.one, hand, size: 1.25 },
+        size: 1.25,
+        side: { upright: other, sideways: other },
+        // They belonged to rows of buttons that are not there any more.
+        moved: { upright: {}, sideways: moved.sideways },
+      })
+      expect(settingsFrom(now)).toEqual(now)
+      expect(settingsFrom({ ...old, oneThumb: false, side: usual.side })).toMatchObject({ moved, hands: undefined })
+    },
+  )
 
   it('has every key and button once, however often it is stored', () => {
     const { keys, pad } = settingsFrom({ keys: { jump: ['KeyE', 'KeyE', 'KeyJ'] }, pad: { jump: [3, 3] } })
@@ -237,6 +286,7 @@ describe('a number', () => {
   const speeds = ['horizontal', 'vertical', 'touch', 'mouse', 'stick', 'aimed'] as const
   it.each<Row>([
     ['size', size => ({ size }), s => s.size],
+    ['size for one hand', size => ({ one: { size } }), s => s.one.size],
     ['opacity', n => ({ opacity: { sideways: n } }), s => s.opacity.sideways],
     ['dead', dead => ({ dead }), s => s.dead],
     [
@@ -420,41 +470,6 @@ describe('the side of the stick', () => {
     expect(both.map(held => preferences.handOf(held))).toEqual(['right', 'left'])
   })
 
-  it.each([
-    ['right', left],
-    ['left', right],
-  ] as const)('is under the thumb of that hand, when it plays alone, and goes back after that: %s', (hand, side) => {
-    const preferences = new Preferences(browser({ side }))
-    // Ticked twice, it still is the same hand.
-    for (let i = 0; i < 2; i++) {
-      preferences.setOneThumb(true)
-      expect(both.map(held => preferences.handOf(held))).toEqual([hand, hand])
-      // Sideways both hands play, and nothing changes there.
-      expect(preferences.now).toEqual({ ...usual, oneThumb: true, side: { ...side, upright: hand } })
-    }
-    preferences.setOneThumb(false)
-    expect(preferences.now).toEqual({ ...usual, side })
-  })
-
-  it('changes for both ways together with one thumb, too, until they do not have to agree', () => {
-    const preferences = new Preferences(browser())
-    const hands = () => both.map(held => preferences.handOf(held))
-    preferences.setOneThumb(true)
-    preferences.swap('upright')
-    expect([hands(), preferences.now.side]).toEqual([['left', 'left'], { upright: 'left', sideways: 'right' }])
-    preferences.setSide('sideways', 'left')
-    expect([hands(), preferences.now.side]).toEqual([['right', 'right'], { upright: 'right', sideways: 'left' }])
-    preferences.setSameSide(false, 'upright')
-    preferences.swap('sideways')
-    expect(hands()).toEqual(['right', 'left'])
-    preferences.setSameSide(true, 'sideways')
-    expect(hands()).toEqual(['left', 'left'])
-    preferences.setSameSide(false, 'upright')
-    preferences.setHand('upright', 'right')
-    preferences.setOneThumb(false)
-    expect([hands(), preferences.now.sameSide]).toEqual([['right', 'left'], false])
-  })
-
   it('takes nothing else with it: a drag to the right still turns right', () => {
     const preferences = new Preferences(browser(mine))
     preferences.swap('upright')
@@ -462,20 +477,69 @@ describe('the side of the stick', () => {
   })
 })
 
+describe('one hand', () => {
+  it.each(['right', 'left'] as const)('is the one that had the buttons, the first time: %s', hand => {
+    const preferences = new Preferences(browser())
+    preferences.setHand('upright', hand)
+    preferences.setHands('one', 'upright')
+    expect([preferences.only, preferences.half]).toEqual([hand, hand])
+  })
+
+  it('stays the one that they have chosen, also after a while with two', () => {
+    const preferences = new Preferences(browser())
+    preferences.setHands('one', 'upright')
+    preferences.changeOne({ hand: 'left' })
+    preferences.setHands('two', 'upright')
+    expect(preferences.only).toBeUndefined()
+    preferences.setHands('one', 'upright')
+    expect(preferences.only).toBe('left')
+  })
+
+  it('has wishes of its own. With two hands everything is as it was', () => {
+    const preferences = new Preferences(browser({ side: { upright: 'right', sideways: 'right' }, size: 1.25 }))
+    const before = preferences.now
+    preferences.setHands('one', 'upright')
+    preferences.changeOne({ hand: 'right', size: 2, moves: 'arrows', keeps: false, helps: false, fire: 'toggle' })
+    preferences.changeOne({ moved: { upright: { jump: { u: 1, v: 2, size: 1 } }, sideways: {} } })
+    preferences.setHands('two', 'upright')
+    expect({ ...preferences.now, hands: undefined, one: before.one }).toEqual(before)
+  })
+
+  it('of which somebody has only told their gamepad counts for the screen as well, and the other way round', () => {
+    const preferences = new Preferences(browser())
+    preferences.change({ half: 'left' })
+    expect([preferences.only, preferences.half]).toEqual(['left', 'left'])
+    preferences.setHands('one', 'upright')
+    expect(preferences.now.one.hand).toBe('left')
+    // Both have a word of their own now.
+    preferences.changeOne({ hand: 'right' })
+    expect([preferences.only, preferences.half]).toEqual(['right', 'left'])
+    preferences.change({ half: 'both' })
+    expect([preferences.only, preferences.half]).toEqual(['right', 'both'])
+    preferences.setHands('two', 'upright')
+    preferences.change({ half: 'right' })
+    expect([preferences.only, preferences.half]).toEqual([undefined, 'right'])
+  })
+})
+
 describe('setting back', () => {
   /** What belongs together for a player. */
   const parts: Record<Section, (keyof Settings)[]> = {
-    touch: ['side', 'sameSide', 'stick', 'edgeSprint', 'oneThumb', 'aimByTouch'],
+    one: ['one'],
+    touch: ['side', 'sameSide', 'stick', 'edgeSprint', 'aimByTouch'],
     layout: ['size', 'opacity', 'moved'],
     look: ['feel'],
     keys: ['keys', 'duck', 'sprint', 'aim'],
-    pad: ['pad', 'dead', 'pads', 'vibration'],
+    pad: ['pad', 'halves', 'dead', 'pads', 'vibration'],
     comfort: ['contrast', 'calm', 'diagnostics'],
   }
   const sections = Object.keys(parts) as Section[]
+  /** Whoever plays with one hand has no more hands afterwards, and still cannot push a stick. */
+  const stays = { hands: mine.hands, half: mine.half, one: { ...usual.one, hand: 'left', moves: 'tap' } } as const
   const without = (...which: Section[]) => ({
     ...mine,
     ...Object.fromEntries(which.flatMap(section => parts[section].map(name => [name, usual[name]]))),
+    one: which.includes('one') ? stays.one : mine.one,
   })
 
   it.each(sections)('one part leaves all others alone, also after a reload: %s', section => {
@@ -491,7 +555,7 @@ describe('setting back', () => {
     preferences.reset('look', 'pad')
     expect(preferences.now).toEqual(without('look', 'pad'))
     preferences.reset(...sections)
-    expect(preferences.now).toEqual(usual)
+    expect(preferences.now).toEqual({ ...usual, ...stays })
   })
 })
 

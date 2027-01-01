@@ -528,13 +528,13 @@ impl Host {
         if self.traffic.drivers.is_empty() {
             return;
         }
-        let mut ahead: Vec<(Vector, bool)> =
-            self.players.values().filter(|p| p.here && p.body.car.is_none()).map(|p| (p.body.pos, false)).collect();
-        for d in self.traffic.drivers.iter().filter(|d| d.away) {
-            if let Some(h) = self.world.car_body(d.slot) {
-                ahead.push((self.world.physics.bodies[h].translation(), true))
-            }
-        }
+        let mut ahead: Vec<(Vector, Option<f32>)> =
+            self.players.values().filter(|p| p.here && p.body.car.is_none()).map(|p| (p.body.pos, None)).collect();
+        let stands = |slot: u16| {
+            let car = &self.world.physics.bodies[self.world.car_body(slot)?];
+            Some((car.translation(), Some(heading_of(&car.position().rotation))))
+        };
+        ahead.extend(self.traffic.drivers.iter().filter(|d| d.away).filter_map(|d| stands(d.slot)));
         // Other cars someone drives, or left standing in the road.
         for b in self
             .players
@@ -542,15 +542,9 @@ impl Host {
             .map(|p| &p.body)
             .filter(|b| b.car.is_some_and(|s| self.traffic.of(s).is_none()) && b.seat == 0)
         {
-            ahead.push((b.pos, true));
+            ahead.push((b.pos, Some(b.heading)));
         }
-        for &slot in self.strays.keys() {
-            if self.traffic.of(slot).is_none()
-                && let Some(h) = self.world.car_body(slot)
-            {
-                ahead.push((self.world.physics.bodies[h].translation(), true))
-            }
-        }
+        ahead.extend(self.strays.keys().filter(|s| self.traffic.of(**s).is_none()).filter_map(|s| stands(*s)));
         self.traffic.step(self.tick as f32 * DT, &ahead);
         for (slot, at, heading, v) in self.traffic.poses() {
             let Some(h) = self.world.car_body(slot) else { continue };

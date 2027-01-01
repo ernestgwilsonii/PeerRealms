@@ -213,19 +213,20 @@ flowchart LR
   means nothing until it is pressed again. `Intents.round` counts these changes. That is how a trigger never becomes a
   pedal. Only from walking to building and back you walk on. While the answer about a seat is on its way, the Host sees to
   it ([messages](#messages)).
-- **A finger keeps its role** from where it came down until it is lifted: the stick, the view or a button. All of them are
-  caught by `#play`, which is always there, so a button that disappears takes no finger with it. No button waits for a
-  `click`, because browsers send none for a second finger while the first one is down.
+- **A finger keeps its role** from where it came down until it is lifted: the stick, the view or a button. Only a single
+  hand may slide from one side arrow straight onto the other. All fingers are caught by `#play`, which is always there, so a
+  button that disappears takes no finger with it. No button waits for a `click`, because browsers send none for a second
+  finger while the first one is down.
 - **A way is not a speed.** What the mouse has moved is added up and used once. The way of a finger is spread evenly over the
   pictures and comes to the same sum (`glide.ts`). For that it is shown 16 to 40 ms late, as this device needs it. Sticks and
   arrow keys are multiplied by the time that has passed. So the view turns alike at every frame rate.
 - **One writer each.** What you do to look around turns the view through `look.ts` and nowhere else, and only
-  `Controls.read` tells the simulation where you go. Turning never moves you, and walking never turns you. Two helpers turn
-  the view besides: the camera behind a moving car (`RoadView` in `web/src/app/camera.ts`) and the choice **One thumb**
-  (`Controls.frame`). Both wait while you look around yourself.
+  `Controls.read` tells the simulation where you go. With two hands turning never moves you, and walking never turns you. The
+  camera behind a moving car turns the view besides (`RoadView` in `web/src/app/camera.ts`), and waits while you look around
+  yourself.
 - **Buttons have reserved places.** `layout.ts` works them out from two corners, the one of the thumb that walks and the one
-  of the thumb that acts, so swapped sides are a mirror image. A place stays empty when its button has nothing to do. A
-  button does what it said when your finger came down, or nothing.
+  of the thumb that acts, so swapped sides are a mirror image. For one hand `grid.ts` does it. A place stays empty when its
+  button has nothing to do. A button does what it said when your finger came down, or nothing.
 - **Asking is not doing.** Getting into a car sends `sit` with a number of its own, and the page shows what the Host answers
   ([messages](#messages)). `requests.ts` sends one request for one tap. What is within reach comes from `cars_near` in the
   core for cars, walls included, and from `web/src/app/interact.ts` for PeerGates.
@@ -242,8 +243,133 @@ these three to see where something goes wrong.
    settings now, and in the list "Actions" if that is its way by touch. If not every Host can do it, it `needs` a name from
    `Ability`, which also has to be in `common` and in what the Host says it can do.
 2. A button of its own needs its words in `buttonsFor` and its rank in `placesFor` (both in `web/src/app/buttons.ts`), and
-   its place in `layout.ts`.
-3. Let the tests say what is missing: `npx vitest run --project unit tests/unit/input tests/unit/app tests/unit/docs`.
+   its place in `layout.ts`, and in `grid.ts` for one hand. What has none there is in the list.
+3. If a single thumb does it in another way than two, say so in `thumb`. It must never need two things at the same time.
+4. Let the tests say what is missing: `npx vitest run --project unit tests/unit/input tests/unit/app tests/unit/docs`.
+
+### With one hand
+
+Whoever plays with a single thumb, or holds a controller in one hand, can do one thing at a time. So nothing here has to be
+held while something else is pressed, and nothing needs a double tap. The simulation and the Host know nothing of it: they
+get the same input as from two hands.
+
+| Where in `web/src/input` | What it does |
+| ----- | ------------ |
+| `alone.ts` | Puts the others together. `Controls` asks it where two hands have their second stick and the pedals |
+| `stride.ts` | On foot: one stick walks and turns, or four arrows do, and **Go** walks on |
+| `cruise.ts` | A car that keeps its speed, slows down for a bend, and stands still after one press |
+| `ride.ts` | A car as the page knows it: how much room there is before it, on which street it is, and how fast it turns |
+| `lane.ts` | The help with driving: holds the lane in a city, brakes before something in the way, and says whether that will go away by itself |
+| `past.ts` | The way past something that stands in a street, and whether somebody comes the other way there |
+| `guide.ts` | For whoever only taps: straight to a place, or along the streets. An arrow to the side turns at a crossing with it too |
+| `grid.ts` | Where everything is, drawn with letters: one picture for each size of the buttons and shape of the screen |
+| `halves.ts` | What the buttons on one half of a controller do. Both halves are alike |
+
+What is around a car they learn from `web/src/game/road.ts`, which asks the simulation.
+
+Why it is as it is:
+
+- **The car keeps its speed.** Up for more gas and aside for the wheel at the same time is too much for one thumb: whoever
+  steers takes gas away.
+- **A small pull means nothing.** A thumb that goes to the side comes down a little with it, and one that trembles does so all
+  the time. So the stick brakes from 40 in a hundred on, and stops you on foot from 45 on, and later still while it is pushed
+  to the side as well.
+- **In a street a tap means a side, and not a place.** On the picture of a phone the next street is only a few points wide.
+  Whoever has pressed **Back** wants to get past something. As long as that is no farther away than 15 metres, a tap to the
+  side means the way past it there, and right beside the thing is a side already: on a phone held sideways the free road is
+  there. Nearer to the middle, or from farther away, a tap is a place.
+- **In a street an arrow to the side means a side as well.** Whoever holds the lane would undo at once what a third of a second
+  does to the wheel. So it is like the lever for the lights that blink: the car turns to that side at the next crossing. That
+  counts from the moment at which the arrow goes down, however long it stays there, because a thumb that is slow or trembles
+  does not choose how long it presses. Held for longer than a second, the left one leads over to the lane on that side. Whoever
+  lets go of it before the car is over the middle of the street has only been slow, and still means the crossing. From the
+  other lane the car comes back by itself as soon as there is nothing ahead to get past, or somebody comes towards it
+  (`Lane.idles`). After four seconds both arrows steer. In a crossing, when it is too late to turn there (`late` in
+  `guide.ts`), and for somebody who has just steered, an arrow turns the wheel at once.
+- **One press gets a car past something.** To drive back, steer out, straighten up and steer in again is a lot for one thumb,
+  and right before a thing no car can turn away from it. So the car stops three and a half metres before what stays there, and
+  the press only names the side. With a stick it is one push to that side, and it does not matter how long the thumb stays
+  there (`Alone.levers`): steering by hand needed about two seconds, and half a second more turned the car round. `lineBeside`
+  looks for the nearest line along the street on which nothing stands. The car waits until nobody comes on that line (`meets`)
+  and follows it. After **Stop** or a list it looks once more, unless its nose is over the middle of the street by then: those
+  who come wait for it there, and both would wait for ever (`Lane.looks`). It comes back into its lane as soon as there is
+  room, and as nothing else stands before it until it gets there (`Lane.passed`). Otherwise the lane is the way past that other
+  thing. Where it is narrow, it backs up and tries again, up to eight times, a metre farther each time, and only as long as it
+  gets any farther or turns. From a place at the kerb there is only one way out, so **Go** is enough there, and the car also
+  waits for those who come from behind. It asks for no press either where its own lane is free and only its nose points to
+  something, as in the middle of a crossing (`Lane.home`). Where no other way is to be seen right beside the thing, the car
+  stays on the one that it is on, whatever somebody presses there. And whoever steers past something with the stick is helped
+  on the side on which the car is when they let go (`Lane.chosen`).
+- **Half a turn takes as many goes as it needs.** A street with parked cars is seldom wide enough for one. So the car goes back
+  two and a half metres with the wheel the other way, and on again, for as long as it gets any farther with that
+  (`Alone.shunts`). To tell the driver to drive back first would be worse: others may stand right behind them.
+- **Whoever is impatient still gets there.** The car does such things by itself, and it may begin by going the wrong way, so
+  many press again. While it makes its room or turns round, a push ahead, the upper arrow or **Boost** means that it goes on
+  from where it is, and a push or an arrow to the same side changes nothing. Only the other side, a pull and **Stop** end it.
+- **The others make room.** Nobody waits longer than two rounds of the lights, or a street full of cars would never let them
+  out. So the traffic does its part, in `crates/core/src/traffic.rs`. It sees the car of a player as it really stands, also
+  across the street and with its nose just out of the lane, it leaves room behind it, and nobody drives into a crossing when a
+  player stands right behind that.
+- **Whoever cannot let go in time still stays on the street.** Where an arrow steers, half a second turns the car by 45 degrees.
+  So the help remembers the street, and brings the car back also from the pavement and from a sharper angle (`Lane.street`).
+  Near a crossing it does not: whoever turns that far there wants to go round the corner.
+- **Nothing overrules the driver.** What the help adds to the wheel gets less the more they turn it, and from 30 in a hundred
+  on it is nothing. It looks for what is in the way from the nose of the car on. From its middle a car right beside it would
+  count as well, and both would stand there for ever. It looks in four rows between its belly and its roof (`ROWS` in
+  `ride.ts`), so closely at the bottom that no lamp post fits between two rays. And it looks along the ground, or every ramp
+  would be a wall: that is why the core tells how a car leans (`car_tilt` in `crates/core/src/car.rs`).
+- **Whoever stands has to know why.** What is in the way may go by itself, like the car in front at a red light, or it `stays`,
+  like a house or an empty car. `Ride.far` asks the simulation for the one or for the other. Then there are the end of the last
+  street (`ends`), the edge of the Realm (`atEdge`), a place with no room either way (`tight`), a side or a whole street with
+  no way past something (`shut`), and something that the help has not seen, against which the car has pushed for a second and a
+  half (`blocked`). `Play.wayOut` has words for each of these, and for what the driver has in their hands. After a while the
+  lower arrow is an arrow again, for driving back, and no longer **Stop**.
+- **The middle of the view is where no button is.** On a small phone, and with big buttons on every phone, one of them would
+  lie on the crosshair. So `layout.ts` says where the middle is, and `View.center` moves the picture there. The camera looks
+  the same way as before, so whatever aims with it needs to know nothing. On a phone held upright it goes up a little
+  farther than that, so that your figure and your car stand above the buttons. Words that come and go lie above it. Where there
+  is no room for that they lie on it, and never on a button, because they often say which one to press.
+- **One press counts once, and none counts too early.** Who trembles, or cannot see well what happened, presses again. So a
+  second press at the same place within half a second does nothing when the button says something else by then, such as Stop
+  instead of Go (`again` in `touch.ts`). And whatever has just come under the thumb hears nothing for a third of a second: a
+  list, a window, and the buttons of the game behind them (`tooEarly` in `web/src/app/pages.ts`).
+- **A tap may tremble.** The view turns along once a finger is 12 points away from where it came down. It is a tap all the same
+  if it never gets farther away than 40 points, ends within 28 and is over in 0.6 seconds. Of a hundred taps of the trembling
+  thumb below, 82 to 98 count that way. With the 12 points alone it was 1 to 33. While somebody aims it is those 12 points
+  again, because a small drag corrects the aim then.
+- **What is out of reach is in the list as well.** `Layout.beyond` names what is more than 70 mm away from the joint of the
+  thumb: the top of the screen, and some of the bigger buttons. The button **Actions** itself is nearer than that. Only the
+  biggest phones, held sideways and with **Very large** buttons, have it 73 mm away.
+- **Whatever goes on by itself ends** with every change of the situation: nobody walks on behind a window. A car brakes when a
+  list or the menu opens, because nobody has another hand for the brake, and it rolls out when the page loses the focus.
+  Whoever is at the wheel after that is still in the same place, so **Go** leads on past the same thing (`Alone.halt`).
+  Everything begins anew (`Alone.clear`) only for somebody who is somewhere else now (out of the car, in another seat, fallen
+  out of the Realm or in another one), or has something else in their hands (another way to move, the keys W, A, S and D, or
+  two hands).
+
+The numbers in these files come from a model. Four thumbs drive 870 metres round the blocks of Midtown, in the real
+simulation and with this code: a usual one, a slower one, one that trembles and a weak one. They are programs that see late,
+move late, shake, and never go straight to the side. The table says how many metres in a hundred they were more than 2.2
+metres from the middle of their lane. The kerb is 4.6 metres from it.
+
+| | Usual | Slower | Trembling | Weak |
+| - | - | - | - | - |
+| Stick | 0 | 0 | 0.2 | 0 |
+| Stick, without help | 0 | 0 | 0.6 | 6.2 |
+| Arrows | 0 | 0 | 0 | 2.9 |
+| Arrows, with one press for each corner and nothing else | 0 | 0 | 0 | 0 |
+| Arrows, without help, and at 7 instead of 9 metres a second | 0 | 0.7 | 0 | 1.9 |
+| Tapping | 0 | 0 | 0 | 0 |
+
+Then they do the same among 96 other cars, and look at none of them. Without help they touch one to five cars in each round,
+and with arrows one round in 12 never ended. With help all of them get round, and in 48 rounds none of them touched a car.
+
+One press to get past something was tried at 826 things somewhere in the lane, cars, boxes and walls, with room for a car on
+that side. Each time the car got past without touching anything, and was back in its lane after five seconds. Among those 96
+cars it was 417 of 419 times. In the other two it and one of them touched.
+
+`thumbs.test.ts` and `past.test.ts` repeat a small part of this with every change of the code. All of it only finds what
+surely does not work. How it feels, only people can tell.
 
 ### Weapons, a bag and doors
 

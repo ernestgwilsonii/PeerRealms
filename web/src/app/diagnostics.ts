@@ -5,10 +5,11 @@
  */
 import type { Session } from '../game/session.ts'
 import { actionIds, actions } from '../input/actions.ts'
+import type { Alone } from '../input/alone.ts'
 import { DEAD, pace } from '../input/axes.ts'
 import { moving } from '../input/context.ts'
 import { type Controls, RUN } from '../input/controls.ts'
-import type { Rect } from '../input/layout.ts'
+import { type Rect, views } from '../input/layout.ts'
 import { $, el } from './dom.ts'
 import { put } from './overlay.ts'
 import type { Play } from './play.ts'
@@ -19,6 +20,17 @@ const DEGREES = 180 / Math.PI
 
 const n = (v: number, digits = 2) => (v < 0 ? '' : '+') + v.toFixed(digits)
 const at = ({ x, y }: { x: number; y: number }) => `${Math.round(x)},${Math.round(y)}`
+/** What goes on by itself for a single hand. */
+const on = ({ stride, cruise, guide: { goal, turning } }: Alone) =>
+  [
+    stride.going && `walks on ${stride.going}`,
+    cruise.keep && `keeps ${n(cruise.keep, 1)} m/s`,
+    cruise.waits && `waits ${cruise.waits}`,
+    goal && (goal.far ? 'to the horizon' : `to ${goal.x.toFixed(1)} ${goal.z.toFixed(1)}`),
+    turning && `turns ${turning.side < 0 ? 'left' : 'right'}`,
+  ]
+    .filter(Boolean)
+    .join(', ') || 'nothing by itself'
 
 export class Diagnostics {
   /** Also without the setting, because the address of the page asks for it. */
@@ -90,7 +102,7 @@ export class Diagnostics {
 
   private lines(s: Session | undefined, now: number) {
     const { controls, play, counts, view } = this
-    const { intents, viewport, look, touch, using, held, told } = controls
+    const { intents, viewport, look, touch, using, held, told, pads, preferences, moves, alone } = controls
     const { width, height, safe } = viewport.stage
     const { visualViewport: v } = globalThis
     const turned = { yaw: (look.yaw - view.yaw) * -DEGREES, pitch: (look.pitch - view.pitch) * DEGREES }
@@ -106,6 +118,11 @@ export class Diagnostics {
       `screen ${width}x${height} ${held}, safe ${safe.top} ${safe.right} ${safe.bottom} ${safe.left}`,
       `window ${innerWidth}x${innerHeight}, seen ${v ? `${Math.round(v.width)}x${Math.round(v.height)} at ${at({ x: v.offsetLeft, y: v.offsetTop })} x${v.scale.toFixed(2)}` : '?'}, dots ${devicePixelRatio}`,
       `context ${intents.context}, round ${intents.round}, by ${using.device}, mouse ${controls.mouse.state}`,
+      ...(pads.active
+        ? [
+            `controller ${pads.active.id}, in ${preferences.half === 'both' ? 'both hands' : `the ${preferences.half} hand`}`,
+          ]
+        : []),
       `events ${
         Object.entries(counts)
           .map(([type, count]) => `${type} ${count}`)
@@ -120,6 +137,7 @@ export class Diagnostics {
       `held ${holds.join(', ') || 'nothing'}, last ${last ? `${last.id} by ${last.device}, ${((now - last.at) / 1000).toFixed(1)} s ago` : 'none'}`,
       `target ${current ? `${current.id} ${current.distance.toFixed(1)} m` : 'none'}, asked ${play.interact.requests.asked?.what ?? 'nothing'}`,
       `sent x ${n(told.x)} z ${n(told.z)} buttons ${told.buttons}, step ${told.step}`,
+      ...(moves ? [`one hand ${moves}, ${on(alone)}`] : []),
       s
         ? `body ${bodies.join(' ') || 'in the air'}, ${this.speed.toFixed(1)} m/s, seat ${s.driving?.seat ?? 'none'}`
         : 'no realm',
@@ -144,8 +162,7 @@ export class Diagnostics {
       ...(enabled && this.play.onScreen
         ? [
             ...(moving(intents.context) ? [zone(layout.region, 'walk')] : []),
-            zone(layout.lane, 'free'),
-            ...(figure ? [zone(figure, 'free')] : []),
+            ...[...views(layout), ...(figure ? [figure] : [])].map(r => zone(r, 'free')),
             ...Object.values(layout.places).map(r => zone(r, 'button')),
           ]
         : []),

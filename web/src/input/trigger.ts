@@ -14,6 +14,9 @@ export interface Pull {
   aims: boolean
 }
 
+/** Nobody holds it any more, but it still fires. */
+const HELD = 'by itself'
+
 export class Trigger {
   private fingers = new Set<string>()
   private sights = new Set<string>()
@@ -23,9 +26,17 @@ export class Trigger {
   private released = false
   private cancelled = false
 
-  edge({ id, down, source, cancelled }: Edge, way: Way) {
+  /** `way` is for aiming. `lasts`: one press of Fire holds it, and the next one lets go of it. */
+  edge({ id, down, source, cancelled }: Edge, way: Way, lasts = false) {
     if (id === 'fire') {
-      if (down) {
+      if (lasts) {
+        if (!down) return
+        if (this.fingers.delete(HELD)) this.released = true
+        else {
+          this.fingers.add(HELD)
+          this.presses++
+        }
+      } else if (down) {
         this.fingers.add(source)
         this.presses++
       } else if (this.fingers.delete(source) && !this.fingers.size) {
@@ -53,6 +64,11 @@ export class Trigger {
     this.presses = 0
     this.released = this.cancelled = false
     return { down: this.held || presses > 0, presses, released, cancelled, aims }
+  }
+
+  /** There is nothing left to fire. Whoever holds it by one press has to press again. */
+  rest() {
+    this.fingers.delete(HELD)
   }
 
   /** Another thing in your hands, or none, or you are not in control: only a fresh press counts now. */

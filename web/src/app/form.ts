@@ -54,7 +54,7 @@ export function check(label: string, get: () => boolean, set: (v: boolean) => vo
 
 export const percent = (v: number) => `${Math.round(v * 100)} %`
 
-/** `words` says what a number means. */
+/** `words` says what a number means. The two buttons are only there for one thumb. See windows.css. */
 export function slide(
   label: string,
   [min, max, step]: readonly [number, number, number],
@@ -66,8 +66,23 @@ export function slide(
   const input = el('input', '', { type: 'range', id, min: `${min}`, max: `${max}`, step: `${step}` })
   const value = el('output', '', { htmlFor: id } as object)
   input.oninput = () => set(input.valueAsNumber)
+  const by = (text: string, ariaLabel: string, step: 'stepUp' | 'stepDown') =>
+    el('button', text, {
+      type: 'button',
+      ariaLabel,
+      onclick: () => {
+        input[step]()
+        set(input.valueAsNumber)
+      },
+    })
   const e = el('div', '', { className: 'slide' })
-  e.append(el('label', label, { htmlFor: id }), value, input)
+  e.append(
+    el('label', label, { htmlFor: id }),
+    value,
+    input,
+    by('−', `${label}: less`, 'stepDown'),
+    by('+', `${label}: more`, 'stepUp'),
+  )
   return {
     e,
     sync() {
@@ -88,9 +103,9 @@ export function button(text: string | (() => string), act: () => void, main = fa
   }
 }
 
-/** Without any words it takes no room. */
-export const words = (text: string | (() => string)): Part => {
-  const e = el('p', '', { className: 'fine' })
+/** Without any words it takes no room. Small letters are for what most people need not read. */
+export const words = (text: string | (() => string), small = true): Part => {
+  const e = el('p', '', { className: small ? 'fine' : '' })
   return {
     e,
     sync() {
@@ -100,3 +115,13 @@ export const words = (text: string | (() => string)): Part => {
     },
   }
 }
+
+/** A part that is only there at times. It is hidden and not taken out, so it is still the same when it comes back. */
+export const when = (there: () => boolean, part: Part): Part => ({
+  e: part.e,
+  sync() {
+    const now = there()
+    part.e.hidden = !now
+    if (now) part.sync()
+  },
+})

@@ -63,6 +63,7 @@ const walking: Ways = {
   steerRight: [1, 0],
 }
 const turning: Ways = { turnLeft: [-1, 0], turnRight: [1, 0], lookDown: [0, -1], lookUp: [0, 1] }
+const moves = [...Object.keys(walking), 'gas', 'brake'] as ActionId[]
 
 export class Intents {
   context: Context = 'menu'
@@ -132,6 +133,16 @@ export class Intents {
     return this.level(id) > 0
   }
 
+  /** Somebody walks or drives with a keyboard at this moment. */
+  get keyed() {
+    return moves.some(id => this.by(id, device => device === 'keys'))
+  }
+
+  private by(id: ActionId, counts: (device: Device) => boolean) {
+    for (const { device } of this.held.get(id)?.values() ?? []) if (counts(device)) return true
+    return false
+  }
+
   /** What began and ended since the last time, in order. Even a tap between two steps of the simulation is in here. */
   take() {
     return this.edges.splice(0)
@@ -162,7 +173,10 @@ export class Intents {
     this.turn.clear()
   }
 
-  /** Four keys together are like one stick. Two opposite ones cancel each other out. */
+  /**
+   * Four keys together are like one stick. Two opposite ones cancel each other out. The arrows on the screen are no
+   * stick: one press of them lasts. See stride.ts and cruise.ts.
+   */
   private keys(id: ActionId) {
     for (const [ways, shared] of [
       [walking, this.move],
@@ -171,7 +185,7 @@ export class Intents {
       if (!ways[id]) continue
       let [x, y] = [0, 0]
       for (const [way, [dx, dy]] of Object.entries(ways))
-        if (this.holds(way as ActionId)) {
+        if (this.by(way as ActionId, device => device !== 'touch')) {
           x += dx
           y += dy
         }

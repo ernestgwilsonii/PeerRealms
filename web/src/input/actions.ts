@@ -34,6 +34,8 @@ export type Ability =
   | 'carry'
   // Nothing has this one yet.
   | 'secondary'
+  // Not the realm but the player: one hand does everything, on the screen or on a gamepad.
+  | 'alone'
 
 /** What nearly every realm and its host can do. The help says nothing about the rest, except where there is some of it. */
 export const common: readonly Ability[] = ['build', 'duck', 'seats', 'horn']
@@ -61,9 +63,14 @@ export interface Action {
   pad?: readonly number[]
   /** How it is done by touch. */
   touch?: string
+  /** The same for a single thumb, where that is another way: with a stick, with arrows, or by tapping a place. */
+  thumb?: Thumb
   /** How it is done on a gamepad without a button. */
   stick?: string
 }
+
+/** One text for all three ways, or one for each. An empty one means that it cannot be done like that. */
+export type Thumb = string | { stick: string; arrows: string; tap?: string }
 
 /** By touch these are in the list of all actions, because they have no button of their own. */
 export const LISTED = 'Actions'
@@ -106,6 +113,9 @@ function group<Id extends string>(name: Group, where: readonly Context[], all: R
 
 const left = 'Left stick'
 const drag = { move: 'Mouse', touch: 'Drag', stick: 'Right stick' }
+const turns = { thumb: { stick: 'Stick to the side', arrows: 'Arrow to the side', tap: 'Drag' } }
+const tilts = { thumb: { stick: 'Drag', arrows: 'Look, then the arrows', tap: 'Drag' } }
+const steers = { thumb: { stick: 'Stick to the side', arrows: 'Arrow to the side', tap: 'Tap on that side' } }
 
 type Slot = `slot${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`
 /** The keys 1 to 9, and 0 for the tenth. */
@@ -118,27 +128,53 @@ const quickSlots = Object.fromEntries(
 
 const list = {
   ...group('Walking', foot, {
-    forward: hold('Forwards', { keys: ['KeyW'], touch: 'Stick up', stick: left }),
-    back: hold('Backwards', { keys: ['KeyS'], touch: 'Stick down', stick: left }),
-    left: hold('Step left', { keys: ['KeyA'], touch: 'Stick left', stick: left }),
-    right: hold('Step right', { keys: ['KeyD'], touch: 'Stick right', stick: left }),
-    slow: hold('Walk slowly', { keys: ['KeyZ'], touch: 'Push the stick a little', stick: `${left}, a little` }),
+    forward: hold('Forwards', {
+      keys: ['KeyW'],
+      touch: 'Stick up',
+      thumb: { stick: 'Stick up', arrows: 'Upper arrow', tap: 'Tap the ground' },
+      stick: left,
+    }),
+    back: hold('Backwards', {
+      keys: ['KeyS'],
+      touch: 'Stick down',
+      thumb: { stick: 'Stick down', arrows: 'Lower arrow', tap: '' },
+      stick: left,
+    }),
+    left: hold('Step left', { keys: ['KeyA'], touch: 'Stick left', thumb: '', stick: left }),
+    right: hold('Step right', { keys: ['KeyD'], touch: 'Stick right', thumb: '', stick: left }),
+    slow: hold('Walk slowly', {
+      keys: ['KeyZ'],
+      touch: 'Push the stick a little',
+      thumb: { stick: 'Push the stick a little', arrows: 'Upper arrow, once', tap: '' },
+      stick: `${left}, a little`,
+    }),
     sprint: hold('Sprint', {
       keys: ['ShiftLeft', 'ShiftRight'],
       pad: [PAD.leftStick],
       touch: 'Push the stick to its rim, or Sprint',
+      thumb: { stick: 'Push the stick to its rim', arrows: 'Upper arrow, three times', tap: LISTED },
     }),
     jump: hold('Jump', { keys: ['Space'], pad: [PAD.south], touch: 'Jump' }),
-    duck: hold('Crouch', { needs: 'duck', keys: ['KeyC'], pad: [PAD.east], touch: 'Crouch' }),
+    duck: hold('Crouch', { needs: 'duck', keys: ['KeyC'], pad: [PAD.east], touch: 'Crouch', thumb: LISTED }),
     duckWhile: hold('Crouch while held', { needs: 'duck', keys: ['ControlLeft'] }),
-    auto: press('Walk on by yourself, until you stop it', { touch: LISTED }),
+    auto: press('Walk on by yourself, until you stop it', {
+      touch: LISTED,
+      thumb: { stick: 'Go', arrows: 'Upper arrow', tap: 'Go' },
+    }),
+    turnRound: press('Turn round', { in: [...foot, 'driver'], needs: 'alone', touch: LISTED }),
     respawn: press('Back to where people arrive', { in: world, keys: ['Backspace'], touch: LISTED }),
   }),
   ...group('Looking', world, {
-    turnLeft: hold('Look left', { keys: ['ArrowLeft'], ...drag }),
-    turnRight: hold('Look right', { keys: ['ArrowRight'], ...drag }),
-    lookUp: hold('Look up', { keys: ['ArrowUp'], ...drag }),
-    lookDown: hold('Look down', { keys: ['ArrowDown'], ...drag }),
+    turnLeft: hold('Look left', { keys: ['ArrowLeft'], ...drag, ...turns }),
+    turnRight: hold('Look right', { keys: ['ArrowRight'], ...drag, ...turns }),
+    lookUp: hold('Look up', { keys: ['ArrowUp'], ...drag, ...tilts }),
+    lookDown: hold('Look down', { keys: ['ArrowDown'], ...drag, ...tilts }),
+    look: press('Look around with the stick or arrows, until you press it again', {
+      in: [...foot, 'driver'],
+      needs: 'alone',
+      touch: LISTED,
+      thumb: { stick: LISTED, arrows: 'Look', tap: '' },
+    }),
     recenter: press('Look straight ahead', { keys: ['KeyV'], pad: [PAD.rightStick], touch: LISTED }),
     eyes: press('Through your own eyes, or from behind', { keys: ['KeyN'], touch: LISTED }),
     nearer: press('Camera nearer', { unless: 'weapons', mouse: 'wheel up', touch: LISTED }),
@@ -178,12 +214,14 @@ const list = {
     previousPiece: press('Previous piece', {
       keys: ['BracketLeft'],
       pad: [PAD.leftBumper],
-      touch: 'The arrows beside the piece',
+      touch: '‹ beside the piece',
+      thumb: 'The name of the piece',
     }),
     nextPiece: press('Next piece', {
       keys: ['BracketRight'],
       pad: [PAD.rightBumper],
-      touch: 'The arrows beside the piece',
+      touch: '› beside the piece',
+      thumb: 'The name of the piece',
     }),
   }),
   ...group('Weapons', ['foot'], {
@@ -195,27 +233,41 @@ const list = {
       touch: 'Fire, and slide to aim',
     }),
     aim: hold('Aim', { needs: 'weapons', keys: ['KeyX'], mouse: 'right', pad: [PAD.leftTrigger], touch: 'Aim' }),
-    reload: press('Reload', { needs: 'weapons', keys: ['KeyR'], pad: [PAD.north], touch: 'Reload' }),
+    reload: press('Reload', {
+      needs: 'weapons',
+      keys: ['KeyR'],
+      pad: [PAD.north],
+      touch: 'Reload',
+      thumb: `Fire, when it is empty, or ${LISTED}`,
+    }),
     previousWeapon: press('Previous weapon', {
       needs: 'weapons',
       keys: ['BracketLeft'],
       mouse: 'wheel up',
       pad: [PAD.leftBumper],
-      touch: 'The arrows beside the weapon',
+      touch: '‹ beside the weapon',
+      thumb: LISTED,
     }),
     nextWeapon: press('Next weapon', {
       needs: 'weapons',
       keys: ['BracketRight'],
       mouse: 'wheel down',
       pad: [PAD.rightBumper],
-      touch: 'The arrows beside the weapon',
+      touch: '› beside the weapon',
+      thumb: 'Next',
     }),
     // It has no key of its own: a list with all quick slots and ways to fire is one press away.
     mode: press('Change how your weapon fires', { needs: 'weapons', touch: LISTED }),
     secondary: press('Second ability', { needs: 'secondary', keys: ['KeyB'], pad: [PAD.left], touch: LISTED }),
   }),
   ...group('Things', foot, {
-    inventory: press('What you carry', { needs: 'inventory', keys: ['KeyI'], pad: [PAD.view], touch: 'Bag' }),
+    inventory: press('What you carry', {
+      needs: 'inventory',
+      keys: ['KeyI'],
+      pad: [PAD.view],
+      touch: 'Bag',
+      thumb: LISTED,
+    }),
     drop: press('Put down what you carry', { needs: 'carry', keys: ['KeyG'], pad: [PAD.down], touch: 'Drop' }),
     // With a weapon in your hands, a touch on that does it as well. Whoever builds has a piece in them.
     slots: press('Choose a quick slot', { in: ['foot'], needs: 'slots', pad: [PAD.right], touch: LISTED }),
@@ -225,19 +277,42 @@ const list = {
     >),
   }),
   ...group('Driving', ['driver'], {
-    steerLeft: hold('Steer left', { keys: ['KeyA'], touch: 'Stick left', stick: left }),
-    steerRight: hold('Steer right', { keys: ['KeyD'], touch: 'Stick right', stick: left }),
-    gas: hold('Drive', { keys: ['KeyW'], pad: [PAD.rightTrigger], touch: 'Go' }),
+    steerLeft: hold('Steer left', { keys: ['KeyA'], touch: 'Stick left', ...steers, stick: left }),
+    steerRight: hold('Steer right', { keys: ['KeyD'], touch: 'Stick right', ...steers, stick: left }),
+    gas: hold('Drive', {
+      keys: ['KeyW'],
+      pad: [PAD.rightTrigger],
+      touch: 'Go',
+      thumb: { stick: 'Stick up', arrows: 'Upper arrow', tap: 'Tap the road' },
+    }),
     brake: hold('Brake. At a stop, let go and press again to reverse', {
       keys: ['KeyS'],
       pad: [PAD.leftTrigger],
       touch: 'Brake',
+      thumb: { stick: 'Stick down', arrows: 'Lower arrow', tap: 'Stop, then Back' },
+    }),
+    go: press('Drive on by yourself, until you stop it', {
+      needs: 'alone',
+      touch: 'Go',
+      thumb: { stick: 'Go', arrows: 'Upper arrow', tap: 'Go' },
+    }),
+    reverse: press('Drive slowly backwards, until you stop it', {
+      needs: 'alone',
+      touch: 'Back',
+      thumb: { stick: 'Back', arrows: 'Lower arrow, when the car stands', tap: 'Back' },
     }),
     handbrake: hold('Handbrake', { keys: ['Space'], pad: [PAD.south], touch: 'Handbrake' }),
     boost: hold('Extra speed', { keys: ['ShiftLeft', 'ShiftRight'], pad: [PAD.leftStick], touch: 'Boost' }),
     horn: press('Horn', { needs: 'horn', keys: ['KeyH'], pad: [PAD.north], touch: 'Horn' }),
     exit: press('Get out', { in: car, keys: ['KeyE'], pad: [PAD.west], touch: 'Get out' }),
-    seat: press('Change seats', { in: car, needs: 'seats', keys: ['KeyQ'], pad: [PAD.up], touch: 'Seats' }),
+    seat: press('Change seats', {
+      in: car,
+      needs: 'seats',
+      keys: ['KeyQ'],
+      pad: [PAD.up],
+      touch: 'Seats',
+      thumb: LISTED,
+    }),
   }),
   ...group('People', foot, {
     chat: press('Say something', { in: world, keys: ['Enter', 'KeyT'], touch: LISTED }),

@@ -17,17 +17,23 @@ const order: Slot[] = [
   'previous',
   'item',
   'next',
+  'piece',
   'interact',
   'choose',
   'exit',
   'seat',
+  'ahead',
+  'toLeft',
+  'toRight',
+  'behind',
+  'auto',
+  'look',
   'jump',
   'duck',
   'main',
   'second',
   'third',
   'sprint',
-  'auto',
   'recenter',
   'gas',
   'brake',
@@ -58,6 +64,12 @@ export function put(e: HTMLElement, r?: Rect) {
   style.height = r ? px(r.h) : ''
 }
 
+/** The bigger buttons of a single hand have bigger letters, too. */
+export function letters({ style }: HTMLElement, { alone, grown }: Partial<Layout> = {}) {
+  const larger = alone && grown ? 1 + (grown - 1) * 0.6 : 1
+  style.setProperty('--larger', larger > 1 ? larger.toFixed(2) : '')
+}
+
 export class Overlay {
   private buttons = new Map<Slot, HTMLButtonElement>()
   private drawn = new Map<Slot, string>()
@@ -86,11 +98,12 @@ export class Overlay {
    */
   draw(places: readonly Slot[], shown: Buttons, hint: (does: Shown['does']) => string, walks = true) {
     const touch = places.length > 0
-    const [stick, none] = [$('stick'), !touch || !walks]
-    if (stick.hidden !== none) stick.hidden = none
     const before = this.layout
     if (touch) this.place(this.controls.arrange(places))
     else if (this.layout) this.place()
+    // Whoever plays with arrows or taps has none.
+    const [stick, none] = [$('stick'), !touch || !walks || (this.layout?.alone ?? 'stick') !== 'stick']
+    if (stick.hidden !== none) stick.hidden = none
     for (const [slot, b] of this.buttons) {
       const s = touch && !this.layout!.places[slot] ? undefined : shown[slot]
       const key = s ? hint(s.does) : ''
@@ -125,9 +138,16 @@ export class Overlay {
     for (const [slot, b] of this.buttons) put(b, layout?.places[slot])
     const { hud, where, map, log } = { hud: $('hud'), where: $('where'), map: $('map'), log: $('log') }
     hud.classList.toggle('touch', !!layout)
-    hud.classList.toggle('one-thumb', !!layout?.oneThumb)
+    hud.classList.toggle('alone', !!layout?.alone)
+    letters(hud, layout)
     const { preferences, held } = this.controls
     hud.style.setProperty('--solid', String(preferences.now.opacity[held]))
+    // For everybody else, the style sheet has the middle of the screen.
+    const { middle, words, narrow } = layout?.alone ? layout : {}
+    const at = { 'middle-x': middle?.x, 'middle-y': middle?.y, 'middle-w': narrow }
+    const free = { 'words-x': words?.x, 'words-y': words?.y, 'words-w': words?.w }
+    for (const [name, v] of Object.entries({ ...at, ...free }))
+      hud.style.setProperty(`--${name}`, v === undefined ? '' : px(v))
     put(where, layout?.status)
     // Only as wide as its words.
     where.style.maxWidth = where.style.width

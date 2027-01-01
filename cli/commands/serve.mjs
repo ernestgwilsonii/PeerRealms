@@ -38,7 +38,8 @@ export default async function serve({ lan, open, port, practice }) {
   if (open) openBrowser(here)
   if (practice)
     console.log(
-      'To try the controls, choose "Practice Ground". For weapons, "Practice Range". Nothing you build is kept.',
+      'To try the controls, choose "Practice Ground". To drive with one hand, "Practice Street". For weapons,\n' +
+        '"Practice Range". Nothing you build is kept.',
     )
   if (lan) await showLan(port)
   else if (rust) console.log('Phones on your Wi-Fi: npm start -- --lan   Anyone, anywhere: npm run realms -- share')

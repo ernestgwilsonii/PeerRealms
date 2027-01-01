@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import * as THREE from 'three/webgpu'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import { arrive } from '../../../tools/browser.mjs'
 import type { Travel } from '../../../web/src/app/travel.ts'
 import type { View } from '../../../web/src/app/view.ts'
@@ -387,6 +387,37 @@ test('a graphics card that falls silent on the way into a realm is asked in anot
   expect(location.search).toBe('?quality=low')
   await play(6000, 1)
   expect(location.search + location.hash).toBe(`?quality=low&webgl=1#${GARDEN}`)
+})
+
+test('the start page asks how you play, and hears of a controller by itself', async () => {
+  let pads: unknown[] = []
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads })
+  onTestFinished(() => void Reflect.deleteProperty(navigator, 'getGamepads'))
+  await visit('/?quality=low')
+  await play(500)
+  const { body } = document
+  const choices = () => [...$('hand').querySelectorAll('label')].filter(l => !l.closest('[hidden]'))
+  const lit = () => choices().flatMap(l => (l.querySelector('input')!.checked ? [l.textContent] : []))
+  const answer = (text: string) =>
+    choices()
+      .find(l => l.textContent === text)!
+      .querySelector('input')!
+      .click()
+  expect([lit(), body.className, body.dataset.hand]).toEqual([['Two hands', 'Right-handed'], '', ''])
+  answer('One hand')
+  answer('Left hand')
+  expect([lit(), body.className, body.dataset.hand]).toEqual([['One hand', 'Left hand', 'Stick'], 'one-hand', 'left'])
+  // The browser tells of a controller when a button is pressed. One that is still held then says nothing yet.
+  for (const pressed of [true, false, true, false]) {
+    const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: pressed && i === 10, value: 0 }))
+    pads = [{ index: 0, id: 'DualSense', mapping: 'standard', axes: [0, 0, 0, 0], buttons }]
+    await play(100)
+  }
+  expect($('hand').textContent).toContain('Connected: PlayStation controller.')
+  // The hand that is there for the screen holds the controller as well, until somebody says something else.
+  expect(lit()).toEqual(['Controller', 'Left hand'])
+  answer('Two hands')
+  expect([lit(), body.className, body.dataset.hand]).toEqual([['Two hands', 'Right-handed'], '', ''])
 })
 
 describe('tools that wait for the page hear', () => {

@@ -41,6 +41,8 @@ const LOOSED = 0.35
 const LOADS = 1
 /** How fast their head and weapon turn to where they aim: after a tenth of a second, most of the way is done. */
 const TURNS = 18
+/** Nobody can get out of a car that is faster than this, in metres per second. */
+const LEFT = 3
 
 export class Session {
   address: string
@@ -70,8 +72,12 @@ export class Session {
   position = new THREE.Vector3()
   /** The car you are in, by its slot. */
   driving?: { car: number; seat: number; heading: number; speed: number }
+  /** Where the others are who are on foot. Each picture has the same vectors again. */
+  readonly afoot: THREE.Vector3[] = []
   /** The seats in which others sit. */
   private others = new Map<Car, Set<number>>()
+  /** Cars at whose wheel somebody has sat. One of the traffic then stays where it is, until the host lets it drive on. */
+  readonly left = new Set<Car>()
   private avatars = new Map<number, Avatar>()
   /** How far up others aim who have just fired, how far up they look by now, and how long ago that was. */
   private aims = new Map<number, { pitch: number; shown: number; since: number }>()
@@ -306,6 +312,7 @@ export class Session {
       else this.self.update(dt, x, y, z, yaw + Math.PI, doing, eye, true)
     }
     let i = 6
+    let walkers = 0
     const seen = new Set<number>()
     for (let n = 0; n < others; n++, i += 6) {
       const info = this.players.get(v[i])
@@ -320,9 +327,18 @@ export class Session {
       if (this.armed) a.doing = this.guess(info, dt)
       const car = v[i + 5] >= 4 && v[i + 5] < 7 ? this.objects.carAt(v[i + 1], v[i + 2] - feet, v[i + 3]) : undefined
       if (car) this.others.set(car, new Set(this.others.get(car)).add(v[i + 5] - 4))
+      if (car && v[i + 5] === 4) this.left.add(car)
       if (car) a.ride(dt, car, v[i + 5] - 4, eye)
-      else a.update(dt, v[i + 1], v[i + 2], v[i + 3], v[i + 4] + Math.PI, v[i + 5], eye, n < q.avatarShadows)
+      else {
+        a.update(dt, v[i + 1], v[i + 2], v[i + 3], v[i + 4] + Math.PI, v[i + 5], eye, n < q.avatarShadows)
+        this.afoot[walkers] ??= new THREE.Vector3()
+        this.afoot[walkers++].set(v[i + 1], v[i + 2], v[i + 3])
+      }
     }
+    this.afoot.length = walkers
+    if (this.driving?.seat === 0 && this.objects.mine) this.left.add(this.objects.mine)
+    for (const car of this.left)
+      if (Math.abs(car.speed) > LEFT && car !== this.objects.mine && !this.taken(car).has(0)) this.left.delete(car)
     for (const [id, a] of this.avatars)
       if (!seen.has(id)) {
         a.dispose()

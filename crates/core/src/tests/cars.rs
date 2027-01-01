@@ -3,7 +3,8 @@ use super::*;
 use crate::car::{ahead, heading_of, knock};
 use crate::manifest::Manifest;
 use crate::sim::{Body, JUMP_BIT, RADIUS, RUN_BIT, STAND, World};
-use rapier3d::prelude::Pose;
+use rapier3d::parry::query::contact;
+use rapier3d::prelude::{Cuboid, Pose};
 use std::f32::consts::FRAC_PI_2;
 
 fn enter(l: &mut Link) {
@@ -273,6 +274,60 @@ fn a_car_gets_away_from_a_wall_beside_it_without_swinging_its_tail_into_it() {
 }
 
 #[test]
+fn a_car_rolls_on_along_another_one_that_it_touches() {
+    // The other one stands turned or not, a little further on or not, and its side or a corner nearly touches this one.
+    let places = [-28.0f32, -9.0, -3.0, 0.0, 3.0, 9.0, 28.0].into_iter().flat_map(|t| [-1.5, 0.0, 1.5].map(|z| (t, z)));
+    for (turned, further) in places {
+        for (gap, pedal) in [0.005, 0.015, 0.025, 0.035].into_iter().flat_map(|g| [-1.0, 1.0].map(|p| (g, p))) {
+            let (s, c) = turned.to_radians().abs().sin_cos();
+            let other = json!({"kind": "car", "pos": [1.0 + c + 2.15 * s + gap, 0, further], "rot": [0, turned, 0]});
+            let mut d = Drive::new(json!({"terrain": {"height": 0}, "objects": [other]}));
+            d.hold(90, 0.0, pedal, 0);
+            let place = format!("turned by {turned}, {further} m further on, {gap} m beside it, pedal {pedal}");
+            assert!(d.body.pos.z.abs() > 0.5, "{place}: held fast at {}", d.body.pos);
+        }
+    }
+}
+
+/// How deep two cars are in each other, in metres, for the places and the headings of those who drive them.
+fn deep(world: &World, [a, b]: &[Body; 2]) -> f32 {
+    let solid = |b: &Body| world.car_pose(b.pos, b.heading) * Pose::from_translation(Vector::new(0.0, 0.78, -0.2));
+    let shape = Cuboid::new(Vector::new(1.0, 0.4, 2.15));
+    contact(&solid(a), &shape, &solid(b), &shape, 0.0).unwrap().map_or(0.0, |c| -c.dist)
+}
+
+#[test]
+fn two_cars_that_meet_on_the_move_do_not_stay_in_each_other() {
+    // They come from so many degrees apart, one of them a little later than the other, and nobody lets go of the gas.
+    let ways =
+        [30.0f32, 60.0, 90.0, 120.0, 150.0, 180.0].into_iter().flat_map(|a| (-4..=4).map(move |l| (a, l as f32)));
+    for (angle, late) in ways {
+        let car = json!({"kind": "car", "pos": [0, 0, 0]});
+        let file = json!({"terrain": {"height": 0, "size": 400}, "objects": [car, car]});
+        let mut world = World::new(Manifest::parse(&file.to_string()).unwrap(), true);
+        let mut both = [(0u16, 0.0f32, 30.0f32), (1, angle.to_radians(), 30.0 + late)].map(|(slot, heading, far)| {
+            let pos = ahead(heading) * -far + Vector::new(0.0, STAND, 0.0);
+            Body { pos, heading, car: Some(slot), grounded: true, ..Default::default() }
+        });
+        let (mut ticks, mut longest) = (0, 0);
+        for _ in 0..60 * 8 {
+            for b in &mut both {
+                world.step_body(b, &Input::new(0, 0.0, -1.0, 0.0, 0));
+            }
+            for b in &both {
+                let (pose, body) = (world.car_pose(b.pos, b.heading), world.car_body(b.car.unwrap()).unwrap());
+                world.physics.bodies[body].set_next_kinematic_position(pose);
+            }
+            world.physics.step();
+            // Both move in the same step, so after it they may be in each other. In the next ones they get out again.
+            ticks = if deep(&world, &both) > 0.1 { ticks + 1 } else { 0 };
+            longest = longest.max(ticks);
+        }
+        assert!(longest < 6, "{angle} degrees apart, {late} m later: in each other for {longest} steps");
+    }
+}
+
+#[test]
 fn a_car_can_steer_away_from_what_somebody_built_into_its_nose() {
     let post = json!({"kind": "box", "pos": [0.5, 2, -2.2], "size": [0.4, 4, 0.4]});
     let mut d = Drive::new(json!({"terrain": {"height": 0}, "objects": [post]}));
@@ -294,6 +349,27 @@ fn a_car_leans_with_the_ground_and_is_level_in_the_air() {
         let off = |way: Vector, above: f32| up(above).angle_between(way).to_degrees();
         assert!(off(Vector::new(0.0, 10.0, 3.0), 0.0) < 1.0, "a quarter turn times {quarter}: roof to {}", up(0.0));
         assert!(off(Vector::Y, 2.0) < 0.1, "in the air: roof to {}", up(2.0));
+    }
+}
+
+#[test]
+fn the_page_hears_how_a_car_leans() {
+    let slope = 0.3f32.atan();
+    // Up, across with the hill on the right, down, and across with the hill on the left.
+    for (quarter, (pitch, roll)) in [(slope, 0.0), (0.0, slope), (-slope, 0.0), (0.0, -slope)].into_iter().enumerate() {
+        let hill = json!({"kind": "ramp", "pos": [0, 3, 0], "size": [20, 6, 20]});
+        let turned = quarter as f32 * 90.0;
+        let car = json!({"kind": "car", "pos": [0, 3, 0], "rot": [0, turned, 0]});
+        let level = json!({"kind": "car", "pos": [30, 0, 0]});
+        let m = json!({"terrain": {"height": 0}, "spawn": [2.5, 5, 0], "objects": [hill, car, level]}).to_string();
+        let mut l = Link::new(&m, 0, 0);
+        l.run(40, 0.0, 0.0, JUMP_BIT);
+        l.host.on_message(l.id, USE);
+        l.run(40, 0.0, 0.0, JUMP_BIT);
+        let told = l.client.car();
+        assert_eq!(told.len(), 6, "a quarter turn times {quarter}: {told:?}");
+        let off = (told[4] - pitch).abs().max((told[5] - roll).abs());
+        assert!(off < 0.02, "a quarter turn times {quarter}: {told:?} instead of {pitch} and {roll}");
     }
 }
 

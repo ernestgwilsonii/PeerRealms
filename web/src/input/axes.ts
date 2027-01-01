@@ -40,6 +40,9 @@ export function push(x: number, y: number, dead = DEAD): Point & { r: number } {
   return { x: x * k, y: y * k, r }
 }
 
+/** One way of a push, without its first part up to `slack`. The rest grows evenly to 1. */
+export const soft = (v: number, slack: number) => (Math.sign(v) * Math.max(0, Math.abs(v) - slack)) / (1 - slack)
+
 /**
  * How far a thumb has to go in this direction for a full push. It is `sides` when it goes straight to one of them, and
  * something in between at an angle. So near the edge of the screen a shorter way is enough, and no direction is lost.
@@ -61,6 +64,33 @@ export function pace(r: number, sprints = false) {
 
 /** Radians for each point that a finger is dragged: a quarter turn for half of the shorter side of the screen. */
 export const perPoint = (width: number, height: number) => Math.PI / Math.max(1, Math.min(width, height))
+
+/** An angle as you would turn, the shorter way round. */
+export const shorter = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
+
+/** A stick that springs back goes through everything between where it was and its middle. That takes so many steps. */
+const SPRINGS = 12
+
+/** What somebody has done last with a stick that they have let go of, and how long ago. Springing back does not count. */
+export class Lately {
+  /** Steps of the simulation. */
+  ago = Number.POSITIVE_INFINITY
+  private strength = 0
+  private weaker = 0
+
+  /** They do something, as strongly as this. True when it counts from now on. */
+  see(strength: number) {
+    const springs = strength < this.strength && this.ago < SPRINGS && this.weaker < SPRINGS
+    this.ago = 0
+    this.weaker = springs ? this.weaker + 1 : 0
+    if (!springs) this.strength = strength
+    return !springs
+  }
+
+  forget() {
+    this.ago = Number.POSITIVE_INFINITY
+  }
+}
 
 /** Sprinting at the rim of the stick, without a button. */
 export class EdgeSprint {

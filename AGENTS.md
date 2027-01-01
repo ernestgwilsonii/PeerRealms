@@ -13,7 +13,7 @@ another agent, read the one that fits before you start.
 - [make-realm](.claude/skills/make-realm/SKILL.md): make or change a Realm
 - [add-models](.claude/skills/add-models/SKILL.md): 3D models, characters and photo-scanned surfaces
 - [change-rules](.claude/skills/change-rules/SKILL.md): movement, cars, traffic, Realm files, messages
-- [change-controls](.claude/skills/change-controls/SKILL.md): keys, buttons on the screen, sticks, gamepads, settings
+- [change-controls](.claude/skills/change-controls/SKILL.md): keys, buttons on the screen, one hand, gamepads, settings
 - [change-looks](.claude/skills/change-looks/SKILL.md): light, weather, shapes, screens, sound, speed on phones
 - [verify](.claude/skills/verify/SKILL.md): prove that a change works, and write its test
 
@@ -24,10 +24,11 @@ project has it. When you change something that a skill describes, change the ski
 
 - `npm run check` after every change, and `npm run realms -- check <realm>` after a change to a Realm file. `npm test`
   before calling work on code done: it needs Rust, the internet and a graphics card, and works on copies of the Realm files.
-- Ports: 15150 server, 15160 development page, 7790 relay, 7799 browser tests. If 15150 is taken: `npm start -- --port 15151`
-  and so on up to 15159, or `npm run dev -- --port 15180`, which moves its page and its server. A second relay is
-  `npm run realms -- relay 7791`. The browser tests know only 7799: wait until it is free, and if a program that you did not
-  start has it, ask the person to stop it. In code, ask `cli/lib/ports.mjs`: the numbers are in `ports.json` only.
+- Ports: 15150 server, 15160 development page, 7790 relay, 7799 browser tests. If another program has 15150:
+  `npm start -- --port 15151` and so on up to 15159, or `npm run dev -- --port 15180`, which moves its page and its server.
+  A second relay is `npm run realms -- relay 7791`. The browser tests know only 7799: wait until it is free, and if a program
+  that you did not start has it, ask the person to stop it. In code, ask `cli/lib/ports.mjs`: the numbers are in `ports.json`
+  only.
 - Never end a process because of its port, or because its name is `node`: other programs of the person run on it too.
   Stop only what you started. On Windows the game survives the end of npm: end your `node.exe` that has `cli/realms.mjs`
   in its command line. A `cmd.exe` has the same words: if you end only that one, the game goes on.

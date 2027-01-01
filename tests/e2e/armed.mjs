@@ -117,10 +117,10 @@ export async function sorts(check, player, hand, picture) {
   await hand.does('interact')
   await player.sees(() => hands.bag.some(t => t.id === 'crown'))
 
-  // In the middle of a fight.
-  await player.respawns(Math.PI)
+  // In the middle of a fight. They walk to the side, because the PeerGate through which they came is behind them.
+  await player.respawns(Math.PI / 2)
   const calm = await shots()
-  await hand.start('forward')
+  await hand.walksOn()
   await hand.start('fire')
   await wait(400)
   await hand.does('inventory')
@@ -136,7 +136,7 @@ export async function sorts(check, player, hand, picture) {
     (await shots()) - before,
   ])
   await hand.stop('fire')
-  await hand.stop('forward')
+  await hand.stopsWalking()
   const tab = name => hand.chooses(`#sheet .tabs button:text-is("${name}")`)
   const does = async (id, command) => {
     await hand.chooses(line(id))

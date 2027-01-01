@@ -1,6 +1,7 @@
 /** Going through windows and lists without a mouse or a finger: with a gamepad, or with the arrow keys. */
 import { nextOf, type Way } from '../input/focus.ts'
 import { $ } from './dom.ts'
+import { tooEarly } from './pages.ts'
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select, a[href], summary'
 /** The parts of windows that scroll, under a head that stays. */
@@ -111,7 +112,7 @@ export function hearEveryFinger() {
     // A slider goes along with any finger by itself.
     const box = target.closest('input[type=range]') ? undefined : scroller(target)
     const at = { x: e.clientX, y: e.clientY }
-    seconds.set(e.pointerId, { on, box, from: at, at, scrolls: false })
+    seconds.set(e.pointerId, { on: tooEarly() ? undefined : on, box, from: at, at, scrolls: false })
   })
   addEventListener('pointermove', e => {
     const finger = seconds.get(e.pointerId)

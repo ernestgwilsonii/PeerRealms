@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { type ActionId, actionIds, actions, LISTED, PAD } from '../../../web/src/input/actions.ts'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { type ActionId, actionIds, actions, LISTED, PAD, type Thumb } from '../../../web/src/input/actions.ts'
 import { Bindings, type Chosen } from '../../../web/src/input/bindings.ts'
 import {
   type Brand,
@@ -7,6 +7,7 @@ import {
   buttonName,
   codeOf,
   keyName,
+  padNames,
   shortWay,
   type Using,
   ways,
@@ -192,6 +193,16 @@ describe('the maker of a gamepad', () => {
   })
 })
 
+it.each<[Brand, string]>([
+  ['xbox', 'Xbox controller'],
+  ['playstation', 'PlayStation controller'],
+  ['dualshock', 'PlayStation controller'],
+  ['nintendo', 'Nintendo controller'],
+  ['other', 'controller'],
+])('a controller is called what people call it: %s', (brand, name) => {
+  expect(padNames[brand]).toBe(name)
+})
+
 describe('the name of a button', () => {
   it.each<[Brand, string]>([
     ['xbox', 'A B X Y LB RB LT RT View Menu L3 R3'],
@@ -293,6 +304,36 @@ describe('the help', () => {
       expect(ways(id, on('keys'), having()).join(' or '), id).toMatch(/mouse/i)
   })
 
+  describe('for a single hand on the screen', () => {
+    /** How it is done with a stick, with arrows, and by tapping a place. Two hands wave in the list of all actions. */
+    const all = (id: ActionId = 'wave') =>
+      (['stick', 'arrows', 'tap'] as const).map(alone => ways(id, { ...on('touch'), alone }, having()).join())
+
+    it.each<[string, Thumb | undefined, string[]]>([
+      ['is the same as for two, where nothing else is said', undefined, ['Actions', 'Actions', 'Actions']],
+      ['is one text for all three ways to get about', 'Wave', ['Wave', 'Wave', 'Wave']],
+      ['is another one for each of them', { stick: 'Up', arrows: 'Upper', tap: 'Tap' }, ['Up', 'Upper', 'Tap']],
+      [
+        'is that for arrows, where taps have none of their own',
+        { stick: 'Up', arrows: 'Upper' },
+        ['Up', 'Upper', 'Upper'],
+      ],
+      ['names no way where there is none', '', ['', '', '']],
+      ['names no way only for whom there is none', { stick: '', arrows: 'Upper', tap: '' }, ['', 'Upper', '']],
+    ])('%s', (_, thumb, says) => {
+      const { wave } = actions
+      onTestFinished(() => void delete wave.thumb)
+      if (thumb !== undefined) wave.thumb = thumb
+      expect(all()).toEqual(says)
+      expect(ways('wave', on('touch'), having())).toEqual(['Actions'])
+    })
+
+    it('says how to walk, and changes nothing about keys', () => {
+      expect(all('forward')).toEqual(['Stick up', 'Upper arrow', 'Tap the ground'])
+      expect(ways('forward', { ...on('keys'), alone: 'arrows' }, having())).toEqual(['W'])
+    })
+  })
+
   it('says that the left stick goes through a list, as well as the cross', () => {
     for (const id of ['up', 'down', 'toLeft', 'toRight'] as const)
       expect(ways(id, on('pad'), having()), id).toContain('Left stick')
@@ -331,5 +372,83 @@ describe('a hint beside a button', () => {
   it('is empty for fingers, and where there is no key or button', () => {
     expect(actionIds.filter(id => hint(id, 'touch') !== '')).toEqual([])
     expect([hint('chat', 'pad'), hint('chat', 'keys', 'other', { keys: { chat: [] } })]).toEqual(['', ''])
+  })
+})
+
+describe('hints for one hand on a controller', () => {
+  const xbox: Using = { device: 'pad', brand: 'xbox' }
+  const everything = () => true
+  const held = (half: 'left' | 'right') =>
+    new Bindings(
+      () => ({ keys: {}, pad: {} }),
+      () => true,
+      () => half,
+    )
+
+  it('name the buttons that this hand reaches', () => {
+    const hints = (half: 'left' | 'right') =>
+      (['interact', 'jump', 'more', 'menu'] as const).map(id => shortWay(id, xbox, held(half), everything))
+    expect(hints('right')).toEqual(['X', 'A', 'Y', 'Menu'])
+    expect(hints('left')).toEqual(['D-pad Left', 'D-pad Down', 'D-pad Up', 'View'])
+  })
+
+  it('name the button for all actions also where two hands have to go through another list', () => {
+    expect(ways('more', xbox, held('right'), everything)).toEqual(['Y'])
+    expect(ways('more', xbox, held('left'), everything)).toEqual(['D-pad Up'])
+  })
+
+  it('name that list for what this hand has no button for', () => {
+    for (const half of ['right', 'left'] as const) {
+      expect(shortWay('horn', xbox, held(half), everything)).toBe('')
+      expect(ways('horn', xbox, held(half), everything)).toEqual(['Actions'])
+    }
+  })
+
+  it('name it also for what only a passenger has a button for: at the wheel that one makes the car faster', () => {
+    const wheel = (half: 'left' | 'right') =>
+      (['seat', 'boost', 'exit'] as const).map(id => ways(id, xbox, held(half), everything).join())
+    expect(wheel('right')).toEqual(['Actions', 'B', 'X'])
+    expect(wheel('left')).toEqual(['Actions', 'D-pad Right', 'D-pad Left'])
+    expect(shortWay('seat', xbox, held('right'), everything, ['passenger'])).toBe('B')
+  })
+
+  describe('about the only stick, which does what the one on the screen does', () => {
+    const one: Using = { ...xbox, alone: 'stick' }
+
+    it.each<[ActionId, string[], string[]]>([
+      ['forward', ['Stick up'], ['Stick up']],
+      ['turnLeft', ['Stick to the side'], ['Stick to the side']],
+      ['slow', ['Push the stick a little'], ['Push the stick a little']],
+      ['sprint', ['Push the stick to its rim'], ['Push the stick to its rim']],
+      ['steerRight', ['Stick to the side'], ['Stick to the side']],
+      ['gas', ['Stick up'], ['Stick up']],
+      ['brake', ['Stick down', 'RB'], ['Stick down', 'LB']],
+      ['up', ['Stick'], ['Stick', 'D-pad Up']],
+      // Nobody steps aside with it. It looks up only after another button, which has a line of its own.
+      ['left', [], []],
+      ['lookUp', [], []],
+      ['look', ['RB'], ['LB']],
+      // One half has no button for it, and the list of all actions does not lead through lists.
+      ['previousTab', ['X'], []],
+    ])('%s', (id, right, left) => {
+      expect([ways(id, one, held('right'), everything), ways(id, one, held('left'), everything)]).toEqual([right, left])
+    })
+
+    it('never call it the left or the right one, whichever hand has it', () => {
+      for (const half of ['right', 'left'] as const) {
+        const all = actionIds.map(id => [
+          ...ways(id, one, held(half), everything),
+          shortWay(id, one, held(half), everything),
+        ])
+        expect(all.flat().filter(text => /(left|right) stick/i.test(text))).toEqual([])
+      }
+    })
+
+    it('fit beside a button', () => {
+      const hints = (['forward', 'lookUp', 'gas', 'brake', 'sprint'] as const).map(id =>
+        shortWay(id, one, held('right'), everything),
+      )
+      expect(hints).toEqual(['Stick', 'Stick', '', 'RB', ''])
+    })
   })
 })

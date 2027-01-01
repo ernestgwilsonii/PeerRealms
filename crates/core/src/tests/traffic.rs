@@ -51,8 +51,8 @@ impl Streets {
         assert_eq!(traffic.drivers.len() as u32, cars);
         Self { traffic, tick: 0 }
     }
-    /// One step, with these in the way: cars of players (true) and people on foot (false).
-    fn step(&mut self, others: &[(Vector, bool)]) {
+    /// One step, with these in the way: cars of players with their heading, and people on foot without one.
+    fn step(&mut self, others: &[(Vector, Option<f32>)]) {
         self.tick += 1;
         self.traffic.step(self.tick as f32 * DT, others);
     }
@@ -81,6 +81,18 @@ fn nobody_drives_into_another_car_however_crowded_it_is() {
 }
 
 #[test]
+fn two_who_turn_left_towards_each_other_do_not_both_set_off() {
+    // One of them has waited for a while. They block the crossing first, and then one drives through the other.
+    for seed in [2, 3, 14] {
+        let mut s = Streets::new(4, 40, seed);
+        for tick in 0..60 * 330 {
+            s.step(&[]);
+            assert!(s.closest() > LENGTH, "town {seed}: two cars touch after {} s", tick / 60);
+        }
+    }
+}
+
+#[test]
 fn whoever_turns_left_waits_for_those_who_come_fast_from_the_other_side() {
     // They get fast in larger towns only. In each of these, somebody soon wants to turn left before such a car.
     for seed in [269, 1900, 1938, 2286] {
@@ -100,7 +112,7 @@ fn nobody_stops_on_a_crossing_when_the_street_behind_it_is_full() {
     let person = Vector::new(c.lane(), 0.0, -c.road / 2.0 - 18.0);
     let (mut queue, mut stood) = (0, 0);
     for _ in 0..60 * 200 {
-        s.step(&[(person, false)]);
+        s.step(&[(person, None)]);
         let still = || s.traffic.poses().filter(|p| p.3 < 0.1).map(|p| p.1);
         queue =
             queue.max(still().filter(|at| (at.x - person.x).abs() < 0.1 && (person.z..0.0).contains(&at.z)).count());
@@ -110,12 +122,89 @@ fn nobody_stops_on_a_crossing_when_the_street_behind_it_is_full() {
     assert!(stood < 60, "for {} s somebody stood on the crossing and held up all the others", stood / 60);
 }
 
+/// Whether two cars are in each other. They are a little smaller here, so one that only just touches does not count.
+fn touch((p, h): (Vector, f32), (q, k): (Vector, f32)) -> bool {
+    let corners = |(at, turned): (Vector, f32)| {
+        let (f, middle) = (ahead(turned), at + ahead(turned) * 0.2);
+        let r = Vector::new(-f.z, 0.0, f.x);
+        [(2.1, 0.95), (2.1, -0.95), (-2.1, 0.95), (-2.1, -0.95)].map(|(a, b)| middle + f * a + r * b)
+    };
+    let (a, b) = (corners((p, h)), corners((q, k)));
+    // Two boxes are apart when there is a line between them, along the side of one or the other.
+    [h, h + FRAC_PI_2, k, k + FRAC_PI_2].iter().all(|side| {
+        let along = |c: &[Vector; 4]| {
+            let on = c.map(|v| v.dot(ahead(*side)));
+            (on.iter().copied().fold(f32::MAX, f32::min), on.iter().copied().fold(f32::MIN, f32::max))
+        };
+        let ((a0, a1), (b0, b1)) = (along(&a), along(&b));
+        a0 < b1 && b0 < a1
+    })
+}
+
+#[test]
+fn nobody_drives_into_a_car_that_stands_in_the_street_whichever_way_it_is_turned() {
+    // From right behind a crossing to far into the street, in the lane and half beside it, and at every angle.
+    let mut met = 0;
+    for n in 0..60 {
+        let mut s = Streets::new(2, 20, 1 + n % 4);
+        let c = s.traffic.city;
+        let (far, beside) = (1.0 + (n % 10) as f32 * 2.2, [-1.6, 0.0, 1.4][(n / 10 % 3) as usize]);
+        let car = (Vector::new(c.lane() + beside, 0.0, -c.road / 2.0 - far), (n * 37 % 180) as f32 / 57.3);
+        // It comes when nobody is there, as a player would.
+        for _ in 0..60 * 120 {
+            if s.places().iter().all(|p| (*p - car.0).length() > 26.0) {
+                break;
+            }
+            s.step(&[]);
+        }
+        for _ in 0..60 * 60 {
+            s.step(&[(car.0, Some(car.1))]);
+            for (slot, at, heading, v) in s.traffic.poses() {
+                met += (v == 0.0 && (at - car.0).length() < 9.0) as u32;
+                assert!(!touch((at, heading), car), "car {slot} drove into one {far} m behind the crossing, case {n}");
+            }
+        }
+    }
+    assert!(met > 60 * 60, "hardly anybody came by, so this shows nothing");
+}
+
+#[test]
+fn a_car_that_waits_right_behind_another_one_does_not_hold_it_up() {
+    // A player follows each of them in turn, bumper to bumper, wherever it goes.
+    for n in 0..12 {
+        let mut s = Streets::new(2, 12, 3);
+        let (mut metres, mut turned) = (0.0, 0);
+        for _ in 0..60 * 90 {
+            let (_, at, heading, speed) = s.traffic.poses().nth(n).unwrap();
+            metres += speed * DT;
+            turned += (heading.abs() % FRAC_PI_2 > 0.1) as u32;
+            s.step(&[(at - ahead(heading) * 4.4, Some(heading - 0.06))]);
+        }
+        assert!(metres > 200.0, "car {n} drove only {metres} m in a minute and a half");
+        assert!(turned > 0, "car {n} never turned, so this shows little");
+    }
+}
+
+#[test]
+fn who_stands_right_behind_a_crossing_keeps_the_room_behind_them() {
+    // Then they can drive back, and get past what they stand before.
+    let mut s = Streets::new(2, 20, 1);
+    let c = s.traffic.city;
+    let car = Vector::new(c.lane(), 0.0, -c.road / 2.0 - 5.0);
+    for _ in 0..60 * 200 {
+        s.step(&[(car, Some(0.0))]);
+        let near = s.traffic.poses().filter(|p| p.3 < 0.1 && (p.1.x - car.x).abs() < 1.0 && p.1.z > car.z);
+        let next = near.map(|p| p.1.z - car.z).fold(f32::MAX, f32::min);
+        assert!(next > 14.0, "somebody waits only {next} m behind them, on the crossing");
+    }
+}
+
 #[test]
 fn a_town_gets_going_again_after_somebody_stood_in_the_middle_of_a_crossing() {
     // Without somebody who goes first in the end, everyone here would wait for everyone else.
     let mut s = Streets::new(2, 16, 46);
     let c = s.traffic.city;
-    let person = [(Vector::new(c.street(2) + 2.1, 0.0, c.street(1) - 4.8), false)];
+    let person = [(Vector::new(c.street(2) + 2.1, 0.0, c.street(1) - 4.8), None)];
     for second in 0..180 {
         let there = if (21..56).contains(&second) { &person[..] } else { &[] };
         (0..60).for_each(|_| s.step(there));
@@ -155,7 +244,7 @@ fn a_car_stops_for_somebody_in_the_street_and_not_for_somebody_on_a_bridge_above
         for _ in 0..60 * 30 {
             let (_, at, heading, speed) = s.traffic.poses().next().unwrap();
             metres += speed * DT;
-            s.step(&[(at + ahead(heading) * 4.0 + Vector::Y * height, false)]);
+            s.step(&[(at + ahead(heading) * 4.0 + Vector::Y * height, None)]);
         }
         metres
     };
@@ -245,7 +334,8 @@ fn must_stop(h: &mut Host, there: Vector, why: &str) {
         nearest = nearest.min((at - there).length());
     }
     let speed = h.traffic.poses().next().unwrap().3;
-    assert!(speed < 0.1 && nearest > 5.0, "{why}: {speed} m/s, came as near as {nearest} m");
+    // From middle to middle, and the one that stands there stands across the street: so there is still a metre between them.
+    assert!(speed < 0.1 && nearest > 4.4, "{why}: {speed} m/s, came as near as {nearest} m");
 }
 
 #[test]

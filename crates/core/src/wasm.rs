@@ -134,7 +134,8 @@ impl Client {
     pub fn height_at(&self, x: f32, z: f32) -> f32 {
         sim::height_at(&self.0.world.manifest.terrain, x, z)
     }
-    /// [slot, seat, heading, speed] while in a car, otherwise empty.
+    /// [slot, seat, heading, speed, pitch, roll] while in a car, otherwise empty. Its nose points up by the pitch, and its
+    /// right side is higher than the left one by the roll.
     pub fn car(&self) -> Vec<f32> {
         self.0.car()
     }

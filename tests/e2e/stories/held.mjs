@@ -164,17 +164,18 @@ export default async function held({ check, join }) {
   await ben.respawns(Math.PI)
   const [STICK, PEDAL] = [1, 2]
   const byThumbs = await rider(ben, 'sports')
-  for (const oneThumb of [false, true]) {
-    const how = oneThumb ? 'one thumb' : 'two thumbs'
-    await ben.page.evaluate(oneThumb => peerrealms.controls.preferences.change({ oneThumb }), oneThumb)
+  for (const hands of /** @type {const} */ (['two', 'one'])) {
+    const single = hands === 'one'
+    const how = single ? 'one thumb' : 'two thumbs'
+    await ben.page.evaluate(hands => peerrealms.controls.preferences.change({ hands }), hands)
     await wait(200)
     await byThumbs.comes(() => fingers.push(STICK, 0, 1))
     await byThumbs.getsIn(how, 'the stick pushed', () => fingers.tap('#use'))
     await fingers.lift(STICK)
     // With one thumb the stick does the pedals as well.
     const presses = (pedal, forward) =>
-      oneThumb ? fingers.push(STICK, 0, forward) : fingers.middle(pedal).then(at => fingers.put(PEDAL, at))
-    const lifts = () => fingers.lift(oneThumb ? STICK : PEDAL)
+      single ? fingers.push(STICK, 0, forward) : fingers.middle(pedal).then(at => fingers.put(PEDAL, at))
+    const lifts = () => fingers.lift(single ? STICK : PEDAL)
     await presses('#gas', 1)
     check(`${how}: until it is pressed anew`, await byThumbs.speed(3))
     await lifts()

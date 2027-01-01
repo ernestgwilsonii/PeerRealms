@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActionId, Context } from '../../../web/src/input/actions.ts'
 import type { Point } from '../../../web/src/input/axes.ts'
+import type { Spot } from '../../../web/src/input/guide.ts'
 import { Intents } from '../../../web/src/input/intents.ts'
 import {
   arrange,
@@ -13,13 +14,15 @@ import {
   type Layout,
   type Rect,
   type Side,
+  type Slot,
   type Stage,
   walksAt,
 } from '../../../web/src/input/layout.ts'
 import { Look } from '../../../web/src/input/look.ts'
-import { type Settings, settingsFrom } from '../../../web/src/input/settings.ts'
+import { type Moves, type Settings, settingsFrom } from '../../../web/src/input/settings.ts'
 import { bodyFrom, Stance } from '../../../web/src/input/stance.ts'
 import { TouchInput } from '../../../web/src/input/touch.ts'
+import { dice, shaking, thumbs } from '../../helpers/thumbs.ts'
 
 const upright: Stage = { width: 390, height: 844, safe: { left: 0, top: 47, right: 0, bottom: 34 } }
 const sideways: Stage = { width: 844, height: 390, safe: { left: 47, top: 0, right: 47, bottom: 21 } }
@@ -37,8 +40,17 @@ const slots = {
   handbrake: 'handbrake',
   boost: 'boost',
   horn: 'horn',
+  forward: 'ahead',
+  back: 'behind',
+  turnLeft: 'toLeft',
+  turnRight: 'toRight',
+  steerLeft: 'toLeft',
+  steerRight: 'toRight',
 } as const
 type Button = keyof typeof slots
+/** With arrows for one hand, two of the pedals are among them. */
+const pedals: Partial<Record<Button, Slot>> = { gas: 'ahead', brake: 'behind' }
+const slotOf = (id: Button, alone?: Layout['alone']): Slot => (alone === 'arrows' && pedals[id]) || slots[id]
 const onFoot: Button[] = ['menu', 'jump', 'duck', 'fire', 'aim', 'interact']
 const inCar: Button[] = ['menu', 'gas', 'brake', 'handbrake', 'boost', 'horn']
 
@@ -64,35 +76,45 @@ let pushed: Point
 /** Nothing lies over the game. */
 let plays: boolean
 /** The page is zoomed in. */
+/** Something that lay there has just gone. */
+let early: boolean
+let aims: boolean
 let zoomed: boolean
 /** What was done once, in order. */
 let done: ActionId[]
 /** The stick, as it was last drawn. */
 let drawn: { zero: Point; knob: Point } | undefined
-/** How often somebody was told that a finger has come. */
+/** How often somebody was told that a finger has come, and whether a touch only brings back the buttons. */
 let noticed: number
+let away: boolean
+/** What somebody has tapped who gets about like that, and where on the screen. */
+let tapped: [Spot, Point][]
 
 interface Wish {
   stage?: Stage
   side?: Side
   context?: Context
   buttons?: readonly Button[]
-  oneThumb?: boolean
+  /** There is only one hand, and it gets about like this. */
+  alone?: Moves
   settings?: Partial<Settings>
 }
 
 /** A new game on an empty page. */
-function open({ side = 'left', context = 'foot', buttons = onFoot, oneThumb, ...wish }: Wish = {}) {
+function open({ side = 'left', context = 'foot', buttons = onFoot, alone, ...wish }: Wish = {}) {
   stage = wish.stage ?? upright
-  layout = arrange(stage, { side, slots: buttons.map(id => slots[id]), oneThumb })
+  layout = arrange(stage, { side, slots: buttons.map(id => slotOf(id, alone)), alone })
   settings = settingsFrom(wish.settings)
   figure = undefined
   pushed = { x: 0, y: 0 }
   plays = true
+  early = aims = false
   zoomed = false
   done = []
   drawn = undefined
   noticed = 0
+  away = false
+  tapped = []
   next = 0
   glass.clear()
   owners.clear()
@@ -103,7 +125,7 @@ function open({ side = 'left', context = 'foot', buttons = onFoot, oneThumb, ...
   document.body.replaceChildren(root)
   root.getBoundingClientRect = () => new DOMRect(pushed.x, pushed.y, stage.width, stage.height)
   root.setPointerCapture = id => void owners.set(id, root)
-  for (const id of buttons) add(id, layout.places[slots[id]]!)
+  for (const id of buttons) add(id, layout.places[slotOf(id, layout.alone)]!)
   if (browser === 'only touch events') Reflect.deleteProperty(globalThis, 'PointerEvent')
   intents = new Intents()
   intents.can = () => true
@@ -112,6 +134,7 @@ function open({ side = 'left', context = 'foot', buttons = onFoot, oneThumb, ...
   look = new Look(() => settings.feel)
   touch = new TouchInput(root, intents, look, {
     plays: () => plays,
+    tooEarly: () => early,
     zoomed: () => zoomed,
     layout: () => layout,
     figure: () => figure,
@@ -122,7 +145,12 @@ function open({ side = 'left', context = 'foot', buttons = onFoot, oneThumb, ...
     },
     onTouch: () => {
       noticed++
+      return away
     },
+    // The realm is flat, and seen from above. There is nothing at its upper edge.
+    spot: ({ x, y }) => (y > 60 ? { x, y: 0, z: y, far: false } : undefined),
+    onTap: (spot, at) => tapped.push([spot, at]),
+    aims: () => aims,
   })
 }
 
@@ -142,7 +170,7 @@ function add(id: ActionId, at: Rect) {
 const button = (id: ActionId) => root.querySelector<HTMLButtonElement>(`[data-do=${id}]`)!
 
 const middle = ({ x, y, w, h }: Rect): Point => ({ x: x + w / 2, y: y + h / 2 })
-const spot = (at: Button | Point) => (typeof at === 'string' ? middle(layout.places[slots[at]]!) : at)
+const spot = (at: Button | Point) => (typeof at === 'string' ? middle(layout.places[slotOf(at, layout.alone)]!) : at)
 /** Between the middle of the screen and the buttons, where nothing is but the view. */
 const free = () => middle(layout.lane)
 const under = (at: Point): Element => {
@@ -810,7 +838,7 @@ describe.each(browsers)('with %s', kind => {
       edges()
       stage = sideways
       layout = arrange(stage, { side: 'left', slots: onFoot.map(id => slots[id]) })
-      for (const id of onFoot) put(button(id), layout.places[slots[id]]!)
+      for (const id of onFoot) put(button(id), layout.places[slotOf(id, layout.alone)]!)
       letGo()
       touch.drop()
       all[0].drag(-30, 0).drag(0, -layout.radius)
@@ -958,8 +986,8 @@ describe('the stick', () => {
     expect([walks(), drawn?.knob]).toEqual([steers, { x: expect.closeTo(28), y: 0 }])
   })
 
-  it('also drives the car when there is only one thumb', () => {
-    open({ context: 'driver', buttons: inCar, oneThumb: true })
+  it('also drives the car when there is only one hand', () => {
+    open({ context: 'driver', buttons: ['menu', 'handbrake', 'boost', 'horn'], alone: 'stick' })
     land(layout.rest).drag(0, -layout.radius)
     expect(walks()).toEqual(ahead)
   })
@@ -973,6 +1001,14 @@ describe('the stick', () => {
     thumb.to(rest)
     expect(walks()).toEqual(still)
     thumb.to({ x: rest.x, y: rest.y - radius })
+    expect(walks()).toEqual(ahead)
+  })
+
+  it('begins under the only thumb, whatever was chosen for two', () => {
+    open({ settings: { stick: 'fixed' }, alone: 'stick' })
+    const thumb = land({ x: layout.rest.x - 40, y: layout.rest.y })
+    expect(walks()).toEqual(still)
+    thumb.drag(0, -layout.radius)
     expect(walks()).toEqual(ahead)
   })
 
@@ -1069,6 +1105,346 @@ describe('the stick', () => {
     plays = false
     walk.to(layout.rest).drag(0, -layout.radius)
     expect([walks(), drawn]).toEqual([still, undefined])
+  })
+})
+
+describe.each(browsers)('a single hand, with %s', kind => {
+  /** Two buttons of the grid for one hand, one above the other. */
+  const grid: Button[] = ['menu', 'jump', 'fire', 'aim', 'interact']
+  beforeEach(() => {
+    browser = kind
+    open({ alone: 'stick', side: 'right', buttons: grid })
+  })
+  /** So far to the left of a button. */
+  const beside = (id: Button, far: number): Point => {
+    const { x, y, h } = layout.places[slotOf(id, layout.alone)]!
+    return { x: x - far, y: y + h / 2 }
+  }
+
+  it('may slide a good way while it presses, and changes its mind farther away', () => {
+    for (const far of [20, 55, 60]) {
+      vi.advanceTimersByTime(1000)
+      land('interact').to(beside('interact', far)).lift()
+    }
+    expect(done).toEqual(['interact', 'interact'])
+    open()
+    vi.advanceTimersByTime(1000)
+    land('interact').to(beside('interact', 20)).lift()
+    expect(done).toEqual([])
+  })
+
+  it('presses a button that it misses by a little, which two hands do not', () => {
+    // At the outer edge there is nothing else beside it.
+    const { x, y, w, h } = layout.places.menu!
+    const [near, far] = [8, 9].map(by => ({ x: x + w / 2, y: y + h + by }))
+    land(near).lift()
+    expect(done).toEqual(['menu'])
+    vi.advanceTimersByTime(1000)
+    land(far).lift()
+    expect(done).toEqual(['menu'])
+    open({ buttons: grid })
+    vi.advanceTimersByTime(1000)
+    const two = layout.places.menu!
+    land({ x: two.x + two.w / 2, y: two.y + two.h + 8 }).lift()
+    expect(done).toEqual([])
+  })
+
+  it('never presses a button that is not there', () => {
+    button('menu').hidden = true
+    const { x, y, w, h } = layout.places.menu!
+    land({ x: x + w / 2, y: y + h + 4 }).lift()
+    button('menu').hidden = false
+    button('menu').disabled = true
+    vi.advanceTimersByTime(1000)
+    land({ x: x + w / 2, y: y + h + 4 }).lift()
+    expect(done).toEqual([])
+  })
+
+  it('does not undo with the second half of a double tap what the first one has done', () => {
+    const go = button('interact')
+    go.dataset.said = 'Go'
+    land('interact').lift()
+    // By now the button says something else.
+    go.dataset.said = 'Stop'
+    vi.advanceTimersByTime(200)
+    land('interact').lift()
+    expect(done).toEqual(['interact'])
+    vi.advanceTimersByTime(600)
+    land('interact').lift()
+    expect(done).toEqual(['interact', 'interact'])
+  })
+
+  it('may press a button several times that goes on to say the same', () => {
+    for (let i = 0; i < 3; i++) {
+      land('interact').lift()
+      vi.advanceTimersByTime(120)
+    }
+    expect(done).toEqual(['interact', 'interact', 'interact'])
+  })
+
+  it('does not look away when the second half of a double tap misses the button', () => {
+    const { x, y, w } = layout.places.jump!
+    const above: Point = { x: x + w / 2, y: y - 12 }
+    land('jump').lift()
+    vi.advanceTimersByTime(150)
+    land(above).drag(-60, -60).lift()
+    expect(turned()).toEqual(worth(0, 0))
+    vi.advanceTimersByTime(600)
+    land(above).drag(-60, -60)
+    expect(turned()).toEqual(worth(-60, -60))
+  })
+
+  it('takes the stick along beyond its rim, so that every way back begins at once', () => {
+    const { rest, radius } = layout
+    const thumb = land(rest).drag(-radius - 30, 0)
+    expect(walks()).toEqual({ x: -1, y: 0 })
+    // With two hands the first 30 points back would do nothing at all.
+    thumb.drag(radius, 0)
+    expect(walks()).toEqual(still)
+    thumb.drag(radius, 0)
+    expect(walks()).toEqual(right)
+  })
+
+  it('has the rim of the stick for running, also when Sprint has a button for two hands', () => {
+    open({ alone: 'stick', side: 'right', buttons: grid, settings: { edgeSprint: false } })
+    land(layout.rest).drag(0, -layout.radius)
+    expect(intents.rim).toBe(true)
+  })
+
+  it('brings back the buttons with a touch after a gamepad was used, and does nothing else with it', () => {
+    away = true
+    const thumb = land(layout.rest).drag(0, -layout.radius)
+    expect([noticed, walks(), turned()]).toEqual([1, still, worth(0, 0)])
+    thumb.lift()
+    away = false
+    land(layout.rest).drag(0, -layout.radius)
+    expect(walks()).toEqual(ahead)
+  })
+})
+
+describe.each(browsers)('a single hand with arrows, with %s', kind => {
+  const wheel: Button[] = ['menu', 'boost', 'steerLeft', 'steerRight', 'gas', 'brake', 'handbrake']
+  const feet: Button[] = ['menu', 'jump', 'turnLeft', 'turnRight', 'forward', 'back']
+  const inCar = () => open({ alone: 'arrows', side: 'right', buttons: wheel, context: 'driver' })
+  const afoot = () => open({ alone: 'arrows', side: 'right', buttons: feet })
+  beforeEach(() => {
+    browser = kind
+  })
+
+  it('goes on with an arrow under a thumb that strays or trembles, and does not look around with it', () => {
+    for (const [begin, all] of [
+      [inCar, ['steerLeft', 'gas', 'brake', 'handbrake']],
+      [afoot, ['turnRight', 'forward', 'back']],
+    ] as const)
+      for (const id of all) {
+        begin()
+        const thumb = land(id)
+        for (const by of [9, -18, 12, 4, -30]) thumb.drag(by, by / 2)
+        expect([turned(), edges()]).toEqual([worth(0, 0), [`${id} down`]])
+        thumb.lift()
+        expect(edges()).toEqual([`${id} up`])
+      }
+  })
+
+  it('still looks around after a jump with the same thumb', () => {
+    afoot()
+    land('jump').drag(-58, 0)
+    expect(turned()).toEqual(worth(-50, 0))
+  })
+
+  it('presses the other arrow when the thumb slides onto that, as on the cross of a gamepad', () => {
+    for (const [begin, left, other] of [
+      [inCar, 'steerLeft', 'steerRight'],
+      [afoot, 'turnLeft', 'turnRight'],
+    ] as const) {
+      begin()
+      const thumb = land(left)
+      expect(button(left).classList.contains('down')).toBe(true)
+      thumb.to(other)
+      // The first one was not a short press.
+      expect(edges()).toEqual([`${left} down`, `${left} taken away`, `${other} down`])
+      expect([left, other].map(id => button(id).classList.contains('down'))).toEqual([false, true])
+      thumb.to(left)
+      expect(edges()).toEqual([`${other} taken away`, `${left} down`])
+      thumb.lift()
+      expect(edges()).toEqual([`${left} up`])
+    }
+  })
+
+  it('does not stop the car with a thumb that slides over the lower arrow, or onto one that is not there', () => {
+    inCar()
+    const thumb = land('steerLeft').to('brake')
+    expect(edges()).toEqual(['steerLeft down'])
+    button('steerRight').hidden = true
+    thumb.to('steerRight')
+    expect(edges()).toEqual([])
+    thumb.lift()
+    expect(edges()).toEqual(['steerLeft up'])
+  })
+
+  it('presses the other arrow with two hands only when the thumb is lifted', () => {
+    open({ buttons: ['menu', 'gas', 'brake'], context: 'driver' })
+    land('gas').to('brake')
+    expect(edges()).toEqual(['gas down'])
+  })
+})
+
+describe.each(browsers)('just after a list has gone from under the thumb, with %s', kind => {
+  beforeEach(() => {
+    browser = kind
+    open({ alone: 'tap', side: 'right', buttons: ['menu', 'jump', 'interact'] })
+    early = true
+  })
+
+  it('presses nothing, not even what it misses by a little, and goes nowhere', () => {
+    land('jump').lift()
+    const { x, y, w } = layout.places.menu!
+    land({ x: x + w / 2, y: y - 6 }).lift()
+    land({ x: 120, y: 300 }).lift()
+    expect([done, tapped, edges()]).toEqual([[], [], []])
+    early = false
+    vi.advanceTimersByTime(600)
+    land('jump').lift()
+    land({ x: 120, y: 300 }).lift()
+    expect([done, tapped.length, edges()]).toEqual([[], 1, ['jump down', 'jump up']])
+  })
+
+  it('looks around and walks at once, because nobody does that by accident', () => {
+    land({ x: 120, y: 300 }).drag(60, 0).lift()
+    expect(turned()).toEqual(worth(48, 0))
+    open({ alone: 'stick', side: 'right', buttons: ['menu', 'jump'] })
+    early = true
+    land(layout.rest).drag(0, -layout.radius)
+    expect(walks()).toEqual(ahead)
+  })
+})
+
+describe.each(browsers)('somebody who only taps, with %s', kind => {
+  const few: Button[] = ['menu', 'jump', 'interact']
+  beforeEach(() => {
+    browser = kind
+    open({ alone: 'tap', side: 'right', buttons: few })
+  })
+  const there: Point = { x: 120, y: 300 }
+
+  it('goes to the place where the finger came down, once it is lifted', () => {
+    const finger = land(there)
+    expect(tapped).toEqual([])
+    // A hand that trembles, or that slides a little as it lets go.
+    finger.drag(6, 6).lift()
+    expect(tapped).toEqual([[{ x: 120, y: 0, z: 300, far: false }, there]])
+    expect(turned()).toEqual(worth(0, 0))
+  })
+
+  it.each([
+    // As long as a press takes, and what that thumb gets of it. Each step is one picture.
+    ['usual', 1, 1],
+    ['slower', 1, 1],
+    ['trembling', 0.9, 0.75],
+    ['weak', 1, 1],
+  ] as const)('hears a thumb that shakes: the %s one', (name, quick, slow) => {
+    const shakes = shaking(thumbs[name], dice(3))
+    for (const [steps, heard] of [
+      [7, quick],
+      [24, slow],
+    ]) {
+      let was = shakes()
+      tapped = []
+      for (let i = 0; i < 100; i++) {
+        const finger = land(there)
+        for (let step = 0; step < steps; step++) {
+          vi.advanceTimersByTime(1000 / 60)
+          const now = shakes()
+          finger.drag((now.x - was.x) * 58, (now.y - was.y) * 58)
+          was = now
+        }
+        finger.lift()
+        vi.advanceTimersByTime(1000)
+      }
+      expect(tapped.length).toBeGreaterThanOrEqual(100 * heard)
+      expect(tapped.every(([, at]) => at.x === there.x && at.y === there.y)).toBe(true)
+    }
+  })
+
+  it.each([
+    ['a quick look to the side', 40, 200, 0],
+    ['a small one that takes its time', 25, 700, 0],
+    ['one that slips and is over at once', 25, 200, 1],
+    ['a slow touch that stays there', 10, 5000, 1],
+  ])('knows a tap from looking around: %s', (_, far, time, taps) => {
+    const finger = land(there).drag(far, 0)
+    vi.advanceTimersByTime(time)
+    finger.lift()
+    expect(tapped).toHaveLength(taps)
+  })
+
+  it.each([
+    ['a small correction of the aim', 25, 0],
+    ['a tap that stays there', 6, 1],
+  ])('knows a tap from aiming, however quick that is: %s', (_, far, taps) => {
+    aims = true
+    const finger = land(there).drag(far, 0)
+    vi.advanceTimersByTime(200)
+    finger.lift()
+    expect(tapped).toHaveLength(taps)
+  })
+
+  it('goes nowhere after a look around that ends where it began', () => {
+    land(there).drag(41, 0).drag(-41, 0).lift()
+    expect(tapped).toEqual([])
+  })
+
+  it('looks around by dragging, and goes nowhere then', () => {
+    const finger = land(there).drag(60, 0)
+    // The beginning of the way, which could have been a tap, does not count.
+    expect(turned()).toEqual(worth(48, 0))
+    finger.drag(-60, 0).lift()
+    expect([tapped, turned()]).toEqual([[], worth(-60, 0)])
+  })
+
+  it('has no stick anywhere', () => {
+    land({ x: 300, y: 700 }).drag(0, -60)
+    expect([walks(), drawn]).toEqual([still, undefined])
+  })
+
+  it.each<[string, () => void]>([
+    ['a call comes in', letGo],
+    ['another window opens', () => (plays = false)],
+  ])('goes nowhere when %s before the finger is lifted', (_, happens) => {
+    const finger = land(there)
+    happens()
+    if (!plays) letGo()
+    finger.lift()
+    expect(tapped).toEqual([])
+  })
+
+  it('goes nowhere with a finger that the browser takes away', () => {
+    land(there).cancel()
+    expect(tapped).toEqual([])
+  })
+
+  it('goes nowhere when there is nothing, or when a button was meant', () => {
+    land({ x: 200, y: 30 }).lift()
+    const { x, y, w } = layout.places.interact!
+    land({ x: x + w / 2, y: y - 12 }).lift()
+    expect([tapped, done]).toEqual([[], []])
+  })
+
+  it('does not go to a place when somebody plays with a stick or arrows, or with two hands', () => {
+    for (const alone of ['stick', 'arrows', undefined] as const) {
+      open({ alone, side: 'right', buttons: few })
+      land(there).lift()
+      expect(tapped).toEqual([])
+    }
+  })
+
+  it('looks around as a passenger, and drives as somebody at the wheel', () => {
+    open({ alone: 'tap', side: 'right', buttons: ['menu', 'horn'], context: 'passenger' })
+    land(there).lift()
+    expect(tapped).toEqual([])
+    open({ alone: 'tap', side: 'right', buttons: ['menu', 'horn'], context: 'driver' })
+    land(there).lift()
+    expect(tapped).toHaveLength(1)
   })
 })
 

@@ -151,6 +151,9 @@ header button {
 .slide > input {
   grid-column: 1 / -1;
 }
+.slide > button {
+  display: none;
+}
 .body h3 {
   font-size: 1rem;
   margin: 1.4rem 0 0.5rem;
@@ -188,6 +191,12 @@ header button {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
+/* So three stand in one row, also on a narrow phone. The card of the start page is narrower still. */
+.question .choose label,
+.choose:has(label:nth-of-type(3)) label {
+  flex-basis: 5rem;
+  padding-inline: 0.3rem;
+}
 .choose label input {
   position: absolute;
   inset: 0;
@@ -221,12 +230,27 @@ header button {
 }
 /* The little pictures of a phone. */
 .phone {
+  max-width: 100%;
   fill: #0000;
   stroke: #a4abc0;
   stroke-width: 5;
 }
 .phone.upright {
   height: 132px;
+}
+/* The settings that come to one thumb are low. See one-hand.css. */
+@media (any-pointer: coarse) {
+  /* What moves you is in the lower half of the picture, so that is enough. */
+  .one-hand .choose i {
+    display: grid;
+    align-content: end;
+    height: 68px;
+    overflow: hidden;
+  }
+  /* Not everybody can drag. */
+  .one-hand .slide > button {
+    display: block;
+  }
 }
 .phone.sideways {
   height: 72px;
@@ -246,6 +270,15 @@ header button {
 .phone .button {
   fill: #4a5270;
   stroke: none;
+}
+/* What moves you when there is no stick. */
+.phone :is(.arrow, .tap) {
+  fill: #a794ff;
+  stroke: none;
+}
+.phone .tap {
+  stroke: #a794ff50;
+  stroke-width: 44;
 }
 .phone text {
   fill: #fff;
@@ -290,7 +323,7 @@ header button {
 }
 
 /* Moving the buttons. How they look is in hud.css. Behind them is only the realm. */
-body:has(#editor[open]) :is(#home, #settings, #hud) {
+body:has(#editor[open]) :is(#home, #home + .more, #settings, #hud) {
   visibility: hidden;
 }
 #editor {

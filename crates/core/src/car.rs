@@ -46,6 +46,13 @@ pub fn collider() -> ColliderBuilder {
     .user_data(TAG_CAR)
 }
 
+/// How far a car reaches from its middle along a line, and to each side of it, when it is turned from that line by so much.
+pub fn reach(turned: f32) -> (f32, f32) {
+    let (s, c) = turned.sin_cos();
+    let (long, wide) = (HALF.z + 0.2, HALF.x);
+    (long * c.abs() + wide * s.abs(), long * s.abs() + wide * c.abs())
+}
+
 /// One metre in the direction of a heading. Heading 0 looks towards -Z.
 pub fn ahead(heading: f32) -> Vector {
     let (s, c) = heading.sin_cos();
@@ -131,17 +138,23 @@ impl World {
         Some((height, pitch.clamp(-0.7, 0.7), roll.clamp(-0.6, 0.6)))
     }
 
-    /// Where a car stands when its driver is at `pos` (character centre).
-    pub fn car_pose(&self, pos: Vector, heading: f32) -> Pose {
+    /// How a car leans whose driver is at `pos` (character centre): how far its nose points up, and how much higher its
+    /// right side is than the left one, in radians.
+    pub fn car_tilt(&self, pos: Vector, heading: f32) -> (f32, f32) {
         let base = pos - Vector::new(0.0, STAND, 0.0);
-        let (pitch, roll) = match self.footing(base, heading) {
+        match self.footing(base, heading) {
             // In the air it keeps level.
-            Some((h, p, r)) if base.y - h < 0.6 => (p, r),
+            Some((h, pitch, roll)) if base.y - h < 0.6 => (pitch, roll),
             _ => (0.0, 0.0),
-        };
+        }
+    }
+
+    /// Where a car stands when its driver is at `pos`.
+    pub fn car_pose(&self, pos: Vector, heading: f32) -> Pose {
+        let (pitch, roll) = self.car_tilt(pos, heading);
         let rot =
             Rotation::from_rotation_y(heading) * Rotation::from_rotation_x(pitch) * Rotation::from_rotation_z(roll);
-        Pose::from_parts(base, rot)
+        Pose::from_parts(pos - Vector::new(0.0, STAND, 0.0), rot)
     }
 
     fn car_box(&self, pos: Vector, heading: f32) -> Pose {
@@ -218,7 +231,9 @@ impl World {
         let start = self.car_box(b.pos, b.heading);
         let predicate = |_: ColliderHandle, c: &Collider| solid(c);
         let filter = QueryFilter::default().exclude_rigid_body(own).predicate(&predicate);
-        let q = self.physics.query_pipeline_with_filter(filter);
+        // Beside another car the controller would hold this one fast, as it does with people. See `step_character`.
+        let none = RigidBodySet::new();
+        let q = QueryPipeline { bodies: &none, ..self.physics.query_pipeline_with_filter(filter) };
         // Follow the slope, or every hill would be a wall.
         let along = start.rotation * Vector::new(0.0, 0.0, -1.0);
         let want = if b.grounded {
@@ -236,13 +251,25 @@ impl World {
             ..Default::default()
         };
         let got = mover.move_shape(DT, &q, &Cuboid::new(HALF), &start, want, |_| {}).translation;
-        b.pos.x += got.x;
-        b.pos.z += got.z;
         let (went, meant) = (got.x.hypot(got.z), want.x.hypot(want.z));
         if meant > 0.01 && went < meant * 0.9 {
             b.vel.x = got.x / DT * 0.9;
             b.vel.z = got.z / DT * 0.9;
         }
+        // Two cars that move in the same step may be in each other after it. The controller gets a shape out of something
+        // only when it does not want to go anywhere, and here it must not get it into a wall instead.
+        let there = Pose::from_parts(start.translation + got, start.rotation);
+        let others = |_: ColliderHandle, c: &Collider| c.user_data == TAG_CAR;
+        let others = q.with_filter(QueryFilter::default().exclude_rigid_body(own).predicate(&others));
+        let out = if others.intersect_shape(there, &Cuboid::new(HALF)).next().is_some() {
+            let things = |h: ColliderHandle, c: &Collider| h != self.ground && solid(c);
+            let things = q.with_filter(QueryFilter::default().exclude_rigid_body(own).predicate(&things));
+            mover.move_shape(DT, &things, &Cuboid::new(HALF), &there, Vector::ZERO, |_| {}).translation
+        } else {
+            Vector::ZERO
+        };
+        b.pos.x += got.x + out.x;
+        b.pos.z += got.z + out.z;
 
         // Up and down: the wheels decide.
         let base = b.pos.y - STAND;

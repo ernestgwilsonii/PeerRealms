@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu'
 import { eye_height, stand_height } from '../../core/peerrealms_core.js'
 import type { Session } from '../game/session.ts'
+import { shorter } from '../input/axes.ts'
 import type { Controls } from '../input/controls.ts'
 import type { Rect, Stage } from '../input/layout.ts'
 import type { Look as Eyes } from '../input/look.ts'
@@ -14,8 +15,8 @@ export const firstPerson = (look: Pick<Look, 'zoom'>) => look.zoom < 0.6
 const STANDS = 1
 /** So near to straight ahead is meant to be straight ahead, in radians. */
 const NEARLY = 0.25
-/** An angle as you would turn, the shorter way round. */
-const shorter = (angle: number) => THREE.MathUtils.euclideanModulo(angle + Math.PI, Math.PI * 2) - Math.PI
+/** A single hand cannot turn the view back while it steers. So its own look lasts for so long, in milliseconds. */
+const OWN = 3000
 
 /**
  * Where you look from a moving car: where it goes. Once you have looked somewhere else yourself, the view keeps that
@@ -28,18 +29,30 @@ export class RoadView {
   /** Your angle to the car, in radians. */
   private aside = 0
 
-  /** Once for each picture, `now` in milliseconds. `held`: you turn the view yourself at this moment, or just did. */
-  turn(look: Pick<Eyes, 'yaw' | 'pitch' | 'looked'>, car: Session['driving'], dt: number, now: number, held: boolean) {
+  /**
+   * Once for each picture, `now` in milliseconds. `held`: you turn the view yourself at this moment, or just did. Who is
+   * `calm` gets no view that glides after the car. It would do nothing for two hands, but somebody who drives `alone` has
+   * none left for the view, so it is as if they sat in the car. `ahead`: it does not look back when the car goes backwards.
+   */
+  turn(
+    look: Pick<Eyes, 'yaw' | 'pitch' | 'looked'>,
+    car: Session['driving'],
+    dt: number,
+    now: number,
+    held: boolean,
+    { alone = false, calm = false, ahead = false } = {},
+  ) {
     const moves = !!car && Math.abs(car.speed) > STANDS
-    if (!car || (car.seat === 0 && !moves)) this.since = now
-    if (!car) return
-    const own = look.looked > this.since
+    if (!car || (calm && !alone) || (car.seat === 0 && !moves)) this.since = now
+    if (!car || (calm && !alone)) return
+    const own = look.looked > this.since && !(alone && now - look.looked > OWN)
     if (held) this.aside = shorter(look.yaw - car.heading)
     if (held || !moves) return
-    const k = Math.min(1, dt * 3.2)
-    const goal = own ? (Math.abs(this.aside) < NEARLY ? 0 : this.aside) : car.speed < -1.5 ? Math.PI : 0
+    const k = calm ? 1 : Math.min(1, dt * 3.2)
+    const back = car.speed < -1.5 && !calm && !ahead
+    const goal = own ? (Math.abs(this.aside) < NEARLY ? 0 : this.aside) : back ? Math.PI : 0
     look.yaw += shorter(car.heading + goal - look.yaw) * k
-    if (!own) look.pitch += (-0.2 - look.pitch) * k * 0.6
+    if (!own && !calm) look.pitch += (-0.2 - look.pitch) * k * 0.6
   }
 }
 

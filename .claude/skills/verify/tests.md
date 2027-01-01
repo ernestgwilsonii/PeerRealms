@@ -8,6 +8,7 @@ wrong. Copy the test in that file which is most like yours, and change it.
 | One part of the page or the game: camera, weather   | `tests/unit/app`, `tests/unit/game`: the file named like the source | A call of that part                                   |
 | What a player sees or is told in a Realm            | `tests/unit/game`                                            | `openRealm()` in [setup.ts](../../../tests/unit/game/setup.ts) |
 | The controls: a finger, a key, a stick, a place on the screen | `tests/unit/input`: the file named like the source | `open()`, `press()`, `finger()`, `thumb()`, `pad()` in [setup.ts](../../../tests/unit/input/setup.ts), then `step()` |
+| How a car drives with one hand | `tests/unit/input`: the file named like the source, or `thumbs.test.ts` | `hand(city({ x: 40.38, z: 24, heading: 0 }), 'arrows')`: a thumb from [hand.ts](../../../tests/helpers/hand.ts) at the wheel of a real car from [ride.ts](../../../tests/helpers/ride.ts) |
 | The whole page: keys, buttons, travelling           | [page.test.ts](../../../tests/unit/app/page.test.ts)         | `visit()`, `play()`, `press()`, `tap()` in that file  |
 | What a command says or writes                       | [commands.test.ts](../../../tests/unit/cli/commands.test.ts) | `project.run(['list'])`                               |
 | What a command starts                               | [programs.test.ts](../../../tests/unit/cli/programs.test.ts) | Its `computer`: nothing is started, only written down |

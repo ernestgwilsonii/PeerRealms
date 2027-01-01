@@ -75,9 +75,11 @@ knows `PEERREALMS_PORT` and `PEERREALMS_ADMIN`, and has options for the rest: se
 Each needs a port, and a folder of its own: it saves there what people build, and two on one folder would overwrite each
 other's work. This one shows the Realms of another folder:
 
-```bash
-PEERREALMS_DIR=../others npm start -- --port 15151
-```
+| Terminal             | What to type                                                     |
+| -------------------- | ---------------------------------------------------------------- |
+| Mac, Linux, Git Bash | `PEERREALMS_DIR=../others npm start -- --port 15151`             |
+| PowerShell           | `$env:PEERREALMS_DIR='../others'; npm start -- --port 15151`     |
+| Command Prompt       | `set PEERREALMS_DIR=../others && npm start -- --port 15151`      |
 
 PeerGates lead from one server to another. The gate names the whole address, port included, and leads back as well:
 

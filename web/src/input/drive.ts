@@ -1,6 +1,6 @@
 /**
  * Two pedals and a gear. The brake only brakes: to go backwards you let go of it at a standstill and press it again,
- * and the same goes for the accelerator after driving backwards.
+ * and the same goes for the accelerator after driving backwards. For a single hand, cruise.ts chooses the gear instead.
  */
 import { clamp } from './axes.ts'
 
@@ -8,6 +8,9 @@ import { clamp } from './axes.ts'
 export const REST = 0.5
 /** A pedal pressed less than this is not pressed. */
 const TOUCHED = 0.05
+
+/** Forwards or backwards. */
+export type Gear = 'D' | 'R'
 
 export interface Pedals {
   gas: number
@@ -18,10 +21,12 @@ export interface Pedals {
   boost: boolean
   /** In metres per second, below 0 when it rolls backwards. */
   speed: number
+  /** The way that `gas` should go. The brake always brakes then. */
+  gear?: Gear
 }
 
 export class Drive {
-  gear: 'D' | 'R' = 'D'
+  gear: Gear = 'D'
   private gas = false
   private brake = false
 
@@ -31,12 +36,14 @@ export class Drive {
     const brake = p.brake > TOUCHED
     const rests = Math.abs(p.speed) <= REST
     // A fresh press at a standstill, and with nothing else pressed, is what changes the direction.
-    if (rests && gas && !this.gas && !brake) this.gear = 'D'
-    if (rests && brake && !this.brake && !gas) this.gear = 'R'
+    if (p.gear) this.gear = rests ? p.gear : this.gear
+    else if (rests && gas && !this.gas && !brake) this.gear = 'D'
+    else if (rests && brake && !this.brake && !gas) this.gear = 'R'
     this.gas = gas
     this.brake = brake
     const forwards = this.gear === 'D'
-    const [go, stop] = forwards ? [p.gas, p.brake] : [p.brake, p.gas]
+    const stands = !p.gear || p.gear === this.gear
+    const [go, stop] = p.gear ? [p.gas, stands ? p.brake : 1] : forwards ? [p.gas, p.brake] : [p.brake, p.gas]
     let push = 0
     let holds = p.handbrake
     if (stop > TOUCHED) {

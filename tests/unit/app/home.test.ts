@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { $ } from '../../../web/src/app/dom.ts'
 import { Home, hello } from '../../../web/src/app/home.ts'
 import { hint } from '../../../web/src/app/hud.ts'
+import { REST, tooEarly } from '../../../web/src/app/pages.ts'
 import { remember, savedRealm, savedRealms, saveRealm, settle, store } from '../../../web/src/app/store.ts'
 import type { Travel } from '../../../web/src/app/travel.ts'
 import { person } from '../../../web/src/game/avatars.ts'
@@ -11,6 +12,7 @@ import type { Controls } from '../../../web/src/input/controls.ts'
 import { defaultNetwork, linkTo } from '../../../web/src/net/p2p.ts'
 import { biomes, newRealm } from '../../../web/src/shared/new-realm.ts'
 import { core } from '../../helpers/core.ts'
+import { browserHas, pad } from '../input/setup.ts'
 import { controlsOfPage, openPage, siteFiles, walking } from './setup.ts'
 
 // Models never load here, so say that yours has arrived.
@@ -344,6 +346,23 @@ describe('the big button', () => {
     expect(went).toEqual([GARDEN, GARDEN])
   })
 
+  test('comes after the question how you play for a new visitor, and before it for whoever only had a look at the menu', () => {
+    const home = start()
+    const order = () => [...$('home').querySelectorAll('#hand, #error, #resume, #b-controls')].map(e => e.id)
+    home.invited = GARDEN
+    home.open()
+    expect(order()).toEqual(['hand', 'error', 'resume', 'b-controls'])
+    home.close()
+    walkIn('Garden')
+    home.open()
+    expect(order()).toEqual(['error', 'resume', 'hand', 'b-controls'])
+    // Another invitation is a new decision.
+    home.close()
+    home.invited = GARDEN
+    home.open()
+    expect(order()).toEqual(['hand', 'error', 'resume', 'b-controls'])
+  })
+
   test('forgets the invitation once you are in some realm', () => {
     const home = start()
     home.invited = GARDEN
@@ -459,24 +478,235 @@ describe('you', () => {
   })
 })
 
-describe('settings', () => {
-  test('has the buttons for the other hand with one press, and always shows for which one they are', () => {
-    const home = start()
-    const pick = (hand: string) => $('hand').querySelector<HTMLInputElement>(`input[value=${hand}]`)!
-    const shown = () => ['right', 'left'].filter(hand => pick(hand).checked)
-    expect([$('hand').textContent, shown()]).toEqual(['Buttons on the screenRight-handedLeft-handed', ['right']])
-    pick('left').click()
-    expect([shown(), controls.preferences.now.side]).toEqual([['left'], { upright: 'right', sideways: 'right' }])
-    // The window with all settings does the same.
-    controls.preferences.swap('upright')
-    expect(shown()).toEqual(['right'])
-    controls.preferences.change({ side: { upright: 'left', sideways: 'right' } })
-    const before = shown()
-    vi.spyOn(controls, 'held', 'get').mockReturnValue(controls.held === 'upright' ? 'sideways' : 'upright')
-    home.refresh()
-    expect([before, shown()].flat().toSorted()).toEqual(['left', 'right'])
+describe('how you play', () => {
+  const TWO = 'How do you play? [Two hands] One hand, Controller'
+  const ONE = 'How do you play? Two hands, [One hand] Controller'
+  const PAD = 'How do you play? Two hands, One hand, [Controller]'
+  const HELP =
+    'New to this phone? Press the Xbox button on the controller, then hold its small Pair button for 3 seconds. ' +
+    'On the phone open Settings, then Bluetooth, and choose the controller.'
+  const STRANGE = 'USB Gamepad (Vendor: 0079 Product: 0006)'
+  let home: Home
+  const parts = () => [...$('hand').querySelectorAll<HTMLElement>('fieldset, p, button')]
+  /** What you see of the question and of what belongs to the answer. What is chosen is in brackets. */
+  const seen = () =>
+    parts()
+      .filter(e => !e.hidden)
+      .map(e => {
+        const choices = [...e.querySelectorAll('label')].map(({ textContent }, i) =>
+          e.querySelectorAll('input')[i].checked ? `[${textContent}]` : `${textContent},`,
+        )
+        const name = e.querySelector('legend')?.textContent
+        return name ? [name, ...choices].join(' ').replace(/,$/, '') : e.textContent
+      })
+  /** Presses a choice that you see, as a finger or a key does it. */
+  const choose = (text: string) => {
+    const label = [...$('hand').querySelectorAll('label')].find(e => e.textContent === text && !e.closest('[hidden]'))
+    const input = label!.querySelector('input')!
+    input.focus()
+    input.click()
+    return input
+  }
+  /** So many presses on a controller. Browsers show it only from the first one on, so the second one is what we hear. */
+  function pressOn(more: Partial<Gamepad> = {}, times = 2) {
+    for (const pressed of Array(times)
+      .fill([[0], []])
+      .flat()) {
+      browserHas({ getGamepads: () => [{ ...pad(0, 0, ...pressed), ...more }] })
+      controls.frame(0.016)
+    }
+  }
+
+  beforeEach(() => {
+    // Without a touch screen the page does not ask.
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.endsWith('pointer: coarse)') }))
+    home = start()
+    // As web/src/app/play.ts does it.
+    controls.onChange = () => home.refresh()
+  })
+  afterEach(() => void Reflect.deleteProperty(navigator, 'getGamepads'))
+
+  test('comes after who you are, and before the button that goes there', () => {
+    const order = [...$('home').querySelectorAll('#looks, #hand, #error, #resume, #b-controls')].map(e => e.id)
+    expect(order).toEqual(['looks', 'hand', 'error', 'resume', 'b-controls'])
   })
 
+  test('with two hands has the buttons for the other hand with one press, and always shows for which one they are', () => {
+    const right = [TWO, 'Which hand? [Right-handed] Left-handed']
+    const left = [TWO, 'Which hand? Right-handed, [Left-handed]']
+    expect(seen()).toEqual(right)
+    choose('Left-handed')
+    expect([seen(), controls.preferences.now.side]).toEqual([left, { upright: 'right', sideways: 'right' }])
+    // The window with all settings does the same.
+    controls.preferences.swap('upright')
+    expect(seen()).toEqual(right)
+    controls.preferences.change({ side: { upright: 'left', sideways: 'right' } })
+    const before = seen()
+    vi.spyOn(controls, 'held', 'get').mockReturnValue(controls.held === 'upright' ? 'sideways' : 'upright')
+    home.refresh()
+    expect([before, seen()].toSorted()).toEqual([right, left].toSorted())
+  })
+
+  test('with one hand it is the one that had the buttons, until you say which one, and how you move', () => {
+    // The last one says what the chosen way does.
+    const one = (hand: string, moves: string, does: string) => [
+      ...[ONE, `Which hand? ${hand}`, `How do you move? ${moves}`],
+      expect.stringContaining(does),
+    ]
+    const { preferences } = controls
+    choose('One hand')
+    expect(seen()).toEqual(one('Left hand, [Right hand]', '[Stick] Arrows, Tap a place', 'Up walks, to the side turns'))
+    choose('Left hand')
+    choose('Arrows')
+    expect(seen()).toEqual(one('[Left hand] Right hand', 'Stick, [Arrows] Tap a place', 'Up goes, again goes faster'))
+    expect([preferences.only, preferences.now.one.moves]).toEqual(['left', 'arrows'])
+    choose('Tap a place')
+    expect(preferences.now.one.moves).toBe('tap')
+    choose('Two hands')
+    expect([seen(), preferences.only]).toEqual([[TWO, 'Which hand? [Right-handed] Left-handed'], undefined])
+    // Whoever comes back to one hand finds everything as it was.
+    choose('One hand')
+    expect(seen()).toEqual(
+      one('[Left hand] Right hand', 'Stick, Arrows, [Tap a place]', 'Tap the ground, and you go there. In a city'),
+    )
+  })
+
+  test('with a controller it says how to connect one, and stores nothing', () => {
+    const { now } = controls.preferences
+    choose('Controller')
+    expect(seen()).toEqual([PAD, 'Turn the controller on, then press any of its buttons twice.', HELP])
+    // The phone is turned, or something else has changed.
+    home.refresh()
+    expect(seen()[0]).toBe(PAD)
+    expect(controls.preferences.now).toBe(now)
+    choose('One hand')
+    expect(seen()[0]).toBe(ONE)
+  })
+
+  test('goes over to the controller as soon as one is heard, and asks which hands hold it', () => {
+    const connected = (half: string) => [PAD, 'Connected: Xbox controller.', `Which hand? ${half}`]
+    pressOn({}, 1)
+    expect(seen()[0]).toBe(TWO)
+    pressOn()
+    expect(seen()).toEqual(connected('[Both hands] Left hand, Right hand'))
+    choose('Left hand')
+    expect(seen()).toEqual(connected('Both hands, [Left hand] Right hand'))
+    expect([controls.preferences.half, controls.preferences.now.half]).toEqual(['left', 'left'])
+    // It was unplugged.
+    browserHas({ getGamepads: () => [] })
+    controls.frame(0.016)
+    expect(seen()).toEqual([PAD, 'Turn the controller on, then press any of its buttons twice.', HELP])
+  })
+
+  test('stays with the hands that you choose while a controller is there, until you take it up again', () => {
+    pressOn()
+    choose('Two hands')
+    expect(seen()[0]).toBe(TWO)
+    pressOn()
+    home.refresh()
+    expect(seen()[0]).toBe(TWO)
+    controls.using = { ...controls.using, device: 'touch' }
+    home.refresh()
+    expect(seen()[0]).toBe(TWO)
+    pressOn()
+    expect(seen()[0]).toBe(PAD)
+  })
+
+  test('is about hands again in the menu as soon as the controller was put away, and about that as long as it is used', () => {
+    pressOn()
+    walkIn('Garden')
+    expect(seen()[0]).toBe(PAD)
+    home.open()
+    expect(seen()[0]).toBe(PAD)
+    home.close()
+    controls.using = { ...controls.using, device: 'touch' }
+    home.refresh()
+    home.open()
+    expect(seen()).toEqual([TWO, 'Which hand? [Right-handed] Left-handed'])
+    // A realm that has not let them in is no reason to ask anew.
+    choose('Controller')
+    home.failed('That realm is not online')
+    expect(seen()[0]).toBe(PAD)
+  })
+
+  test('leads to where a controller is set up that the browser does not know', () => {
+    const setUp = vi.fn()
+    home.onSetUp = setUp
+    pressOn({ id: STRANGE, mapping: '' as GamepadMappingType })
+    expect(seen()).toEqual([
+      PAD,
+      'Connected: controller. Your browser does not know its buttons and sticks, so set it up first.',
+      'Set up this controller',
+    ])
+    press('Set up this controller')
+    expect(setUp).toHaveBeenCalledOnce()
+    const axes = [0, 1, 2, 3].map((axis): [number, 1] => [axis, 1])
+    controls.preferences.change({ pads: { [STRANGE]: { axes, buttons: [0] } } })
+    expect(seen()).toEqual([PAD, 'Connected: controller.', 'Which hand? [Both hands] Left hand, Right hand'])
+  })
+
+  test('takes nothing away under a finger or the focus, whatever the answer is', () => {
+    const before = parts().flatMap(e => [e, ...e.querySelectorAll('*')])
+    for (const answer of ['One hand', 'Left hand', 'Controller', 'Two hands', 'Left-handed', 'One hand']) {
+      const pressed = choose(answer)
+      expect([document.activeElement === pressed, pressed.checked], answer).toEqual([true, true])
+    }
+    pressOn()
+    expect(parts().flatMap(e => [e, ...e.querySelectorAll('*')])).toEqual(before)
+  })
+})
+
+describe('for one thumb', () => {
+  const more = () => $('home').nextElementSibling as HTMLButtonElement
+  const tap = (e: Element) => {
+    for (const type of ['pointerdown', 'pointerup', 'click'])
+      e.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, detail: 1 }))
+  }
+  let home: Home
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.endsWith('pointer: coarse)') }))
+    document.body.classList.add('one-hand')
+    home = start()
+    walkIn('Garden')
+  })
+  afterEach(() => document.body.classList.remove('one-hand'))
+
+  test('the menu does nothing for a second tap by accident, and the game nothing for one on its big button', () => {
+    home.open()
+    vi.advanceTimersByTime(REST - 1)
+    tap($('resume'))
+    tap(more())
+    expect([home.isOpen, $('home').scrollTop]).toEqual([true, 0])
+    vi.advanceTimersByTime(1)
+    tap($('resume'))
+    expect([home.isOpen, tooEarly()]).toEqual([false, true])
+    vi.advanceTimersByTime(REST)
+    expect(tooEarly()).toBe(false)
+  })
+
+  test('the page is not new again because a realm has not let them in', () => {
+    home.open()
+    vi.advanceTimersByTime(REST)
+    home.failed('That realm is not online')
+    tap($('resume'))
+    expect(home.isOpen).toBe(false)
+  })
+
+  test('it goes on by pages, and what its edge cuts is still to be seen', () => {
+    home.open()
+    expect([more().textContent, more().hidden]).toEqual(['More', true])
+    for (const [name, value] of Object.entries({ clientHeight: 600, scrollHeight: 2000 }))
+      Object.defineProperty($('home'), name, { value })
+    $('home').dispatchEvent(new Event('scroll'))
+    expect([more().hidden, document.querySelectorAll('.cut')]).toEqual([false, expect.objectContaining({ length: 0 })])
+    vi.advanceTimersByTime(REST)
+    tap(more())
+    expect($('home').scrollTop).toBeGreaterThan(400)
+  })
+})
+
+describe('settings', () => {
   test('sound is on until you switch it off, and stays as you left it', () => {
     const nextVisit = () => {
       openPage()

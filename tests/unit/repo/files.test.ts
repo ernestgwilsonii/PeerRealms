@@ -32,6 +32,23 @@ it('nothing contains an em dash: use a colon, a comma, brackets or a new sentenc
   expect(found).toEqual([])
 })
 
+it('no command in a document has a comment behind it: Command Prompt and the terminal of a Mac hand it on as more words', () => {
+  const behind = (file: string) => {
+    let code = false
+    return read(file)
+      .toString('utf8')
+      .split('\n')
+      .flatMap((line, i) => {
+        if (/^\s*```/.test(line)) code = !code
+        else if (code && /\S\s+#\s/.test(line)) return [`${file}:${i + 1} ${line.trim()}`]
+        return []
+      })
+  }
+  const documents = files.filter(file => file.endsWith('.md'))
+  expect(documents.length).toBeGreaterThan(10)
+  expect(documents.flatMap(behind)).toEqual([])
+})
+
 describe('the home folder of whoever made a file', () => {
   /** On Windows, also inside JSON, where \ is written twice; on Linux and macOS; and seen from Git Bash or WSL. */
   const home = /(?:\b[a-z]:[\\/]+|(?<![\w.-])\/(?:mnt\/)?(?:[a-z]\/)?)(?:users|home)[\\/]+\w[\w.-]*/gi

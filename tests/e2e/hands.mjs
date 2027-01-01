@@ -1,6 +1,7 @@
 /**
  * Three ways to play, each with nothing else: with thumbs, with the keyboard, with a gamepad. All of them can do the
  * same things here, so one story can be played with each. Which key or button does what comes from the game's own list.
+ * Those who have a single hand are in one-hand.mjs.
  */
 import { setTimeout as wait } from 'node:timers/promises'
 import { actions } from '../../web/src/input/actions.ts'
@@ -31,11 +32,49 @@ const looks = id => /^(turn|look)[LRUD]/.test(id)
 class Hands {
   /** How `join` opens the page for them. */
   static screen = undefined
+  /** They sprint at the rim of a stick. */
+  rims = false
+  /** They have one hand for everything. */
+  single = false
 
   constructor(player) {
     this.player = player
     this.page = player.page
   }
+
+  /** What there is to do before they can play. */
+  async begins() {}
+
+  /** What nobody needs who plays like this. */
+  cannot(id) {
+    return actions[id].needs === 'alone'
+  }
+
+  /** Whether it is done with a stick or by dragging, and not with a key or a button. */
+  pushes(id) {
+    return isPush(id)
+  }
+
+  pushOf(id) {
+    return pushes[id]
+  }
+
+  /** Whether they keep it pressed. For others one press switches it on, and the next one off. */
+  canHold(_id) {
+    return true
+  }
+
+  /** Walks for as long as it takes to do something else meanwhile. */
+  walksOn() {
+    return this.start('forward')
+  }
+
+  stopsWalking() {
+    return this.stop('forward')
+  }
+
+  /** Their car stands again, if it is one that goes on by itself. */
+  async parks() {}
 
   /** Does something once. False when there is neither a key nor a button for it. */
   async press(_id) {
@@ -77,24 +116,24 @@ class Hands {
     for (let i = 0; i < 400 && (await player.faces(x, z)) > near; i++) await wait(15)
     await this.stop('forward')
     await player.stands()
-    const { place } = await player.look()
+    await this.arrived(x, z, near)
+  }
+
+  async arrived(x, z, near) {
+    const { place } = await this.player.look()
     if (Math.hypot(place[0] - x, place[2] - z) > near + 1) throw new Error(`they are at ${place}, not at ${x}, ${z}`)
   }
 }
 
 export class Thumbs extends Hands {
   static screen = phone(390, 844)
+  rims = true
 
   /** Which finger holds which button. */
   holds = new Map()
 
-  constructor(player, fingers) {
-    super(player)
-    this.fingers = fingers
-  }
-
-  static async of(player) {
-    return new Thumbs(player, await Fingers.of(player))
+  async begins() {
+    this.fingers = await Fingers.of(this.player)
   }
 
   button(id) {
@@ -146,10 +185,6 @@ export class Thumbs extends Hands {
 }
 
 export class Keys extends Hands {
-  static async of(player) {
-    return new Keys(player)
-  }
-
   key(id) {
     return actions[id].keys?.[0]
   }
@@ -198,13 +233,8 @@ export class Keys extends Hands {
 }
 
 export class Buttons extends Hands {
-  constructor(player, pad) {
-    super(player)
-    this.pad = pad
-  }
-
-  static async of(player) {
-    return new Buttons(player, await Pad.plug(player))
+  async begins() {
+    this.pad = await Pad.plug(this.player)
   }
 
   async press(id) {

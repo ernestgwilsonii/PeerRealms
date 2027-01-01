@@ -194,6 +194,56 @@ describe('the screen', () => {
     expect(told).toEqual([[stage(390, 844, [62, 0, 34, 0]), false]])
   })
 
+  describe('what the browser has below it', () => {
+    /** A phone of this kind, with a screen of this size. */
+    const phone = (platform: string, width: number, height: number, standalone = false) => {
+      vi.stubGlobal('navigator', { platform, standalone })
+      vi.stubGlobal('screen', { width, height })
+    }
+    /** What a thumb can reach there on a page of this size. */
+    const below = (width: number, height: number) => {
+      resize(width, height)
+      start()
+      return viewport.stage.below
+    }
+
+    it('is known on an iPhone in Safari: what is left of the screen without the page and the clock', () => {
+      phone('iPhone', 402, 874)
+      expect(below(402, 714)).toBe(105)
+      phone('iPhone', 375, 667)
+      expect(below(375, 553)).toBe(94)
+    })
+
+    it('is told to the style sheet, or the upper lines of a window would be too far away for a thumb', () => {
+      const told = () => document.documentElement.style.getPropertyValue('--below')
+      phone('iPhone', 402, 874)
+      below(402, 714)
+      expect(told()).toBe('105px')
+      // The bar has gone.
+      resize(402, 797)
+      expect(told()).toBe('22px')
+      resize(874, 402)
+      expect(told()).toBe('0px')
+    })
+
+    it.each<[what: string, platform: string, size: [number, number], standalone?: boolean]>([
+      ['an app from the Home Screen', 'iPhone', [402, 874], true],
+      ['a phone held sideways', 'iPhone', [874, 292]],
+      ['a tablet', 'iPad', [820, 1106]],
+      ['other phones', 'Linux armv81', [402, 714]],
+    ])('is nothing, or nobody knows it, with %s', (_, platform, [width, height], standalone) => {
+      phone(platform, 402, 874, standalone)
+      expect(below(width, height)).toBeUndefined()
+    })
+
+    it('is no more than such a bar can be, whatever the browser says about the screen', () => {
+      phone('iPhone', 402, 4000)
+      expect(below(402, 714)).toBe(110)
+      phone('iPhone', 402, 600)
+      expect(below(402, 714)).toBeUndefined()
+    })
+  })
+
   it('is measured by old browsers, too, which know less about it', () => {
     vi.stubGlobal('visualViewport', undefined)
     Reflect.deleteProperty(globalThis, 'ResizeObserver')

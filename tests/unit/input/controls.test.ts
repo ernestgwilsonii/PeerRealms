@@ -313,16 +313,7 @@ describe('in a car', () => {
     expect(z).toBeGreaterThan(-0.8)
   })
 
-  it('one thumb is enough: its stick has the pedals too', () => {
-    controls.preferences.change({ oneThumb: true })
-    frame()
-    thumb(0, 1)
-    expect(step(ground, 5).z).toBeCloseTo(-1)
-    finger('pointermove', 1, controls.layout.rest.x, controls.layout.rest.y + controls.layout.radius)
-    expect(step(ground, 5).z).toBeCloseTo(1)
-  })
-
-  it('without that, the stick only steers', () => {
+  it('the stick only steers', () => {
     thumb(0.7, 0.7)
     expect(step(ground, 5)).toMatchObject({ x: expect.closeTo(0.7, 0), z: 0 })
     // Nor does its rim do anything but steer.
@@ -330,8 +321,7 @@ describe('in a car', () => {
     expect(step(ground, 5)).toEqual({ x: 0, z: 0, buttons: 0 })
   })
 
-  it('a gamepad has pedals of its own, also for people who play with one thumb', () => {
-    controls.preferences.change({ oneThumb: true })
+  it('a gamepad has pedals of its own', () => {
     plugIn()
     hold(pad(0.5, 1))
     expect(step(ground, 5)).toMatchObject({ x: expect.closeTo(0.42, 1), z: 0, buttons: 0 })
@@ -355,20 +345,6 @@ describe('in a car', () => {
     // A key for it is beside the one for the pedal.
     press('ShiftLeft')
     expect(step(ground, 5)).toEqual({ x: 0, z: 0, buttons: 0 })
-  })
-
-  it('one thumb gets extra speed at the rim of its stick, unless the player does not want that', () => {
-    controls.preferences.change({ oneThumb: true })
-    frame()
-    thumb(0, 1)
-    expect(step(ground, 5)).toMatchObject({ z: -1, buttons: RUN })
-    finger('pointermove', 1, controls.layout.rest.x, controls.layout.rest.y - controls.layout.radius * 0.8)
-    expect(step(ground, 5).buttons).toBe(0)
-    finger('pointerup', 1, 0, 0)
-    controls.preferences.change({ edgeSprint: false })
-    frame()
-    thumb(0, 1)
-    expect(step(ground, 5)).toMatchObject({ z: -1, buttons: 0 })
   })
 
   it('passengers move nothing', () => {
@@ -445,33 +421,25 @@ describe('looking around', () => {
     expect(controls.looks()).toBe(false)
   })
 
-  it('with one thumb, the view turns the way you walk', () => {
-    controls.preferences.change({ oneThumb: true })
-    frame()
-    thumb(-0.7, 0.7)
-    for (let i = 0; i < 60; i++) step()
-    expect(controls.yaw).toBeGreaterThan(0.5)
-    finger('pointermove', 1, controls.layout.rest.x, controls.layout.rest.y - controls.layout.radius)
-    step()
-    const { yaw } = controls
-    for (let i = 0; i < 60; i++) step()
-    expect(controls.yaw).toBeCloseTo(yaw)
+  it('is left and right of the crosshair for whoever taps, also where that is not in the middle of the screen', () => {
+    Object.assign(screen, { width: 844, height: 390 })
+    dispatchEvent(new Event('resize'))
+    const one = { ...controls.preferences.now.one, hand: 'left', moves: 'tap', size: 2 } as const
+    controls.preferences.change({ hands: 'one', one })
+    controls.arrange(['menu', 'more', 'jump', 'auto'])
+    const { x, y } = controls.layout.middle
+    expect(x).toBeGreaterThan(844 / 2 + 5)
+    const spot = { x: 3, y: 0, z: 4, far: false }
+    controls.spot = () => spot
+    const tap = vi.spyOn(controls.alone, 'tap')
+    for (const aside of [0, 211, -211]) {
+      finger('pointerdown', 1, x + aside, y)
+      finger('pointerup', 1, x + aside, y)
+    }
+    expect(tap.mock.calls.map(([to, aside]) => [to, aside])).toEqual([0, 0.25, -0.25].map(aside => [spot, aside]))
   })
 
-  it('with one thumb, the view turns as far in a second, however many pictures that has', () => {
-    const turned = [30, 60, 120].map(fps => {
-      open({ oneThumb: true })
-      thumb(-0.7, 0.7)
-      for (let i = 0; i < fps; i++) frame(1 / fps)
-      // A radian and a half with the stick all the way to the side.
-      return controls.yaw / -controls.intents.move.value.x
-    })
-    for (const yaw of turned) expect(yaw).toBeCloseTo(1.5, 5)
-  })
-
-  it('with one thumb, the view stays where it is for people who want a calm camera', () => {
-    controls.preferences.change({ oneThumb: true, calm: true })
-    frame()
+  it('is something else than walking: with two hands, the stick turns nothing', () => {
     thumb(-0.7, 0.7)
     for (let i = 0; i < 60; i++) step()
     expect(controls.yaw).toBe(0)

@@ -12,7 +12,8 @@ import {
   useful,
 } from '../../../web/src/input/actions.ts'
 import { Bindings } from '../../../web/src/input/bindings.ts'
-import { type Using, ways } from '../../../web/src/input/names.ts'
+import { onHalf, reach } from '../../../web/src/input/halves.ts'
+import { buttonName, byTouch, type Using, ways } from '../../../web/src/input/names.ts'
 import { usual } from '../../../web/src/input/settings.ts'
 import { root } from '../../helpers/core.ts'
 
@@ -57,9 +58,9 @@ function cells(id: ActionId, can: (ability: Ability) => boolean) {
     how('pad').join(' or '),
   ]
 }
-/** The lines as they belong into the document. When one of these tests fails, copy them from what it prints. */
-const rows = (ids: ActionId[], can: (ability: Ability) => boolean) =>
-  ids.map(id => `| ${cells(id, can).join(' | ')} |`.replace(/\|(?= {2}\|)/g, '|').replaceAll('|  |', '| |'))
+/** A line as it belongs into the document. When one of these tests fails, copy them from what it prints. */
+const row = (...of: string[]) => `|${of.map(cell => (cell ? ` ${cell} |` : ' |')).join('')}`
+const rows = (ids: ActionId[], can: (ability: Ability) => boolean) => ids.map(id => row(...cells(id, can)))
 
 const of = (group: Group) => actionIds.filter(id => actions[id].group === group)
 
@@ -85,12 +86,47 @@ describe('docs/controls.md', () => {
     expect(slots.map(id => plain.keys(id)[0].slice(-1)).join('')).toBe('1234567890')
   })
 
+  it('says what a single hand does in another way on the screen', () => {
+    const lines = actionIds.flatMap(id => {
+      const { touch, needs, label } = actions[id]
+      const all = (['stick', 'arrows', 'tap'] as const).map(moves => byTouch(id, moves) ?? '')
+      const same = needs !== 'alone' && all.every(way => way === touch)
+      return same || !all.some(Boolean) ? [] : row(label, ...all)
+    })
+    expect(tableAfter('### With one hand on the screen', 'docs/controls.md').join('\n')).toBe(lines.join('\n'))
+  })
+
+  it('says what each button of a controller does for a single hand', () => {
+    /** The other cells begin like the name of what they do. */
+    const words: Partial<Record<ActionId, string>> = {
+      auto: 'Walk on, or stop',
+      look: 'Look with the stick',
+      go: 'Go, or stop',
+      brake: 'Brake, and when it stands drive back',
+    }
+    const lines = tableAfter('### A controller in one hand', 'docs/controls.md').map(line => line.split(' | '))
+    expect(lines).toHaveLength(reach.right.length)
+    for (const [i, [right, left, ...does]] of lines.entries()) {
+      expect([right.slice(2), left]).toEqual([reach.right[i], reach.left[i]].map(b => buttonName(b, 'xbox')))
+      const situations = [
+        ['foot', 'empty'],
+        ['foot', 'weapon'],
+        ['build', 'empty'],
+        ['driver', 'empty'],
+      ] as const
+      for (const [j, [context, hands]] of situations.entries()) {
+        const [id] = onHalf('right', reach.right[i], context, hands)
+        const cell = does[j].replace(' |', '')
+        expect(words[id] ?? actions[id].label.slice(0, cell.length), `${right} (${context}, ${hands})`).toBe(cell)
+      }
+    }
+  })
+
   it('leaves out only what nothing has yet, which is in docs/architecture.md, and what goes on in lists', () => {
     const missing = actionIds.filter(id => !documents['docs/controls.md'].includes(`\n| ${actions[id].label} |`))
-    const expected = actionIds.filter(
-      id => !useful(id, practised) || actions[id].group === 'Lists' || /^slot\d/.test(id),
+    expect(missing).toEqual(
+      actionIds.filter(id => id === 'secondary' || actions[id].group === 'Lists' || /^slot\d/.test(id)),
     )
-    expect(missing).toEqual(expected)
   })
 
   it('names buttons and settings as the page does', () => {
@@ -108,7 +144,8 @@ describe('docs/controls.md', () => {
 })
 
 test('docs/architecture.md says what the controls have ready and nothing uses yet', () => {
-  const ids = actionIds.filter(id => !useful(id, practised))
+  // What only a single hand needs is not among it.
+  const ids = actionIds.filter(id => !useful(id, ability => ability === 'alone' || practised(ability)))
   expect(ids).toEqual(['secondary'])
   const [, touch, keys, pad] = cells('secondary', () => true)
   expect(documents['docs/architecture.md']).toContain(

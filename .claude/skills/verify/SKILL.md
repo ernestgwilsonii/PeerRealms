@@ -79,8 +79,8 @@ such as `cli/realms.mjs`, `tools/sheet.mjs` and `host/host.mjs`. For programs in
 When a check is red, fix the cause and run that one again before you go on. Tell the person which checks could not run
 here, and why.
 
-**At the very end, after any change in code, run all of `npm test` once.** It takes about half an hour, and longer the
-first time, so start it in the background.
+**At the very end, after any change in code, run all of `npm test` once.** It takes about three quarters of an hour, and
+longer the first time, so start it in the background.
 
 ## 3. Run one test
 

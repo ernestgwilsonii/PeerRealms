@@ -1,6 +1,7 @@
 /** A list over the game to choose from: more actions, seats, pieces, the things you carry. One tap chooses. */
 import type { Controls } from '../input/controls.ts'
 import { $, attribute, el, say, write } from './dom.ts'
+import { arrives, Haste, more } from './pages.ts'
 
 export interface Line {
   /** Always the same for the same thing. The list keeps your place by it when it changes. */
@@ -53,13 +54,14 @@ export class Sheet {
   private stack: Open[] = []
   /** Where the finger or the mouse button that is down now has come down. */
   private began: EventTarget | null = null
+  private haste = new Haste()
   private controls: Controls
 
   constructor(controls: Controls) {
     this.controls = controls
     const head = el('header')
     head.append(this.title, this.leave)
-    this.window.append(head, this.names, this.note, this.lines, this.nothing)
+    this.window.append(head, this.names, this.note, this.lines, this.nothing, more(this.lines))
     this.window.tabIndex = -1
     // Esc, which the browser handles itself, goes back by one list too.
     this.window.addEventListener('cancel', e => {
@@ -68,11 +70,14 @@ export class Sheet {
     })
     this.window.addEventListener('pointerdown', e => {
       this.began = e.target
+      this.haste.touched()
     })
     this.window.addEventListener('click', e => this.click(e), { capture: true })
     this.window.addEventListener('close', () => {
       // The browser says so a little later, and by then another list may be open.
       if (this.open) return
+      // Now the buttons of the game are under the thumb.
+      arrives()
       this.stack = []
       controls.refresh()
     })
@@ -88,7 +93,7 @@ export class Sheet {
     this.began = null
     // While the finger was down the list may have changed, and something else may be under it now. Keys, gamepads and
     // screen readers press without a finger.
-    if (e.detail && began && began !== e.target) e.stopPropagation()
+    if (this.haste.ignores(e) || (e.detail && began && began !== e.target)) e.stopPropagation()
     else if (e.target === window && began === window) this.close()
   }
 
@@ -122,6 +127,7 @@ export class Sheet {
    * begin, and no ring that shows it.
    */
   private begin() {
+    arrives()
     this.lines.scrollTop = 0
     const all = [...this.lines.querySelectorAll('button')]
     const { at } = this.stack.at(-1)!
@@ -134,6 +140,11 @@ export class Sheet {
   /** A word about what came of it. The game is behind the list, and so is whatever is written there. */
   say(text: string) {
     say(this.note, text)
+  }
+
+  /** These words are no longer true. */
+  unsay(text: string) {
+    if (this.note.textContent === text) this.say('')
   }
 
   /** Something in it may have changed. */
@@ -152,7 +163,9 @@ export class Sheet {
 
   close() {
     this.stack = []
-    if (this.window.open) this.window.close()
+    if (!this.window.open) return
+    arrives()
+    this.window.close()
   }
 
   /** The next group, or the one before. */

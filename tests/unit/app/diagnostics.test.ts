@@ -29,7 +29,7 @@ beforeEach(() => {
   Object.defineProperty(root, 'clientHeight', { get: () => screen.height })
   controls = new Controls({ root, probe: $('safe'), shelf: store })
   controls.situation = () => walking
-  controls.arrange(placesFor({ context: 'foot', can: () => false, oneThumb: false, edgeSprint: true }))
+  controls.arrange(placesFor({ context: 'foot', can: () => false, edgeSprint: true }))
   controls.frame(0)
   play = { interact: { choice: {}, requests: {} }, body: ground, onScreen: true }
   session = { position: { x: 0, y: 0, z: 0 } } as Session
@@ -124,6 +124,31 @@ describe('when it is on, it', () => {
       return text()!.match(/^move .*\((.*)\), turn/m)![1]
     })
     expect(pushed).toEqual(['idle', 'slow walk', 'walk', 'walk', 'run'])
+  })
+
+  it('says what goes on by itself for somebody with one hand, and in which hand a controller is', () => {
+    expect(text()).not.toMatch(/^(one hand|controller) /m)
+    controls.pads.active = { index: 0, id: 'Some controller', brand: 'xbox', known: true }
+    expect(text()).toMatch(/^controller Some controller, in both hands$/m)
+    controls.preferences.change({ hands: 'one' })
+    expect(text()).toMatch(/^controller Some controller, in the right hand$/m)
+    const { stride, cruise, guide } = controls.alone
+    const says = () => text()!.match(/^one hand .*$/m)![0]
+    expect(says()).toBe('one hand stick, nothing by itself')
+    stride.flip()
+    expect(says()).toBe('one hand stick, walks on 2')
+    stride.stop()
+    guide.go({ x: 3, y: 0, z: -4.25, far: false })
+    expect(says()).toBe('one hand stick, to 3.0 -4.3')
+    guide.go({ x: 3, y: 0, z: -4.25, far: true })
+    cruise.go()
+    cruise.waits = 7
+    expect(says()).toBe('one hand stick, keeps +9.0 m/s, waits 7, to the horizon')
+    guide.clear()
+    cruise.back()
+    cruise.waits = 7
+    guide.turning = { side: 1, way: { x: 0, z: -1 }, middle: { x: 0, z: 0 } }
+    expect(says()).toMatch(/keeps -2\.0 m\/s, waits 7, turns right$/)
   })
 
   it('shows which button a finger is on, and which fingers do not count any more', () => {

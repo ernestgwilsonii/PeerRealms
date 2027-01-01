@@ -145,6 +145,17 @@ A car finds the ground with `footing` in `car.rs`: a hill from above, everything
 From above it would climb houses, and from the wheels alone it sinks into steep hills. The tests in
 `crates/core/src/tests/cars.rs` try slopes, ridges, kerbs and the foot of a cliff.
 
+## The cars that drive about in a city
+
+Only the Host moves them, in `traffic.rs`, and everybody else is told where they are. So their rules may know what only the
+Host knows, and nobody jerks back. They learn of players in `move_traffic` in `host.rs`: of a car as it stands, with its
+heading, and of people on foot as a place. Each new reason to wait can make two of them wait for each other, and then whole
+streets behind them. Run `cargo test -p peerrealms-core --lib traffic`: it crowds small towns, lets somebody stand in the
+middle of a crossing, and looks whether all of them get going again and none drives into another one.
+
+Somebody who drives with one hand relies on them: the help with driving waits until nobody comes, so if the traffic never
+leaves a gap, that car stands there for good. After a change play `npm run test:e2e -- one-lap in-the-way`.
+
 ## Old pages and new Hosts
 
 An open page keeps its rules until it is loaded again, even when the server comes back with new ones, and friends bring

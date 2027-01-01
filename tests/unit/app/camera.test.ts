@@ -10,8 +10,11 @@ import { core } from '../../helpers/core.ts'
 const FRAME = 1 / 60
 
 describe('the view from a moving car', () => {
+  /** One hand drives `alone`, and who is `calm` wants no view that glides. */
+  type Start = Record<'yaw' | 'pitch' | 'seat' | 'heading' | 'speed', number> &
+    Record<'alone' | 'calm' | 'ahead', boolean>
   /** You sit in a car, and it drives. */
-  function ride({ yaw = 0, pitch = 0, seat = 0, heading = 0, speed = 12 } = {}) {
+  function ride({ yaw = 0, pitch = 0, seat = 0, heading = 0, speed = 12, ...how } = {} as Partial<Start>) {
     const road = new RoadView()
     const look = { yaw, pitch, looked: Number.NEGATIVE_INFINITY }
     const car = { car: 0, seat, heading, speed }
@@ -20,7 +23,7 @@ describe('the view from a moving car', () => {
     const go = (seconds: number, frame = FRAME) => {
       for (let t = 0; t < seconds - 1e-9; t += frame) {
         now += frame * 1000
-        road.turn(look, car, frame, now, now - look.looked < LEAVE_ALONE)
+        road.turn(look, car, frame, now, now - look.looked < LEAVE_ALONE, how)
       }
       return look
     }
@@ -29,7 +32,7 @@ describe('the view from a moving car', () => {
       look.looked = now
     }
     // Before that you stood beside it.
-    road.turn(look, undefined, FRAME, now, false)
+    road.turn(look, undefined, FRAME, now, false, how)
     return {
       road,
       look,
@@ -63,6 +66,47 @@ describe('the view from a moving car', () => {
 
   test('stays where you point it while the car stands still', () => {
     expect(ride({ yaw: 2, pitch: 0.5, speed: 0.4 }).go(5)).toMatchObject({ yaw: 2, pitch: 0.5 })
+  })
+
+  describe('for a single hand', () => {
+    test('is behind the car again a few seconds after a look aside, also for whoever looks to one side only', () => {
+      const [one, two] = [true, false].map(alone => ride({ alone }))
+      for (const { go, turn } of [one, two]) {
+        go(2)
+        turn(1)
+        go(2.5)
+      }
+      // As long as this both keep it.
+      expect([one, two].map(({ look }) => look.yaw)).toEqual([expect.closeTo(1, 2), expect.closeTo(1, 2)])
+      expect([one, two].map(({ go }) => go(3).yaw)).toEqual([expect.closeTo(0, 2), expect.closeTo(1, 2)])
+    })
+
+    test('goes along with the car as if you sat in it when you want it calm, and with two hands it stays', () => {
+      const [one, two] = [true, false].map(alone => ride({ alone, calm: true, pitch: 0.3 }))
+      for (const { car, go } of [one, two])
+        for (const heading of [0.1, 0.3, 0.6]) {
+          car.heading = heading
+          go(FRAME)
+        }
+      expect([one, two].map(({ look: { yaw, pitch } }) => [yaw, pitch])).toEqual([
+        [expect.closeTo(0.6), 0.3],
+        [0, 0.3],
+      ])
+    })
+
+    test('does not swing round for whoever wants it calm when the car goes backwards', () => {
+      expect(ride({ alone: true, calm: true, speed: -2 }).go(2).yaw).toBe(0)
+      expect(apart(ride({ alone: true, speed: -2 }).go(5).yaw, Math.PI)).toBeLessThan(0.01)
+    })
+
+    test('stays ahead for whoever goes back only to tap beside what is there', () => {
+      const { look, car, go } = ride({ alone: true, ahead: true, speed: -2 })
+      expect(go(5).yaw).toBe(0)
+      // And it goes along with the car as ever.
+      Object.assign(car, { heading: 0.5, speed: 9 })
+      go(5)
+      expect(look.yaw).toBeCloseTo(0.5, 2)
+    })
   })
 
   test('does not swing past the car when a frame takes long', () => {

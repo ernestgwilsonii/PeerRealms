@@ -39,9 +39,10 @@ about half a minute later on.
 **Browser tests** need a browser of their own, once:
 
 ```bash
-npx playwright install chromium               # Windows and macOS
-npx playwright install --with-deps chromium   # Linux: also the libraries it needs, as administrator
+npx playwright install chromium
 ```
+
+On Linux it is `npx playwright install --with-deps chromium`, which also gets the libraries it needs, as administrator.
 
 ## Checks
 
@@ -50,7 +51,7 @@ npx playwright install --with-deps chromium   # Linux: also the libraries it nee
 | `npm run check`            | Style, types and unit tests                                        | nothing else, about half a minute |
 | `npm run test:integration` | Real hosts, relays and visitors talking to each other, and `tools/shot.mjs` if Playwright is there | a network connection, but not the internet |
 | `npm run test:rust`        | The rules of the game and the server, and the style of the Rust code | Rust                           |
-| `npm run test:e2e`         | Real browsers playing together: cars, peer-to-peer links, thumbs, keys and a gamepad | Rust, Playwright, internet, a graphics card, twenty minutes |
+| `npm run test:e2e`         | Real browsers playing together: cars, peer-to-peer links, thumbs, one hand, keys and a gamepad | Rust, Playwright, internet, a graphics card, about 40 minutes |
 | `npm test`                 | All of the above                                                   | all of the above                 |
 
 `npm run format` puts the code in the right style (`npm run format:rust` for Rust), `npm run test:watch`
@@ -82,7 +83,7 @@ Two folders need a look before you commit:
 | `crates/core`       | Rust: the rules. Realm files, physics, cars, the city and its traffic, prediction, the Host |
 | `crates/server`     | Rust: the central server                                                           |
 | `web/src/app`       | The page: start screen, travelling, sound, buttons, lists and windows, the frame loop |
-| `web/src/input`     | The controls: fingers, keys, mouse, gamepads, settings, and where the buttons are   |
+| `web/src/input`     | The controls: fingers, keys, mouse, gamepads, one hand and its help with driving, settings, and where the buttons are |
 | `web/src/game`      | What a Realm looks like: scenery, weather, objects, people, cars, building, weapons |
 | `web/src/practice`  | What people have in their hands and in their bag in Practice Range, and what each weapon does |
 | `web/src/net`       | Connections: WebSocket, WebRTC, and a Realm inside a browser tab                   |
@@ -93,7 +94,7 @@ Two folders need a look before you commit:
 | `host`              | Opening Realms from a computer, a signalling relay, and test players               |
 | `cli`               | The `realms` command                                                               |
 | `tools`             | Building the core, testing the Rust code, making the example Realms, preparing models, pictures of the game |
-| `tests`             | `unit`, `integration` and `e2e`, and in `fixtures` the Realms to practise in. The tests of the Rust code are in `crates` |
+| `tests`             | `unit`, `integration` and `e2e`, in `helpers` what tests share, and in `fixtures` the Realms to practise in. The tests of the Rust code are in `crates` |
 | `.claude/skills`    | Guides for coding agents, one for each kind of job                                 |
 
 ## Style

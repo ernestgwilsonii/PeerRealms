@@ -155,6 +155,23 @@ export class Player {
     await this.stands()
   }
 
+  /** What is on their screen now, to find out why a story has stopped. */
+  shows() {
+    return this.page.evaluate(() => {
+      const { session, controls } = globalThis.peerrealms ?? {}
+      const words = where =>
+        [...document.querySelectorAll(where)].filter(e => e.checkVisibility()).map(e => e.textContent.trim())
+      return {
+        realm: session?.realm?.name,
+        place: session?.position.toArray(),
+        context: controls?.intents.context,
+        window: words('dialog[open] h2'),
+        buttons: words('#pads button, dialog[open] button'),
+        hint: words('#hint'),
+      }
+    })
+  }
+
   /** Waits until they do not move any more. A small correction by the host is shown as a glide. */
   async stands() {
     const place = () => this.page.evaluate(() => peerrealms.session.position.toArray())
@@ -225,9 +242,13 @@ export class Player {
     return this.sees(seen, [id, text], 4000)
   }
 
-  /** Whether the page tells them something with these words in it. */
+  /** Whether the page tells them something with these words in it. What has gone again does not count. */
   hears(words) {
-    return this.sees(words => document.getElementById('hint').textContent.includes(words), words, 4000)
+    const told = words => {
+      const hint = document.getElementById('hint')
+      return hint.classList.contains('on') && hint.textContent.includes(words)
+    }
+    return this.sees(told, words, 4000)
   }
 
   /**

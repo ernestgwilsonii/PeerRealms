@@ -4,9 +4,10 @@
  * windows, but no layout, and it does nothing by itself with a finger, a key or the focus. What a browser does is
  * played here.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { $ } from '../../../web/src/app/dom.ts'
 import { pressFocused } from '../../../web/src/app/focus.ts'
+import { REST, tooEarly } from '../../../web/src/app/pages.ts'
 import { type Line, Sheet } from '../../../web/src/app/sheet.ts'
 import type { Controls } from '../../../web/src/input/controls.ts'
 import { ground, press } from '../input/setup.ts'
@@ -393,5 +394,99 @@ describe('a list in groups', () => {
     names = after
     sheet.refresh()
     expect(all('.tabs button').map(b => b.textContent)).toEqual(after)
+  })
+})
+
+describe('a list for one thumb', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse') }))
+    document.body.classList.add('one-hand')
+    controls.using = { device: 'touch', brand: 'other' }
+  })
+  afterEach(() => {
+    document.body.classList.remove('one-hand')
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  const later = (ms = REST) => vi.advanceTimersByTime(ms)
+  /** The lines have room for so much, and are so high together. */
+  function lay(clientHeight: number, scrollHeight: number) {
+    for (const [name, value] of Object.entries({ clientHeight, scrollHeight }))
+      Object.defineProperty(one('.lines'), name, { configurable: true, value })
+  }
+
+  it('has a button that goes on by one page, so nothing has to be dragged', async () => {
+    let ids = ['a', 'b', 'c']
+    open('Actions', () => ids.map(id => line(id)))
+    lay(260, 260)
+    ids = ['a', 'b', 'c', 'd']
+    sheet.refresh()
+    await later()
+    expect(find('More').hidden).toBe(true)
+    lay(260, 400)
+    ids = ['a', 'b', 'c', 'd', 'e']
+    sheet.refresh()
+    await vi.waitFor(() => expect(find('More').hidden).toBe(false))
+    tap(find('More'))
+    expect(one('.lines').scrollTop).toBeGreaterThan(200)
+    // What closes it is the first button of all, for whoever goes through it with keys or only hears it.
+    expect([all('button')[0], one('header button')].map(b => b.textContent)).toEqual(['Close', 'Close'])
+  })
+
+  it.each<[string, () => void]>([
+    ['the list has opened', () => open('Seats', () => [line('Roof', { stays: true })])],
+    ['you have come back to it', () => sheet.back()],
+    ['another group was chosen', () => sheet.turn(1)],
+    ['"More" was pressed', () => find('More').click()],
+  ])('does nothing for a second tap by accident, right after %s', (_, comes) => {
+    openGroups(() => ({ Weapons: 'bow', Supplies: 'apple' }))
+    open('Bag', () => [line('Roof', { stays: true })])
+    if (_ === 'another group was chosen') sheet.back()
+    comes()
+    const before = [title(), words(), one('.tabs [aria-pressed=true]')?.textContent]
+    for (const ms of [0, REST / 2, REST / 2 - 1]) {
+      later(ms)
+      for (const on of [...all('.lines button'), find('More'), one('header button'), window()]) tap(on)
+      expect([title(), words(), one('.tabs [aria-pressed=true]')?.textContent, sheet.open]).toEqual([...before, true])
+    }
+    expect(done).toEqual([])
+    later(1)
+    tap(all('.lines button')[0])
+    expect(done).toHaveLength(1)
+  })
+
+  it.each<[string, () => void]>([
+    ['a line was chosen', () => tap(find('Wave'))],
+    ['Close was pressed', () => tap(find('Close'))],
+    ['the page beside it was pressed', () => tap(window())],
+    ['the page has closed it', () => sheet.close()],
+    ['the browser has closed it', () => (window() as HTMLDialogElement).close()],
+  ])('leaves a moment in which the buttons of the game do nothing either, once %s', (_, closes) => {
+    open('Actions', () => [line('Wave')])
+    later()
+    expect(tooEarly()).toBe(false)
+    closes()
+    expect([sheet.open, tooEarly()]).toEqual([false, true])
+    later(REST - 1)
+    expect(tooEarly()).toBe(true)
+    later(1)
+    expect(tooEarly()).toBe(false)
+    // What was closed already does not begin again.
+    sheet.close()
+    expect(tooEarly()).toBe(false)
+  })
+
+  it('does nothing for the tap that has opened it, which a phone may send to whatever is there by then', () => {
+    open('Actions', () => [line('Wave')])
+    find('Wave').dispatchEvent(new PointerEvent('click', { bubbles: true, detail: 1 }))
+    expect([done, sheet.open]).toEqual([[], true])
+  })
+
+  it('is as fast as ever for keys and gamepads', () => {
+    controls.using = { device: 'pad', brand: 'other' }
+    open('Actions', () => [line('Wave')])
+    pressFocused()
+    expect(done).toEqual(['Wave'])
   })
 })

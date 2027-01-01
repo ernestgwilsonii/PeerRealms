@@ -30,8 +30,8 @@ stop that game, because somebody may be in it. If another program has the port, 
 `npm start -- --no-open --port 15151`. Give out the address with that port. [All ports](../../../docs/server.md#ports).
 
 **To try the controls, or to build without a trace.** `npm start -- --practice --no-open` plays on copies of the Realms and
-throws them away at the end. It has one more, "Practice Ground", with a marked floor, a PeerGate, a low roof and cars. It
-needs Rust.
+throws them away at the end. It has two more: "Practice Ground", with a marked floor, a PeerGate, a low roof and cars, and
+"Practice Street", where nobody else drives and three things stand in the way. It needs Rust.
 
 **You are changing the code.** Stop `npm start`, use `npm run dev -- --no-open` and wait for `Ctrl+C stops.` Changes
 show by themselves at http://localhost:15160/ (127.0.0.1 may not answer). http://localhost:15150/ keeps the last build. If

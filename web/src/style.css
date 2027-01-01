@@ -69,6 +69,10 @@ button * {
 :is(button, a, label, input, select, summary) {
   touch-action: manipulation;
 }
+/* Nor beside a button in a window or on the start page: a single thumb could not undo that. */
+:root:not(.zoomed) :where(#home, #home *, dialog, dialog *) {
+  touch-action: manipulation;
+}
 button {
   background: #262c3e;
   border: 1px solid var(--line);
@@ -116,6 +120,9 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
+#home[hidden] + .more {
+  display: none;
+}
 #home {
   position: fixed;
   inset: 0;
@@ -206,6 +213,25 @@ label.check input {
   #hand {
     display: none;
   }
+}
+/* How you play, and below that what belongs to the answer. */
+.question {
+  display: grid;
+  gap: 0.5rem;
+}
+.question > * {
+  margin: 0;
+}
+.question legend {
+  font-weight: 700;
+}
+/* What is under the question explains itself to eyes. This name is for screen readers. */
+.question .choose ~ .choose legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 #realms,
 #mine {

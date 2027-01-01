@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /** The parts of the window with the settings: each shows what is set, and changes it at once. */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { button, check, choose, type Part, slide, words } from '../../../web/src/app/form.ts'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { button, check, choose, type Part, slide, when, words } from '../../../web/src/app/form.ts'
 
 const set = vi.fn()
 /** What is set at the moment, as the settings keep it. */
@@ -123,6 +123,36 @@ describe('a slider', () => {
     expect(document.activeElement).toBe(input)
   })
 
+  it('goes by one step for each press on a button, because not everybody can drag', () => {
+    // happy-dom does not do this for sliders yet. A browser stops at both ends.
+    for (const [name, by] of Object.entries({ stepUp: 1, stepDown: -1 }))
+      vi.spyOn(HTMLInputElement.prototype, name as 'stepUp').mockImplementation(function (this: HTMLInputElement) {
+        const to = this.valueAsNumber + by * Number(this.step)
+        this.value = Math.min(Number(this.max), Math.max(Number(this.min), to)).toFixed(2)
+      })
+    onTestFinished(() => void vi.restoreAllMocks())
+    now = 1
+    const part = shown(size())
+    takes(part)
+    const buttons = [...part.e.querySelectorAll('button')]
+    expect(buttons.map(b => [b.textContent, b.ariaLabel, b.type])).toEqual([
+      ['−', 'Size: less', 'button'],
+      ['+', 'Size: more', 'button'],
+    ])
+    const [less, more] = buttons
+    for (const b of [more, more, less]) b.click()
+    expect([set.mock.calls, said(part)]).toEqual([[[1.05], [1.1], [1.05]], '105 %'])
+    for (const [end, b] of [
+      [0.2, less],
+      [4, more],
+    ] as const) {
+      now = end
+      part.sync()
+      b.click()
+      expect(now).toBe(end)
+    }
+  })
+
   it('has a name of its own, also beside another one', () => {
     now = 1
     const all = [size(), size()].map(shown)
@@ -178,6 +208,41 @@ it('a sentence says what is true now', () => {
   now = 'right'
   for (const part of parts) part.sync()
   expect(parts.map(({ e }) => e.textContent)).toEqual(['Nothing is sent.', 'The stick is on the right.'])
+})
+
+it('a sentence that everybody should read is as big as all others, and the rest is small', () => {
+  const all = [words('Press any button.', false), words('New here?')].map(part => shown(part).e)
+  expect(all.map(e => [e.localName, e.className])).toEqual([
+    ['p', ''],
+    ['p', 'fine'],
+  ])
+})
+
+describe('a part that is only there at times', () => {
+  it('is hidden and not replaced, so the one that comes back is the same', () => {
+    now = 'right'
+    const hand = vi.fn(() => now as string)
+    let one = true
+    const options = ['left', 'right'].map(value => ({ value, text: value }))
+    const part = shown(when(() => one, choose('Which hand?', options, hand, set)))
+    const pieces = [part.e, ...part.e.querySelectorAll('*')]
+    const chosen = () => inputs(part).map(input => input.checked)
+    expect([part.e.hidden, chosen()]).toEqual([false, [false, true]])
+    one = false
+    now = 'left'
+    hand.mockClear()
+    part.sync()
+    // What it asks for may not even be there now.
+    expect([part.e.hidden, hand.mock.calls]).toEqual([true, []])
+    one = true
+    part.sync()
+    expect([part.e.hidden, chosen()]).toEqual([false, [true, false]])
+    expect([part.e, ...part.e.querySelectorAll('*')]).toEqual(pieces)
+  })
+
+  it('takes no room either when it has nothing to say', () => {
+    expect(shown(when(() => true, words(''))).e.hidden).toBe(true)
+  })
 })
 
 it('what strangers have written stays text, for example the name of a gamepad', () => {

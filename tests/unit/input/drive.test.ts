@@ -179,6 +179,32 @@ describe('the gear', () => {
   })
 })
 
+describe('a gear that is chosen', () => {
+  it('makes the accelerator go that way, without a fresh press', () => {
+    const { drive, hold } = car()
+    expect(last(hold({ gas: 0.5, gear: 'R' }, 1))).toBeLessThan(-1)
+    expect(drive.gear).toBe('R')
+    // First it stands, and then it goes on forwards.
+    const speeds = hold({ gas: 0.5, gear: 'D' }, 2)
+    expect(speeds[5]).toBeGreaterThan(-9)
+    expect(last(speeds)).toBeGreaterThan(1)
+    expect(drive.gear).toBe('D')
+  })
+
+  it.each(['D', 'R'] as const)('leaves the brake a brake, and nothing else, in %s', gear => {
+    for (const speed of [12, -12]) {
+      const speeds = car(speed).hold({ brake: 1, gear }, 3)
+      expect(Math.min(...speeds.map(v => v * Math.sign(speed)))).toBeGreaterThanOrEqual(0)
+      expect(last(speeds)).toBe(0)
+    }
+  })
+
+  it('has extra speed forwards only', () => {
+    const boosts = (gear: Drive['gear']) => inGear(gear, { gas: 1, boost: true, gear }).boost
+    expect([boosts('D'), boosts('R')]).toEqual([true, false])
+  })
+})
+
 describe('the rest of the car', () => {
   it('rolls on by itself with no foot on a pedal, or one that only rests there', () => {
     for (const pedals of [{}, { gas: 0.04 }, { brake: 0.04 }])

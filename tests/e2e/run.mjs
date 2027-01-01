@@ -19,6 +19,8 @@ const all = [
   'taps',
   'thumbs',
   'one-thumb',
+  'one-lap',
+  'in-the-way',
   'phone',
   'settings',
   'options',
@@ -26,11 +28,17 @@ const all = [
   'desk',
   'no-mouse',
   'gamepad',
+  'phone-pad',
   'armoury',
   'range',
   'only-thumbs',
   'only-keys',
   'only-gamepad',
+  'one-stick',
+  'one-arrows',
+  'one-tap',
+  'left-half',
+  'right-half',
   'rates',
   'seats',
   'held',
@@ -69,7 +77,10 @@ for (const story of wanted.length ? wanted : all) {
     await play({ site, check, join, picture })
   } catch (e) {
     check('the story reaches its end', false, e.stack)
-    for (const player of players) await picture(player, `${story}-ends-${player.name}`)
+    for (const player of players) {
+      console.log(`     ${player.name} sees`, await player.shows().catch(() => 'nothing: the page has gone'))
+      await picture(player, `${story}-ends-${player.name}`)
+    }
   }
   for (const { name, errors, browser } of players) {
     if (errors.length) check(`${name}'s page has no errors`, false, errors)

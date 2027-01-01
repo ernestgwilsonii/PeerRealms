@@ -21,10 +21,11 @@ import type { Session } from '../../../web/src/game/session.ts'
 import { type ActionId, actionIds, actions, type Context, works } from '../../../web/src/input/actions.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
 import { buttonName, keyName } from '../../../web/src/input/names.ts'
-import type { Settings } from '../../../web/src/input/settings.ts'
+import type { Ride } from '../../../web/src/input/ride.ts'
+import { type Moves, type Settings, usual } from '../../../web/src/input/settings.ts'
 import { bodyFrom } from '../../../web/src/input/stance.ts'
 import { Armoury, type Player } from '../../../web/src/practice/armoury.ts'
-import { eachWithANewPage, hold, pad, screen } from '../input/setup.ts'
+import { eachWithANewPage, field, hold, pad, screen } from '../input/setup.ts'
 import { openPage } from './setup.ts'
 
 eachWithANewPage()
@@ -57,7 +58,7 @@ function realm(name = 'Meadow', description = '') {
   return {
     address: `realm:${name}`,
     closed: '',
-    realm: { name, description },
+    realm: { name, description, terrain: { size: 900 } },
     can: new Set(['duck', 'seats', 'horn']),
     canBuild: true,
     position: new THREE.Vector3(0, 0.9, 0),
@@ -69,6 +70,12 @@ function realm(name = 'Meadow', description = '') {
     playEmote: (id: number) => log.push(`emote,${id}`),
   } as unknown as Session
 }
+
+/** One hand does everything on the screen, and gets about like this. */
+const single = (moves: Moves = 'stick', more: Partial<Settings['one']> = {}): Partial<Settings> => ({
+  hands: 'one',
+  one: { ...usual.one, moves, ...more },
+})
 
 /** A phone, or a computer with a mouse. The armoury has weapons, a bag and a chest, without a realm around them. */
 type Visit = { computer?: boolean; size?: number[]; armoury?: boolean; wish?: Partial<Settings>; first?: boolean }
@@ -134,9 +141,9 @@ function frame(ms = 100) {
   if (travel.session?.objects && !travel.session.closed && !travel.busy) play.frame(travel.session)
 }
 /** What the simulation is told in its next step: sideways, forwards, and the buttons. */
-function told(speed = 0) {
+function told(speed = 0, here: Partial<Ride> = {}) {
   frame()
-  const { x, z, buttons } = controls.read(play.body, speed)
+  const { x, z, buttons } = controls.read(play.body, { ...field, speed, ...here })
   return [x, -z || 0, buttons]
 }
 /** You sit in the taxi now, or stand beside it again. */
@@ -220,12 +227,15 @@ function names(id: ActionId, here: Context) {
   const { can } = intents
   const wheel = { 'wheel up': 'Wheel up', 'wheel down': 'Wheel down' }
   const rolls = (['wheel up', 'wheel down'] as const).filter(way => bindings.mouse(way, here, can) === id)
-  return using.device === 'keys'
-    ? [
-        ...bindings.keys(id).flatMap(k => (bindings.key(k, here, can) === id ? keyName(k) : [])),
-        ...rolls.map(way => wheel[way]),
-      ]
-    : bindings.buttons(id).flatMap(b => (bindings.button(b, here, can) === id ? buttonName(b, using.brand) : []))
+  if (using.device === 'pad')
+    // Each button is asked what it does, because on half a gamepad an action can have another one than usual.
+    return Array.from({ length: 16 }, (_, b) => b).flatMap(b =>
+      bindings.button(b, here, can) === id ? buttonName(b, using.brand) : [],
+    )
+  return [
+    ...bindings.keys(id).flatMap(k => (bindings.key(k, here, can) === id ? keyName(k) : [])),
+    ...rolls.map(way => wheel[way]),
+  ]
 }
 /** Goes to every place in realms of every kind, and collects what is wrong there. */
 function everywhere(look: (here: Context) => string[]) {
@@ -242,12 +252,32 @@ function everywhere(look: (here: Context) => string[]) {
   return wrong
 }
 
+/** What a single hand does without a button of that name and without the list, or cannot do. */
+const otherwise: Record<Moves, ActionId[]> = {
+  stick: ['previousPiece', 'nextPiece'],
+  arrows: ['previousPiece', 'nextPiece', 'auto', 'go', 'reverse'],
+  // Every drag looks around.
+  tap: ['previousPiece', 'nextPiece', 'look'],
+}
+
 const devices: [string, Visit, (() => void)?][] = [
   ['a phone of 390 x 844', {}],
   ['a phone of 844 x 390', { size: [844, 390] }],
   ['a phone of 320 x 568', { size: [320, 568] }],
   ['a phone of 568 x 320', { size: [568, 320] }],
+  ...(['stick', 'arrows', 'tap'] as const).flatMap(moves =>
+    [
+      [402, 714],
+      [874, 402],
+      [320, 454],
+    ].map((size): [string, Visit] => [
+      `a phone of ${size.join(' x ')} for one hand: ${moves}`,
+      { size, wish: single(moves) },
+    ]),
+  ),
   ['a phone with a gamepad', {}, press],
+  ['a phone with a gamepad in the left hand', { wish: { half: 'left' } }, press],
+  ['a phone with a gamepad in the right hand', { wish: { half: 'right' } }, press],
   ['a computer', { computer: true }],
   ['a computer with a gamepad', { computer: true }, press],
 ]
@@ -255,8 +285,10 @@ const devices: [string, Visit, (() => void)?][] = [
 describe('each action', () => {
   /** Everything that can change when you press something. */
   function facts(): Record<string, unknown> {
-    const { zoom, yaw, pitch, auto } = controls
-    return { zoom, yaw, pitch, auto, piece: bar.piece.name, building: bar.on, over: over().join() }
+    const { zoom, yaw, pitch, auto, alone } = controls
+    const { stride, cruise } = alone
+    const own = { going: stride.going, looks: stride.looks, keep: cruise.keep }
+    return { zoom, yaw, pitch, auto, ...own, piece: bar.piece.name, building: bar.on, over: over().join() }
   }
   /** The way that a computer has for it: its key, the wheel, the gamepad, or else the list of all actions. */
   function use(id: ActionId) {
@@ -266,6 +298,13 @@ describe('each action', () => {
     if (button !== undefined) return press(button)
     more()
     line(label).click()
+  }
+  /** The same for a single hand on the screen: its button, or else that list. */
+  function thumb(id: ActionId) {
+    const b = button(id)
+    if (b) return tap(b.id)
+    more()
+    line(actions[id].label).click()
   }
   type Row = [id: ActionId, where: Place | 'armoury', ...effects: string[]]
   const table: Row[] = [
@@ -303,6 +342,16 @@ describe('each action', () => {
     ['drop', 'armoury', 'drop carried,barrel'],
     ...Array.from({ length: 10 }, (_, i): Row => [`slot${i + 1}` as ActionId, 'armoury', `equip,${i + 1}`]),
   ]
+  /** What only somebody with one hand has. */
+  const alone: Row[] = [
+    ['auto', 'foot', 'going: 2'],
+    ['look', 'foot', 'looks: true'],
+    ['look', 'build', 'looks: true'],
+    ['turnRound', 'foot', 'yaw: turned'],
+    ['go', 'driver', 'keep: 9'],
+    ['reverse', 'driver', 'keep: -2'],
+    ['turnRound', 'driver', 'keep: 9'],
+  ]
   it.each(table)('does its thing once: %s (%s)', async (id, where, ...effects) => {
     visit({ computer: true, armoury: where === 'armoury' })
     go(where === 'armoury' ? 'foot' : where)
@@ -314,6 +363,21 @@ describe('each action', () => {
     const asked = ann.asked.map(({ request, revision, ...what }) => words(what))
     const changed = Object.entries(facts()).filter(([what, now]) => now !== before[what])
     expect([...log, ...asked, ...changed.map(pair => pair.join(': '))]).toEqual(effects)
+    expect(play.last?.id).toBe(id)
+  })
+
+  it.each(alone)('does its thing once for a single hand: %s (%s)', (id, where, ...effects) => {
+    visit({ wish: single() })
+    go(where as Place)
+    const before = facts()
+    thumb(id)
+    frame(300)
+    controls.read(play.body, field)
+    const changed = Object.entries(facts()).filter(([what, now]) => now !== before[what])
+    const seen = changed.map(([what, now]) =>
+      what === 'yaw' ? `yaw: ${Math.abs(Math.abs(Number(now)) - Math.PI) < 0.01 ? 'turned' : now}` : `${what}: ${now}`,
+    )
+    expect(seen).toEqual(effects)
     expect(play.last?.id).toBe(id)
   })
 
@@ -333,7 +397,7 @@ describe('each action', () => {
 
   it('has something behind it when it can be pressed', () => {
     const lists = ['confirm', 'dismiss', 'up', 'down', 'toLeft', 'toRight', 'previousTab', 'nextTab']
-    const known = new Set<string>([...table.map(([id]) => id), ...lists])
+    const known = new Set<string>([...[...table, ...alone].map(([id]) => id), ...lists])
     expect(actionIds.filter(id => actions[id].kind === 'press' && !known.has(id))).toEqual([])
   })
 
@@ -552,16 +616,38 @@ describe('the list of all actions', () => {
     visit(who)
     uses?.()
     const wrong = everywhere(here => {
-      const all = actionIds.filter(
-        id => actions[id].kind === 'press' && !others.test(id) && !refused(id) && works(id, here, controls.intents.can),
-      )
+      const all = actionIds.filter(id => !others.test(id) && !refused(id) && works(id, here, controls.intents.can))
+      const { using, preferences } = controls
+      const ways = preferences.only ? otherwise[preferences.now.one.moves] : []
       // By touch, the next test looks for the quick slots.
-      const without = all.filter(id => (who.computer ? !names(id, here).length : !button(id) && id !== 'slots'))
-      const list = more()
+      const byTouch = (id: ActionId) => !button(id) && id !== 'slots' && !ways.includes(id)
+      const without = all.filter(
+        // What is held is done with a stick, a finger or a key, and has a test of its own.
+        id => actions[id].kind === 'press' && (using.device === 'touch' ? byTouch(id) : !names(id, here).length),
+      )
+      // A line for what there is to do here also says to which thing.
+      const list = more().map(id => id.split(' ')[0] as ActionId)
       const missing = without.filter(id => !list.includes(id)).map(id => `no way to ${id}`)
       return [...missing, ...list.filter(id => !all.includes(id)).map(id => `${id} does nothing`)]
     })
     expect(wrong).toEqual([])
+  })
+
+  it.each<[string, Partial<Settings>, boolean[]]>([
+    ['one on the gamepad, two on the screen', { hands: 'two', half: 'right' }, [false, true]],
+    ['two on the gamepad, one on the screen', { ...single(), half: 'both' }, [true, false]],
+  ])('has what only one hand can use just while one hand plays: %s', (_, wish, [byTouch, byPad]) => {
+    visit({ wish })
+    const alone = (place: Place) => {
+      go(place)
+      const there = more().filter(id => actions[id].needs === 'alone')
+      play.sheet.close()
+      return there.length > 0
+    }
+    expect((['foot', 'driver'] as const).map(alone)).toEqual([byTouch, byTouch])
+    press()
+    expect(controls.using.device).toBe('pad')
+    expect((['foot', 'driver'] as const).map(alone)).toEqual([byPad, byPad])
   })
 
   it('leads to your quick slots by touch while your hands are empty, because there is no weapon to press', () => {
@@ -580,24 +666,35 @@ describe('the list of all actions', () => {
     expect(more()).toContain('inventory')
   })
 
+  it.each([
+    [1, []],
+    [1.5, ['boost', 'exit']],
+    [2, ['boost', 'horn']],
+  ])('has what is on the screen but too far away for the thumb of a single hand: size %d', (size, far) => {
+    visit({ size: [402, 874], wish: single('stick', { size }) })
+    go('driver')
+    const buttons = (['boost', 'exit', 'horn'] as const).filter(id => button(id))
+    const list = more()
+    expect(buttons.filter(id => list.includes(id))).toEqual(far)
+    expect([!!button('menu'), list.includes('menu')]).toEqual([true, true])
+  })
+
   it('is not needed to stop building: Done does it, and a second tap there does not open the bag', () => {
-    for (const oneThumb of [false, true]) {
-      visit({ armoury: true, wish: { oneThumb } })
-      go('build')
-      const { x, y, width, height } = $('done').getBoundingClientRect()
-      const again = (id: string) => {
-        for (const type of ['pointerdown', 'pointerup']) finger(type, x + width / 2, y + height / 2, $(id))
-        controls.frame(0.05)
-        play.frame(s)
-      }
-      again('done')
-      expect([context(), bar.on, rect('bag')]).toEqual(['foot', false, [x, y, width, height]])
-      again('bag')
-      expect(over()).toEqual([])
-      frame(500)
-      again('bag')
-      expect(over()).toEqual(['What you carry'])
+    visit({ armoury: true })
+    go('build')
+    const { x, y, width, height } = $('done').getBoundingClientRect()
+    const again = (id: string) => {
+      for (const type of ['pointerdown', 'pointerup']) finger(type, x + width / 2, y + height / 2, $(id))
+      controls.frame(0.05)
+      play.frame(s)
     }
+    again('done')
+    expect([context(), bar.on, rect('bag')]).toEqual(['foot', false, [x, y, width, height]])
+    again('bag')
+    expect(over()).toEqual([])
+    frame(500)
+    again('bag')
+    expect(over()).toEqual(['What you carry'])
   })
 
   it('goes on building until you choose something for your hands, also when that was in them before', async () => {
@@ -666,15 +763,34 @@ describe('the list of all actions', () => {
       bar.set(true)
       frame()
       all.push(more())
-      return all.map(ids => ids.filter(id => /^(menu|pieces|previous|next)/.test(id)))
+      return all.map(ids => ids.filter(id => /^(menu|slots|pieces|previous|next)/.test(id)))
     }
-    expect(top({})).toEqual([[], []])
-    expect(top({ oneThumb: true })).toEqual([
-      ['previousWeapon', 'nextWeapon', 'menu'],
-      ['pieces', 'previousPiece', 'nextPiece', 'menu'],
-    ])
+    expect(top({})).toEqual([['slots'], []])
+    // A weapon has its name there, and Next beside Fire. The piece to build has its name at the thumb.
+    expect(top(single())).toEqual([['previousWeapon', 'slots', 'menu'], ['menu']])
     line('menu').click()
     expect(over()).toEqual(['menu'])
+  })
+
+  it('has what there is to do here also for a single hand that builds, because the piece has that place', () => {
+    visit({ wish: single() })
+    expect([!!button('interact'), more().some(id => id.startsWith('interact'))]).toEqual([true, false])
+    play.sheet.close()
+    go('build')
+    expect(button('interact')).toBeUndefined()
+    more()
+    line('Enter driver seat').click()
+    expect([log, over()]).toEqual([['sit,0,0,1'], []])
+    // The PeerGate behind them is the other thing.
+    more()
+    line('Choose what to do').click()
+    expect(over()).toEqual(['What do you want to do?'])
+    // With nothing there, there is no such line.
+    play.sheet.close()
+    cars = []
+    s.objects.gates.clear()
+    frame()
+    expect(more().filter(id => /^(interact|choose)/.test(id))).toEqual([])
   })
 
   describe('on a screen so low that there is no room for the button', () => {
@@ -956,6 +1072,316 @@ describe('asking the host', () => {
   })
 })
 
+describe('a single hand at the wheel', () => {
+  /** The car goes like this for so long, in steps of the simulation. A slow phone draws every second one of them. */
+  const goes = (steps: number, speed: number, here: Partial<Ride> = {}) => {
+    s.driving!.speed = speed
+    for (let i = 0; i < steps; i += 2) {
+      controls.read(play.body, { ...field, speed, ...here })
+      told(speed, here)
+    }
+  }
+  const sets = (moves: Moves) => {
+    visit({ wish: single(moves) })
+    for (const known of [moves, `${moves} car`]) store.set(`knows-${known}`, '1')
+    go('driver')
+    tap(button(moves === 'arrows' ? 'gas' : 'go')!.id)
+  }
+
+  it('stops the car first when you want to get out, and you are out as soon as it stands', () => {
+    sets('stick')
+    goes(20, 9)
+    tap('exit')
+    expect([log, $('exit').hasAttribute('data-lit'), told(9)[1]]).toEqual([[], true, -1])
+    goes(20, 1.2)
+    expect(log).toEqual([])
+    goes(2, 0.6)
+    expect(log).toEqual(['out,0,1'])
+    goes(20, 0)
+    expect(log).toHaveLength(1)
+  })
+
+  it('stays in the car when you press that again', () => {
+    sets('stick')
+    goes(20, 9)
+    tap('exit')
+    goes(40, 5)
+    tap('exit')
+    goes(40, 0)
+    expect([log, $('exit').hasAttribute('data-lit')]).toEqual([[], false])
+  })
+
+  /** The same with a controller in the right hand. Its trigger is Go. */
+  const plugs = () => {
+    visit({ wish: { half: 'right' } })
+    press()
+    for (const known of ['half', 'half car']) store.set(`knows-${known}`, '1')
+    go('driver')
+    press(7)
+  }
+  const starts = (by: Moves | 'controller') => (by === 'controller' ? plugs() : sets(by))
+  /** What they press to drive back. */
+  const backs = (by: Moves | 'controller') => {
+    if (by === 'controller') return controls.alone.cruise.back()
+    if (by !== 'arrows') return tap(button('reverse')!.id)
+    // The lower one first ends what the upper one has begun.
+    for (let i = 0; i < 2; i++) {
+      tap(button('brake')!.id)
+      frame(600)
+    }
+  }
+
+  /** A house, and a red light behind which others wait. */
+  const house = { far: () => 0 }
+  const queue = { far: (_f: object, _w: object, _m: number, stays?: boolean) => (stays ? Number.POSITIVE_INFINITY : 0) }
+  /** At the end of a street, on the right-hand lane. There are three of them, and the city ends beside the outer ones. */
+  const end = (x: number) => ({ city: { blocks: 2, block: 62, road: 14 }, x: x + 2.38, z: -69, heading: 0 })
+  /** On the way north in a street, in one of its lanes. Something stands there, or somebody comes the other way. */
+  const street = (right: number, stands: boolean): Partial<Ride> => ({
+    ...{ city: { blocks: 7, block: 62, road: 14 }, x: 38 + right, z: 10, heading: 0 },
+    far: (_f: object, _w: object, _m: number, stays?: boolean) => (stands || !stays ? 1.5 : Number.POSITIVE_INFINITY),
+  })
+  const [own, other] = [2.38, -2.38]
+  const back = {
+    stick: 'Pull the stick back, or press Back. Then',
+    controller: 'Pull the stick back, then',
+    arrows: 'Press the lower arrow to drive back, then',
+    tap: 'Press Back for a few seconds, then',
+  }
+  const away = {
+    stick: `${back.stick} push it up and to one side.`,
+    controller: `${back.controller} push it up and to one side.`,
+    arrows: `${back.arrows} press the upper one and steer to one side.`,
+    tap: `${back.tap} tap to one side.`,
+  }
+  /** In a street one push or press is enough. */
+  const push = 'Push the stick to one side, and the car goes past it there.'
+  const once = {
+    stick: push,
+    controller: push,
+    arrows: 'Press an arrow to the side, and the car goes past it there.',
+    tap: 'Tap to the left or right of it, and the car goes past it there.',
+  }
+  const comes = 'Somebody comes towards you in this lane. '
+  const waits = 'Something is in the way. The car goes on by itself as soon as it can.'
+  const ways = ['stick', 'arrows', 'tap', 'controller'] as const
+  type Stop = [(typeof ways)[number], string, Partial<Ride>, string]
+  it.each<Stop>([
+    ...ways.map((by): Stop => [by, 'a house', house, `Something is in the way. ${away[by]}`]),
+    ...ways.map((by): Stop => [by, 'a red light', queue, waits]),
+    ['stick', 'the last crossing', end(0), 'The street ends here. Steer to the left or right.'],
+    ['controller', 'the last crossing', end(0), 'The street ends here. Steer to the left or right.'],
+    ['arrows', 'the last crossing', end(0), 'The street ends here. Press an arrow to the left or right.'],
+    ['tap', 'the last crossing', end(0), 'The street ends here. Tap to the left or right.'],
+    ['stick', 'the corner on the right', end(76), 'The street ends here. Steer to the left.'],
+    ['arrows', 'the corner on the left', end(-76), 'The street ends here. Press an arrow to the right.'],
+    ...ways.map((by): Stop => [by, 'a car in the lane', street(own, true), `Something is in the way. ${once[by]}`]),
+    ['arrows', 'a red light in the lane', street(own, false), waits],
+    [
+      'stick',
+      'somebody nose to nose',
+      street(other, false),
+      `${comes}Press Back to return to your own, then push the stick up.`,
+    ],
+    [
+      'controller',
+      'somebody nose to nose',
+      street(other, false),
+      `${comes}Pull the stick back to return to your own, then push it up.`,
+    ],
+    [
+      'arrows',
+      'somebody nose to nose',
+      street(other, false),
+      `${comes}Press the lower arrow to return to your own, then the upper one.`,
+    ],
+    ['tap', 'somebody nose to nose', street(other, false), `${comes}Press Back to return to your own, then press Go.`],
+    ['arrows', 'a parked car on that side', street(other, true), `Something is in the way. ${once.arrows}`],
+  ])('hears why the car does not go on, and what to do about it: %s, %s', (by, _, here, words) => {
+    starts(by)
+    goes(88, 0, here)
+    expect(hint()).toBe('')
+    goes(6, 0, here)
+    expect(hint()).toBe(words)
+    // Four lines on the smallest phone.
+    expect(words.length).toBeLessThan(112)
+  })
+  it.each(ways)('hears that the car has run against something that nobody saw coming: %s', by => {
+    starts(by)
+    goes(88, 0)
+    expect(hint()).toBe('')
+    goes(8, 0)
+    expect(hint()).toBe(`The car cannot go on here. ${away[by]}`)
+  })
+
+  it('hears that also where the street ends, as long as the car has not got as far as that', () => {
+    sets('arrows')
+    // It would wait three metres farther on.
+    goes(96, 0, { ...end(0), z: -65 })
+    expect(controls.alone.lane.ends).toBe(true)
+    expect(hint()).toBe(`The car cannot go on here. ${away.arrows}`)
+  })
+
+  it.each(ways)('hears that the Realm ends there, because nobody can see that: %s', by => {
+    const words = `The Realm ends here. ${away[by]}`
+    // With help the car stops before it, and without it only runs against that.
+    for (const here of [house, {}]) {
+      starts(by)
+      s.driving!.heading = 0
+      s.position.set(0, 0.9, -446)
+      goes(88, 0, here)
+      expect(hint()).toBe('')
+      goes(8, 0, here)
+      expect(hint()).toBe(words)
+    }
+  })
+
+  it.each([
+    ['stick', 'Steer to one side as the car goes on and back, or get out.'],
+    ['tap', 'Tap beside what is in the way, or press Get out.'],
+  ] as const)('hears that there is no room before the car nor behind it: %s', (by, words) => {
+    starts(by)
+    goes(20, 0)
+    controls.alone.tight = true
+    goes(88, 0)
+    expect(hint()).toBe(`There is hardly any room here. ${words}`)
+  })
+
+  it.each([
+    ['stick', 'Push the stick up.'],
+    ['controller', 'Push the stick up.'],
+    ['arrows', 'Press the upper arrow.'],
+    ['tap', 'Tap the way ahead.'],
+  ] as const)('hears on the way back that something is behind the car: %s', (by, what) => {
+    for (const here of [house, {}]) {
+      starts(by)
+      goes(20, 0)
+      backs(by)
+      goes(88, 0, here)
+      expect(hint()).toBe('')
+      goes(8, 0, here)
+      expect(hint()).toBe(`Something is behind the car. ${what}`)
+    }
+  })
+
+  it.each([0, 1])('hears that also when the pictures come at an odd step, and each time that it stops: %i', odd => {
+    sets('stick')
+    const wonders = () => {
+      for (let i = 0; i < odd; i++) controls.read(play.body, { ...field, ...house })
+      goes(96, 0, house)
+      return hint()
+    }
+    expect(wonders()).toMatch(/^Something is in the way/)
+    vi.advanceTimersByTime(8000)
+    // It gets on, and stands again.
+    goes(10, 5)
+    expect(hint()).toBe('')
+    expect(wonders()).toMatch(/^Something is in the way/)
+  })
+
+  it('hears it again after a minute while the car stands there, and something else at once', () => {
+    sets('stick')
+    /** For how many tenths of a second one can read it. */
+    const reads = (seconds: number, here: Partial<Ride>) =>
+      Array.from({ length: seconds * 10 }, () => [goes(2, 0, here), hint()][1]).filter(Boolean)
+    expect(new Set(reads(20, house))).toEqual(new Set([`Something is in the way. ${away.stick}`]))
+    expect(reads(38, house)).toEqual([])
+    expect(reads(10, house).length).toBeGreaterThan(30)
+    expect(reads(3, end(0))).toContain('The street ends here. Steer to the left or right.')
+  })
+
+  it('hears once that the car goes on by itself, and later what to do if it has not done so', () => {
+    sets('stick')
+    goes(94, 0, queue)
+    expect(hint()).toBe(waits)
+    vi.advanceTimersByTime(7000)
+    // The next red light, and the one after that.
+    for (let i = 0; i < 2; i++) {
+      goes(20, 8)
+      goes(600, 0, queue)
+      expect(hint()).toBe('')
+    }
+    goes(610, 0, queue)
+    expect(hint()).toBe(`Something is in the way. ${away.stick}`)
+  })
+
+  it.each([
+    ['the city ends beside the street', () => (controls.alone.guide.nowhere = true), 'No street leads there'],
+    [
+      'there is no room on that side of what is in the way',
+      () => (controls.alone.shut = 'side'),
+      'There is no room to get past it on that side',
+    ],
+  ])('hears once for each time that they want to go there: %s', (_, wants, words) => {
+    sets('tap')
+    const { alone } = controls
+    for (let i = 0; i < 2; i++) {
+      wants()
+      goes(2, 9)
+      expect([hint(), alone.guide.nowhere, alone.shut]).toEqual([words, false, undefined])
+      frame(5000)
+      goes(2, 9)
+      expect(hint()).toBe('')
+    }
+  })
+
+  /** They want to get past what stands there, on the left. */
+  const wants = (here: Partial<Ride>) =>
+    controls.alone.tap({ x: 0, y: 0, z: 0, far: true }, -0.3, { ...field, ...here })
+
+  it.each([
+    ['stick', 'Choose Turn round under Actions.'],
+    ['controller', 'Choose Turn round under More actions.'],
+    ['arrows', 'Choose Turn round under Actions.'],
+    ['tap', 'Choose Turn round under Actions.'],
+  ] as const)('hears that the whole street is closed, and is not told to press once more there: %s', (by, what) => {
+    const closed = street(own, true)
+    starts(by)
+    goes(96, 0, closed)
+    expect(hint()).toBe(`Something is in the way. ${once[by]}`)
+    wants(closed)
+    const heard = Array.from({ length: 700 }, () => [goes(2, 0, closed), hint()][1]).filter(Boolean)
+    expect(new Set(heard)).toEqual(new Set([`There is no room to get past it. ${what}`]))
+    // Once at once, and once more after a minute.
+    expect(heard.length).toBeGreaterThan(80)
+    expect(heard.length).toBeLessThan(160)
+  })
+
+  it('hears nothing about driving back while the car only lets others drive past, however long that takes', () => {
+    const here = {
+      ...street(own, true),
+      // It stands in the lane, and others come towards them in the one beside it.
+      far({ x }: { x: number }, way: { z: number }, _: number, stays?: boolean) {
+        if (way.z > 0) return Number.POSITIVE_INFINITY
+        return x > 39 ? 5.9 : x < 37 && !stays ? 20 : Number.POSITIVE_INFINITY
+      },
+    }
+    sets('tap')
+    goes(96, 0, here)
+    wants(here)
+    expect(controls.alone.lane.round?.side).toBe(-1)
+    frame(8000)
+    const heard = Array.from({ length: 700 }, () => [goes(2, 0, here), hint()][1]).filter(Boolean)
+    expect(controls.alone.lane.yields).toBeGreaterThan(0)
+    expect(new Set(heard)).toEqual(new Set([waits]))
+  })
+
+  it('reads at the top where the car is about to go, on both sides of something as well', () => {
+    sets('arrows')
+    const { alone } = controls
+    const top = () => [frame(), $('state').textContent][1]
+    expect(top()).toBe('')
+    alone.aside = -1
+    expect(top()).toBe('Going past it on the left')
+    alone.aside = 0
+    alone.lane.round = { side: 1, line: 5 }
+    expect(top()).toBe('Going past it on the right')
+    alone.lane.round = undefined
+    alone.guide.turning = { side: 1, way: { x: 0, z: -1 }, middle: { x: 38, z: -38 } }
+    expect(top()).toBe('Turning right at the next crossing')
+  })
+})
+
 describe('the first lesson', () => {
   const thumbs = (walks: string, looks: string) => `Your ${walks} thumb walks, your ${looks} thumb looks around`
   const byKeys = 'W A S D to walk, Space to jump, E to do what a button says, Esc for menu and help'
@@ -993,13 +1419,119 @@ describe('the first lesson', () => {
     expect(read()).toBe('')
   })
 
-  it('is about the gamepad also at a phone, and about one thumb for whoever plays with one', () => {
-    visit({ first: true, wish: { oneThumb: true } })
-    expect(read()).toMatch(/^Your thumb walks .* "Walk on"/)
+  it('is about the gamepad also at a phone', () => {
+    visit({ first: true })
+    expect(read()).toContain(thumbs('left', 'right'))
     frame(10_000)
     press()
     frame(400)
     expect(hint()).toContain('Left stick to walk, right stick to look around')
+  })
+
+  it.each<[Moves, RegExp, RegExp]>([
+    ['stick', /^Push the stick up to walk, to the side to turn\./, /^Press Go\. The car drives on by itself/],
+    ['arrows', /^The upper arrow walks/, /^The upper arrow sets off, .* The lower one stops\.$/],
+    ['tap', /^Tap the ground, and you walk there\./, /^Tap the ground, and the car drives there\./],
+  ])(
+    'is about one hand for whoever plays with one, and about a car once they sit in one: %s',
+    (moves, walks, drives) => {
+      visit({ first: true, wish: single(moves) })
+      expect(read()).toMatch(walks)
+      frame(10_000)
+      expect(hint()).toBe('')
+      ride(0)
+      frame(1400)
+      expect(hint()).toMatch(drives)
+      frame(10_000)
+      // Once each.
+      ride()
+      frame(2000)
+      ride(0)
+      frame(2000)
+      expect(hint()).toBe('')
+    },
+  )
+
+  it.each<[Moves, RegExp]>([
+    [
+      'tap',
+      /^Press Go\. A tap on the left or right makes the car turn that way at the next crossing, one in the middle goes straight on\./,
+    ],
+    ['arrows', /The lower one stops\. An arrow to the side makes the car turn that way at the next crossing\.$/],
+  ])('is about the streets for whoever drives in a city: %s', (moves, words) => {
+    visit({ first: true, wish: single(moves) })
+    Object.assign(s.realm, { city: { blocks: 7, block: 62, road: 14 } })
+    ride(0)
+    frame(1400)
+    expect(hint()).toMatch(words)
+  })
+
+  it.each<[Moves, string]>([
+    ['stick', 'The car drives on by itself, '],
+    ['tap', 'A tap on the left or right '],
+  ])('does not send anybody to Go whose car goes already: %s', (moves, words) => {
+    visit({ first: true, wish: single(moves) })
+    Object.assign(s.realm, { city: { blocks: 7, block: 62, road: 14 } })
+    ride(0)
+    controls.alone.cruise.go()
+    frame(1400)
+    expect(hint().startsWith(words)).toBe(true)
+  })
+
+  it('promises whoever wants no help, or no speed that stays, nothing of that', () => {
+    const says = (wish: Partial<Settings>) => {
+      visit({ first: true, wish })
+      Object.assign(s.realm, { city: { blocks: 7, block: 62, road: 14 } })
+      ride(0)
+      frame(1400)
+      return hint()
+    }
+    expect(says(single('arrows', { helps: false }))).toMatch(/The lower one stops\.$/)
+    expect(says(single('stick', { keeps: false }))).toBe(
+      'Push the stick up to drive, to the side to steer. The car rolls out when you let go.',
+    )
+  })
+
+  it.each([
+    ['right', 'RT', 'Y', 'RT', 'RB'],
+    ['left', 'LT', 'D-pad Up', 'LT', 'LB'],
+  ] as const)('names the buttons that the %s hand reaches on a gamepad', (half, on, more, go, brake) => {
+    visit({ first: true, wish: { half } })
+    press()
+    frame(1400)
+    const list = `${more} has everything else, and there ${on} chooses`
+    expect(hint()).toBe(`Stick up to walk, to the side to turn. ${on} walks on by itself. ${list}.`)
+    frame(10_000)
+    ride(0)
+    frame(1400)
+    expect(hint()).toBe(`${go} sets off. The car drives on by itself, and the stick only steers. ${brake} brakes.`)
+  })
+
+  it('is that the screen goes dark on a phone with a controller, once and as long as only a tap can change that', () => {
+    visit()
+    let needs = false
+    play.needsTap = () => needs
+    const read = () => {
+      frame(500)
+      return hint()
+    }
+    press()
+    expect(read()).toBe('')
+    needs = true
+    // Whoever plays with their thumbs has touched it.
+    touchGlass()
+    expect(read()).toBe('')
+    press()
+    frame()
+    expect(read()).toBe('Tap the screen once. Then it stays on while you play with the controller.')
+    frame(10_000)
+    expect(read()).toBe('')
+    // A computer keeps its screen on by itself, or not, as its owner wants it.
+    visit({ computer: true })
+    play.needsTap = () => true
+    press()
+    frame()
+    expect(read()).toBe('')
   })
 
   it('comes after the news that the browser does not know their gamepad, and both can be read in peace', () => {
@@ -1008,7 +1540,7 @@ describe('the first lesson', () => {
     // Every tenth of a second, what they read. A word that is gone after a moment helps nobody.
     const all = Array.from({ length: 250 }, () => [frame(), hint()][1])
     const read = [...new Set(all.filter(Boolean))]
-    expect(read).toEqual([expect.stringContaining('does not know this gamepad'), expect.stringContaining(byKeys)])
+    expect(read).toEqual([expect.stringContaining('does not know this controller'), expect.stringContaining(byKeys)])
     // Nine seconds for each, and the second does not come before the first has gone.
     for (const text of read) expect(all.filter(t => t === text).length).toBeGreaterThanOrEqual(89)
   })
@@ -1044,7 +1576,7 @@ describe('the first lesson', () => {
     ride(0)
     press(3, { id: 'Twin USB Joystick', mapping: '' })
     frame(400)
-    expect(hint()).toContain('does not know this gamepad')
+    expect(hint()).toContain('does not know this controller')
   })
 
   it('waits for them while the start page covers the game', () => {
@@ -1165,11 +1697,67 @@ describe('what the game says', () => {
     expect(hint()).toBe('')
     home.resume()
     frame(1000)
-    expect(hint()).toMatch(/does not know this gamepad.*Settings and help, Gamepad/)
+    expect(hint()).toMatch(/does not know this controller.*Settings and help, Controller/)
     frame(9000)
     more()
     type('Escape')
     expect(hint()).toBe('')
+  })
+})
+
+it.each([true, false])(
+  'the game says that the controller is gone, for as long as it takes to read that (first time: %s)',
+  first => {
+    visit({ first })
+    press(3)
+    expect(controls.using.device).toBe('pad')
+    hold()
+    frame()
+    expect(hint()).toMatch(/^The controller is gone.*Turn it on, then press any of its buttons twice\.$/)
+    frame(8000)
+    expect(hint()).toMatch(/^The controller is gone/)
+    frame(3000)
+    expect(hint()).not.toMatch(/controller is gone/)
+    // On the start page it stands there anyway.
+    press(3)
+    travel.session = undefined
+    hold()
+    frame()
+    expect(hint()).not.toMatch(/controller is gone/)
+  },
+)
+
+describe('the words about a controller that is gone', () => {
+  const words = /^The controller is gone/
+  const note = () => $('sheet').querySelector('.note')!.textContent
+  const gone = () => {
+    hold()
+    frame()
+  }
+  beforeEach(() => {
+    visit({ first: false })
+    press(3)
+  })
+
+  it('stand in the list that lies over the game', () => {
+    more()
+    gone()
+    expect([note(), hint()]).toEqual([expect.stringMatching(words), ''])
+  })
+
+  it.each([false, true])('go as soon as one is used again (in a list: %s)', list => {
+    if (list) more()
+    gone()
+    expect(list ? note() : hint()).toMatch(words)
+    press(1)
+    expect([note(), hint()]).toEqual(['', ''])
+  })
+
+  it('leave alone what has been said since', () => {
+    gone()
+    play.interact.tell('Locked', 5000)
+    press(1)
+    expect(hint()).toBe('Locked')
   })
 })
 
@@ -1227,13 +1815,55 @@ describe('what counts at the moment', () => {
     expect(over()).toEqual(then)
   })
 
-  it('brings the buttons for thumbs with a touch, and takes them away again with a key', () => {
-    const seen = [() => {}, touchGlass, press, () => type('KeyV')].map(uses => {
+  it('brings the buttons for thumbs with a touch, and takes them away again with a key or a gamepad', () => {
+    const seen = [() => {}, touchGlass, press, touchGlass, () => type('KeyV')].map(uses => {
       uses()
       frame()
       return !!button('jump')
     })
-    expect(seen).toEqual([false, true, true, false])
+    expect(seen).toEqual([false, true, false, true, false])
+  })
+
+  it.each([
+    ['both hands', 'both', { interact: 'X', choose: 'D-pad Up', seat: 'D-pad Up' }],
+    ['the right hand', 'right', { interact: 'X' }],
+    ['the left hand', 'left', { interact: 'D-pad Left' }],
+  ] as const)('names nothing over the game that a gamepad in %s has no button for', (_, half, all) => {
+    visit({ wish: { half } })
+    press()
+    const seen = () =>
+      buttons().flatMap(b => {
+        const id = b.dataset.do as ActionId
+        return ['interact', 'choose', 'seat'].includes(id) ? [[id, says(b, 'kbd')]] : []
+      })
+    const afoot = seen()
+    ride(0)
+    expect(Object.fromEntries([...afoot, ...seen()])).toEqual(all)
+  })
+
+  it('takes the buttons for a mouse off a phone as well while a gamepad is used, but not off a computer', () => {
+    const bare = (...uses: (() => unknown)[]) =>
+      uses.map(use => {
+        use()
+        frame()
+        return $('hud').classList.contains('bare')
+      })
+    expect(bare(touchGlass, press)).toEqual([false, false])
+    visit({ armoury: true })
+    expect(bare(() => {}, press, touchGlass, press)).toEqual([false, true, false, true])
+  })
+
+  it('brings them also when it was a list that somebody touched, and nothing lies on the picture before', () => {
+    visit({ armoury: true })
+    press()
+    more()
+    frame()
+    expect(controls.using.device).toBe('pad')
+    const close = $('sheet').querySelector('header button')!
+    finger('pointerdown', 300, 300, close)
+    ;(close as HTMLButtonElement).click()
+    frame()
+    expect([over(), controls.using.device, !!button('jump')]).toEqual([[], 'touch', true])
   })
 
   it.each<[string, () => unknown]>([

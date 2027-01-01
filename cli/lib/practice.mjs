@@ -1,7 +1,8 @@
 /**
- * The place where the controls are tried, by the browser tests and by people: a practice ground with a marked floor, a
- * PeerGate, a low ceiling and cars, one of them shut in. With it come copies of all other Realms, because what people
- * build is saved, and here nobody wants to keep it.
+ * The places where the controls are tried, by the browser tests and by people: a practice ground with a marked floor, a
+ * PeerGate, a low ceiling and cars, one of them shut in, and a street where nobody else drives and three things stand in
+ * the way. With them come copies of all other Realms, because what people build is saved, and here nobody wants to keep
+ * it.
  */
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

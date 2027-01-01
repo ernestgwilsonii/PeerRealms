@@ -6,6 +6,7 @@ import { afterEach, beforeEach, vi } from 'vitest'
 import type { Situation } from '../../../web/src/input/context.ts'
 import { Controls } from '../../../web/src/input/controls.ts'
 import type { Slot } from '../../../web/src/input/layout.ts'
+import type { Ride } from '../../../web/src/input/ride.ts'
 import type { Settings } from '../../../web/src/input/settings.ts'
 import type { Body } from '../../../web/src/input/stance.ts'
 
@@ -102,10 +103,21 @@ export function frame(dt = 1 / 60) {
   vi.advanceTimersByTime(dt * 1000)
   controls.frame(dt)
 }
-/** What the simulation is told in its next step. */
-export const step = (body = ground, speed?: number) => {
+/** An open field, with nothing in the way of a car. */
+export const field: Ride = {
+  x: 0,
+  y: 0,
+  z: 0,
+  heading: 0,
+  pitch: 0,
+  roll: 0,
+  speed: 0,
+  far: () => Number.POSITIVE_INFINITY,
+}
+/** What the simulation is told in its next step. In a car, `here` is its speed, or everything about it. */
+export const step = (body = ground, here: number | Partial<Ride> = 0) => {
   frame()
-  return controls.read(body, speed)
+  return controls.read(body, { ...field, ...(typeof here === 'number' ? { speed: here } : here) })
 }
 export const key = (type: 'keydown' | 'keyup', code: string, more: KeyboardEventInit = {}) =>
   document.body.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true, ...more }))

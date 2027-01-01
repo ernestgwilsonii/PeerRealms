@@ -2,7 +2,8 @@
 import QRCode from 'qrcode'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ask, howMany, invite, sure } from '../../../web/src/app/dialogs.ts'
-import { $ } from '../../../web/src/app/dom.ts'
+import { $, el } from '../../../web/src/app/dom.ts'
+import { guard, REST, tooEarly } from '../../../web/src/app/pages.ts'
 import type { Travel } from '../../../web/src/app/travel.ts'
 import type { Controls } from '../../../web/src/input/controls.ts'
 import { defaultNetwork } from '../../../web/src/net/p2p.ts'
@@ -411,5 +412,177 @@ describe('how many of a pile', () => {
       await leave()
       expect(await answer).toBeUndefined()
     }
+  })
+})
+
+describe('for one thumb', () => {
+  const server = { session: { address: GARDEN, realm: { name: 'Garden' } }, network: defaultNetwork } as Travel
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(any-pointer: coarse)' }))
+    document.body.classList.add('one-hand')
+  })
+  afterEach(() => {
+    document.body.classList.remove('one-hand')
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  const button = (text: string) => [...dialog().querySelectorAll('button')].find(b => b.textContent === text)!
+  /** As a finger does it. A key or a gamepad would not have counted the taps. */
+  const tap = (e: HTMLElement) =>
+    e.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+
+  test('nothing hears a second tap by accident: no question that has just come, and nothing that was below it', async () => {
+    vi.useFakeTimers()
+    const below = el('dialog')
+    const heard = vi.fn()
+    const close = el('button', 'Close', { onclick: heard })
+    below.append(close)
+    document.body.append(below)
+    guard(below)
+    // The window is always the same one.
+    for (let i = 0; i < 2; i++) {
+      const answered = vi.fn()
+      const answer = sure('Reset?', 'Reset', controls).then(answered)
+      vi.advanceTimersByTime(REST - 1)
+      tap(button('Reset'))
+      expect(dialog().open).toBe(true)
+      vi.advanceTimersByTime(1)
+      tap(button('Reset'))
+      await answer
+      expect(answered.mock.calls).toEqual([[true]])
+      tap(close)
+      expect(heard).toHaveBeenCalledTimes(i)
+      vi.advanceTimersByTime(REST)
+      tap(close)
+      expect(heard).toHaveBeenCalledTimes(i + 1)
+    }
+  })
+
+  test('a number is not sent by such a tap either', async () => {
+    vi.useFakeTimers()
+    const answered = vi.fn()
+    void howMany('How many?', 5, 'Drop', controls).then(answered)
+    tap(button('Drop'))
+    await vi.advanceTimersByTimeAsync(REST)
+    expect([dialog().open, answered.mock.calls]).toEqual([true, []])
+    tap(button('Drop'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answered.mock.calls).toEqual([[5]])
+  })
+
+  test('the buttons of an invitation stay where they are, and what is above them goes on by pages', async () => {
+    await moveTo('https://peerrealms.example/')
+    void invite(server, controls)
+    await soon(() => expect(dialog().open).toBe(true))
+    const [title, body, buttons, ...more] = dialog().children
+    expect([title.tagName, body.className, buttons.className, more]).toEqual(['H2', 'body', 'stack', []])
+    expect([...body.children].map(e => e.tagName)).toEqual(['P', 'IMG', 'CODE'])
+    expect([...buttons.children].map(e => e.textContent)).toEqual(['Copy link', 'More', 'Close'])
+    // Everything fits, as nothing has a size here.
+    expect(button('More').hidden).toBe(true)
+    // Browsers would give it to the part that scrolls.
+    expect(button('Copy link').autofocus).toBe(true)
+  })
+
+  test('with two hands the invitation is as it was', async () => {
+    document.body.classList.remove('one-hand')
+    await moveTo('https://peerrealms.example/')
+    void invite(server, controls)
+    await soon(() => expect(dialog().open).toBe(true))
+    expect([...dialog().children].map(e => e.tagName)).toEqual(['H2', 'P', 'IMG', 'CODE', 'DIV'])
+    expect(button('More')).toBeUndefined()
+  })
+
+  test('one can press + several times after typing a number, and the window does not jump away in between', () => {
+    vi.useFakeTimers()
+    void howMany('How many?', 50, 'Drop', controls)
+    const form = dialog().querySelector('form')!
+    const count = form.querySelector('input')!
+    const more = button('+')
+    const down = () => more.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, detail: 1 }))
+    vi.advanceTimersByTime(REST)
+    count.focus()
+    count.value = '10'
+    for (let i = 0; i < 4; i++) {
+      down()
+      if (!i) count.blur()
+      vi.advanceTimersByTime(80)
+      more.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+      tap(more)
+      vi.advanceTimersByTime(200)
+      expect(form.classList).toContain('writes')
+    }
+    expect(count.value).toBe('14')
+    vi.advanceTimersByTime(100)
+    expect([form.classList.contains('writes'), tooEarly()]).toEqual([false, true])
+    vi.advanceTimersByTime(REST)
+    down()
+    tap(more)
+    expect(count.value).toBe('15')
+  })
+
+  describe('while they write', () => {
+    let form: HTMLFormElement
+    let name: HTMLInputElement
+    let to: HTMLInputElement
+    /** The style sheet has the window at the top then, clear of the keyboard of a phone. */
+    const isUp = () => form.classList.contains('writes')
+    beforeEach(() => {
+      vi.useFakeTimers()
+      void ask('peergate', [], controls)
+      form = dialog().querySelector('form')!
+      ;[name, to] = form.querySelectorAll('input')
+    })
+
+    test('the window is up, and stays there from one field to the next', () => {
+      expect(isUp()).toBe(false)
+      for (const field of [name, to, name]) {
+        field.focus()
+        vi.advanceTimersByTime(5000)
+        expect(isUp()).toBe(true)
+      }
+    })
+
+    // Android gives the focus to a button that is tapped, and Safari to nothing.
+    test.each([
+      ['a button gets the focus', () => button('Place it').focus()],
+      ['nothing gets the focus', () => name.blur()],
+    ])('it comes back to the thumb when that is over, but not under the press: %s', (_, leave) => {
+      name.focus()
+      leave()
+      vi.advanceTimersByTime(299)
+      expect(isUp()).toBe(true)
+      vi.advanceTimersByTime(1)
+      expect(isUp()).toBe(false)
+      // The thumb still aims at where something was.
+      tap(button('Cancel'))
+      expect(dialog().open).toBe(true)
+      vi.advanceTimersByTime(REST)
+      tap(button('Cancel'))
+      expect(dialog().open).toBe(false)
+    })
+
+    test('nothing waits for a window that has closed meanwhile', () => {
+      name.focus()
+      name.blur()
+      dialog().close()
+      vi.advanceTimersByTime(REST)
+      expect(tooEarly()).toBe(false)
+    })
+  })
+
+  /** What has the focus at first, if not just what comes first. */
+  const wanted = () => [...dialog().querySelectorAll('button')].filter(b => b.autofocus).map(b => b.textContent)
+
+  // Not every phone shows its keyboard for a field that has the focus without a tap. Up there it would be out of reach.
+  test.each(['sign', 'peergate'])('a question is where the thumb is until a field is tapped: %s', kind => {
+    void ask(kind, [], controls)
+    expect(wanted()).toEqual(['Cancel'])
+  })
+
+  test('with two hands they can type at once', () => {
+    document.body.classList.remove('one-hand')
+    void ask('sign', [], controls)
+    expect(wanted()).toEqual([])
   })
 })

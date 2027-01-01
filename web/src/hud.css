@@ -119,8 +119,8 @@
   --ticks: hidden;
   --sign: none;
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: var(--middle-x, 50%);
+  top: var(--middle-y, 50%);
   width: 6px;
   height: 6px;
   margin: -3px;
@@ -182,14 +182,14 @@
 /* Below it, what you look at and what is special about you. */
 #middle {
   position: absolute;
-  left: 50%;
-  top: calc(50% + 14px);
+  left: var(--middle-x, 50%);
+  top: calc(var(--middle-y, 50%) + 14px);
   transform: translateX(-50%);
   display: grid;
   justify-items: center;
   gap: 0.25rem;
   width: max-content;
-  max-width: min(60vw, 320px);
+  max-width: min(60vw, 320px, var(--middle-w, 320px));
   text-align: center;
   font-size: 0.86rem;
   font-weight: 600;
@@ -476,12 +476,9 @@
 #hud.touch #log {
   font-size: 0.84rem;
 }
-/* What it covers can still be pressed. With one thumb the buttons come up to the middle, so it goes above them. */
+/* What it covers can still be pressed. */
 #hud.touch #hint {
   z-index: 1;
-}
-#hud.one-thumb #hint {
-  top: calc(max(8px, env(safe-area-inset-top)) + 8rem);
 }
 #hud.touch .edge {
   display: block;
@@ -495,10 +492,35 @@
 }
 [data-slot] {
   --round: 14px;
+  --letters: calc(13px * var(--larger, 1));
+}
+[data-slot="menu"] {
   --letters: 13px;
 }
 :is([data-slot="jump"], [data-slot="duck"], [data-slot="main"], [data-slot="stick"]) {
   --round: 50%;
+}
+/* The arrows of a single hand are triangles, as long as there is no word on them, such as Stop. */
+[data-slot="toRight"] {
+  --way: 90deg;
+}
+[data-slot="behind"] {
+  --way: 180deg;
+}
+[data-slot="toLeft"] {
+  --way: 270deg;
+}
+:is([data-slot="ahead"], [data-slot="behind"], [data-slot="toLeft"], [data-slot="toRight"]):not(
+  :has(> span:not([hidden]))
+)::before {
+  content: "";
+  display: block;
+  width: 42%;
+  aspect-ratio: 1;
+  margin: auto;
+  background: currentColor;
+  clip-path: polygon(50% 10%, 98% 90%, 2% 90%);
+  transform: rotate(var(--way, 0deg));
 }
 :is([data-slot="previous"], [data-slot="next"]) {
   --letters: 24px;
@@ -541,8 +563,26 @@
   outline: 4px solid #ffffffc0;
   outline-offset: 2px;
 }
+/*
+ * With one hand, where there is room for three lines: see wordsFor in input/layout.ts. It may lie on the crosshair. When
+ * it says more than that, its foot stays on the screen.
+ */
+#hud.alone #hint {
+  background: #10131cf0;
+  left: calc(var(--words-x) + var(--words-w) / 2);
+  top: var(--words-y);
+  max-width: var(--words-w);
+  translate: 0 min(0px, calc(var(--screen) - env(safe-area-inset-bottom) - 6px - var(--words-y) - 100%));
+}
+/* A small page has room for that many words only in smaller letters. */
+@media (max-width: 375px), (max-height: 240px) {
+  #hud.alone #hint {
+    font-size: 0.86rem;
+    line-height: 1.3;
+  }
+}
 /* The keyboard of a phone covers the lower half, so there you write at the top. Until then there is no field. */
-#hud.touch #chat.open {
+#hud:is(.touch, .bare) #chat.open {
   display: block;
   left: max(14px, env(safe-area-inset-left));
   right: max(14px, env(safe-area-inset-right));
@@ -550,12 +590,44 @@
   top: calc(max(8px, env(safe-area-inset-top)) + 4px);
   width: auto;
 }
-#hud.touch #chat.open input {
+#hud:is(.touch, .bare) #chat.open input {
   background: #10131cf0;
   border-color: #ffffff66;
 }
-#hud.touch:has(#chat.open) :is(#where, #pads, #stick) {
+#hud:is(.touch, .bare):has(#chat.open) :is(#where, #pads, #stick) {
   visibility: hidden;
+}
+
+/* A phone with a gamepad. The buttons for a mouse go, so there is more to see. A touch brings those for thumbs back. */
+#hud.bare :is(#actions, #tools, #chat:not(.open)) {
+  display: none;
+}
+#hud.bare #palette {
+  pointer-events: none;
+}
+#hud.bare #pads {
+  bottom: var(--foot);
+}
+#hud.bare.building #pads {
+  bottom: calc(var(--foot) + 5.4rem);
+}
+#hud.bare.building #log {
+  margin-bottom: 9rem;
+}
+@media (max-height: 480px) {
+  #hud.bare #map {
+    top: max(0.8rem, env(safe-area-inset-top));
+    right: max(0.9rem, env(safe-area-inset-right));
+  }
+}
+/* Held upright, the names of the buttons need two lines. */
+@media (max-width: 700px) {
+  #hud.bare #log {
+    margin-bottom: 6.4rem;
+  }
+  #hud.bare.building #log {
+    margin-bottom: 11.8rem;
+  }
 }
 
 .contrast #hud.touch :is(#pads, #stick) {

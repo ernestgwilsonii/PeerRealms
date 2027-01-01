@@ -327,3 +327,71 @@ describe('the sights', () => {
     expect(trigger.aims).toBe(true)
   })
 })
+
+describe('a trigger that one press holds', () => {
+  /** Somebody who cannot hold a button and do something else at the same time. */
+  function tapper() {
+    const trigger = new Trigger()
+    const edge = (down: boolean) =>
+      trigger.edge({ id: 'fire', down, device: 'touch', source: 'finger 1' }, 'toggle', true)
+    return {
+      trigger,
+      tap() {
+        edge(true)
+        edge(false)
+      },
+    }
+  }
+
+  it('goes on until the next press, and that one lets go of it on purpose', () => {
+    const { trigger, tap } = tapper()
+    tap()
+    expect([trigger.step(), trigger.step(), trigger.held]).toEqual([
+      { ...nothing, down: true, presses: 1 },
+      { ...nothing, down: true },
+      true,
+    ])
+    tap()
+    expect([trigger.step(), trigger.step(), trigger.held]).toEqual([{ ...nothing, released: true }, nothing, false])
+  })
+
+  it('draws a bow with one press and shoots the arrow with the next', () => {
+    const { trigger, tap } = tapper()
+    const bow = new Bow()
+    tap()
+    for (let i = 0; i < 40; i++) bow.step(trigger.step())
+    tap()
+    bow.step(trigger.step())
+    expect(bow.arrows).toEqual([40])
+  })
+
+  it('ends by itself when there is nothing left to fire, so that the next press is a fresh one', () => {
+    const { trigger, tap } = tapper()
+    tap()
+    trigger.step()
+    trigger.rest()
+    expect([trigger.held, trigger.step()]).toEqual([false, nothing])
+    tap()
+    expect(trigger.step()).toEqual({ ...nothing, down: true, presses: 1 })
+  })
+
+  it('is lost with everything else, and shoots no arrow then', () => {
+    const { trigger, tap } = tapper()
+    const bow = new Bow()
+    tap()
+    bow.step(trigger.step())
+    trigger.clear()
+    bow.step(trigger.step())
+    expect([trigger.held, bow.arrows]).toEqual([false, []])
+  })
+
+  it('does not let go of what a finger holds', () => {
+    const { trigger, press, lift } = hands()
+    press()
+    trigger.step()
+    trigger.rest()
+    expect(trigger.held).toBe(true)
+    lift()
+    expect(trigger.step()).toEqual({ ...nothing, released: true })
+  })
+})

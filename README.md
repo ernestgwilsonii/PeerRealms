@@ -59,7 +59,7 @@ Yard. The ninth, Practice Range, is in the list on the start page: there you can
 | Principle            | What works now                                                                                                                                                        | What does not yet                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Decentralized        | A Realm runs in a browser tab or on any computer, and visitors connect straight to it                                                                                 | The page has to be loaded from somewhere, and peers find each other through public relays, or one of your own |
-| Platform independent | One page for Windows, macOS, Linux, iPhone, iPad and Android, with thumbs, keys, mouse or gamepad                                                                     | Played so far on Windows, and once on an iPhone held upright. [What has been tried](docs/device-tests.md) |
+| Platform independent | One page for Windows, macOS, Linux, iPhone, iPad and Android, with two thumbs or one, keys and mouse, or a controller                                                                 | Played by people only twice, on an iPhone held upright with two hands, and by programs on Windows. [What has been tried](docs/device-tests.md) |
 | Interconnected       | PeerGates join Realms in the same place, on different computers and on servers                                                                                        |                                                                                                               |
 | Autonomous           | Every Realm has its own land, weather, rules and builders                                                                                                             | Rules cover building, the number of players and weapons for target practice, not custom games                 |
 | Discoverable         | The start page lists the Realms of the place you opened and those you visited before                                                                                  | A directory of the whole network. For now, other Realms are found by link, by address or through a PeerGate   |
@@ -101,7 +101,7 @@ its own is under **Actions**, this too. To reach other people's Realms there is:
 - **An address** such as `p2p:meadow~kQ3...`. Paste it into **Visit a friend's realm** on the start page.
 - **A PeerGate.** Walk through it. On the other side, one leads back.
 
-| | Computer | Phone or tablet | Gamepad (Xbox names) |
+| | Computer | Phone or tablet | Controller (Xbox names) |
 | --- | --- | --- | --- |
 | Walk | W A S D | Left thumb: it brings the stick with it | Left stick |
 | Look around | Mouse, after a click on the picture. Or the arrow keys | Right thumb: drag | Right stick |
@@ -121,10 +121,19 @@ its own is under **Actions**, this too. To reach other people's Realms there is:
 
 **Left-handed?** On a phone or tablet press **Menu**, then **Left-handed**: the stick and the buttons change sides. Keys,
 buttons, speeds and sizes can be changed under **Settings and help**, and set back. **[docs/controls.md](docs/controls.md)** has every key and
-button, playing with one hand, more room on an iPhone, and what to do when something does not react.
+button, more room on an iPhone, and what to do when something does not react.
 
-The public page is renewed by hand, so for a while it can be older than this text: it is, if its list of Realms has no
-**Practice Range**. Your own copy has what is described here.
+**Only one hand?** On a phone or tablet the start page asks **How do you play?** Press **One hand**. **Menu** leads there from
+the game. One thumb then does everything, also in a car, [in one of three ways](docs/controls.md#with-one-hand): with a stick,
+with arrows, or by tapping where to go. The car keeps its speed and its lane by itself. Two hands are what you have until you
+choose.
+
+**A controller?** Connect it and press one of its buttons twice. It works on phones too, such as an
+[Xbox controller with an iPhone](docs/controls.md#an-xbox-controller-with-an-iphone), in both hands or
+[in one](docs/controls.md#a-controller-in-one-hand).
+
+The public page is renewed by hand, so for a while it can be older than this text: it is, if its start page does not ask
+**How do you play?** on a phone. Your own copy has what is described here.
 
 The menu also has the graphics setting, if the automatic choice does not suit your device, and turns the sound off. In a
 city, the round map in the corner shows the streets, cars, players and PeerGates around you.
@@ -176,11 +185,11 @@ pose as you.
 
 A central server is the most dependable choice for larger groups. It needs [Rust](https://rustup.rs).
 
-```bash
-npm start                      # only on this computer
-npm start -- --lan             # phones and computers on your Wi-Fi, with a QR code
-npm run realms -- share        # a temporary public https link; needs cloudflared
-```
+| Command                   | Who gets in                                                             |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `npm start`               | Only this computer                                                      |
+| `npm start -- --lan`      | Phones and computers on your Wi-Fi. It shows a QR code                  |
+| `npm run realms -- share` | Whoever has the temporary public https link. It needs `cloudflared`     |
 
 - Your firewall may ask about `peerrealms-server` the first time you use `--lan`. Allow it for private networks. If it did
   not ask, [open the port](docs/server.md#phones-on-your-wi-fi) yourself.
@@ -196,10 +205,10 @@ npm run realms -- share        # a temporary public https link; needs cloudflare
 
 The [public page][page] offers the Realms in this repository. A page of your own offers yours, and uses the relays and
 servers that you choose. Browsers allow peer-to-peer links only on a page with https, or on `localhost`. The page is a
-folder of plain files, so any static web host will do:
+folder of plain files, so any static web host will do. This makes the folder, `web/dist`:
 
 ```bash
-npm run build:web              # makes the folder web/dist
+npm run build:web
 ```
 
 On GitHub it is free. In your fork, open the **Actions** tab and allow workflows. Open **Settings > Pages** and set
@@ -297,7 +306,7 @@ It picks the right skill by itself. You can also type a slash and its name.
 | [`/add-models`](.claude/skills/add-models/SKILL.md)            | Adding 3D models, characters and photographed surfaces               |
 | [`/change-rules`](.claude/skills/change-rules/SKILL.md)        | Changing how people, cars and traffic move, and what a Realm can do  |
 | [`/change-looks`](.claude/skills/change-looks/SKILL.md)        | Changing light, weather, shapes and sound                            |
-| [`/change-controls`](.claude/skills/change-controls/SKILL.md)  | Changing keys, buttons, touch and gamepads, and trying them          |
+| [`/change-controls`](.claude/skills/change-controls/SKILL.md)  | Changing keys, buttons, touch, playing with one hand and controllers  |
 | [`/verify`](.claude/skills/verify/SKILL.md)                    | Finding out whether a change works, and writing its test             |
 
 A skill is a text to read. Some have small scripts beside them, but no skill runs anything by itself.
@@ -305,10 +314,10 @@ A skill is a text to read. Some have small scripts beside them, but no skill run
 
 ## Develop
 
-```bash
-npm run dev            # http://localhost:15160, reloads as you save
-npm run check          # style, types and unit tests, in about half a minute
-```
+| Command         | What it does                                                     |
+| --------------- | ---------------------------------------------------------------- |
+| `npm run dev`   | Opens http://localhost:15160, a page that reloads as you save    |
+| `npm run check` | Checks style, types and unit tests, in about half a minute       |
 
 Rust is needed only for the central server and to change the rules of the game. Those rules are a Rust library, compiled to
 WebAssembly for browsers, that runs the same way for whoever hosts and whoever visits. The page is TypeScript with
@@ -352,7 +361,7 @@ WebAssembly for browsers, that runs the same way for whoever hosts and whoever v
 | "...the networks blocked a direct connection"         | See [when someone cannot connect](#when-someone-cannot-connect)                                                                          |
 | "...its host did not answer"                          | Try again in a minute. If that does not help, reload the page, and ask the host to install the newest version                            |
 | The mouse does not turn the view                      | Click on the game first. [More about that](docs/controls.md#when-something-does-not-react)                                                |
-| The stick is under the wrong thumb                    | **Menu**, then **Left-handed** or **Right-handed**                                                                                       |
+| The stick is under the wrong thumb                    | **Menu**, then **Left-handed** or **Right-handed**. If you play with one hand: **Left hand** or **Right hand**                           |
 | A key or button does something odd                    | **Menu**, **Settings and help**, **Comfort**, **Reset everything**                                                                       |
 | Safari takes much of an iPhone's screen               | In its **Share** menu press **Add to Home Screen**, and open PeerRealms from there                                                       |
 | It runs slowly                                        | Choose Medium or Low under Graphics in the menu. On a laptop, plug in the charger and let the browser use the stronger graphics card     |

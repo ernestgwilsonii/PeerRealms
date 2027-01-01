@@ -3,13 +3,14 @@ import { clean_realm } from '../../core/peerrealms_core.js'
 import { loadPeople, person } from '../game/avatars.ts'
 import type { Quality } from '../game/quality.ts'
 import type { Controls } from '../input/controls.ts'
-import type { Hand } from '../input/settings.ts'
 import { linkTo, relaysIn } from '../net/p2p.ts'
 import { type Biome, newRealm, slugify } from '../shared/new-realm.ts'
 import { parseAddress } from './address.ts'
 import { $, complain, el } from './dom.ts'
-import { choose, type Part } from './form.ts'
+import type { Part } from './form.ts'
+import { question } from './hands.ts'
 import { hint } from './hud.ts'
+import { arrives, guard, more } from './pages.ts'
 import { introduce, type Place, random, savedRealm, savedRealms, saveRealm, store, visited } from './store.ts'
 import type { Travel } from './travel.ts'
 
@@ -38,26 +39,23 @@ export class Home {
   listed: Listed[] = []
   /** Where the link you followed leads. Forgotten once you are in a realm. */
   invited = ''
+  /** Somebody wants to set up the controller that the browser does not know. */
+  onSetUp: () => void = () => {}
   private travel: Travel
   private controls: Controls
-  private hand: Part
+  private question: Part & { begin(): void }
 
   constructor(travel: Travel, controls: Controls, name: string) {
     this.travel = travel
     this.controls = controls
-    const { preferences } = controls
     // Nobody should have to look for this one. All other wishes are in a window of their own.
-    this.hand = choose<Hand>(
-      'Buttons on the screen',
-      [
-        { value: 'right', text: 'Right-handed' },
-        { value: 'left', text: 'Left-handed' },
-      ],
-      () => preferences.handOf(controls.held),
-      hand => preferences.setHand(controls.held, hand),
-    )
-    $('hand').append(this.hand.e)
-    preferences.watch(() => this.refresh())
+    this.question = question(controls, () => this.onSetUp())
+    $('hand').append(this.question.e)
+    // Nothing is hidden here, as it is in a list: half of a question is better than a gap where it should be.
+    const next = more($('home'), false)
+    $('home').after(next)
+    for (const e of [$('home'), next]) guard(e)
+    controls.preferences.watch(() => this.refresh())
     $<HTMLInputElement>('name').value = name
     $<HTMLInputElement>('color').value = store.get('color')
     $('resume').onclick = () => this.resume()
@@ -80,21 +78,29 @@ export class Home {
     return !$('home').hidden
   }
 
-  /** The phone may be held the other way round now, and have other wishes then. */
+  /** The phone may be held the other way round now, and have other wishes then. Or somebody has taken up a controller. */
   refresh() {
-    this.hand.sync()
+    this.question.sync()
   }
 
   /** `error` says why you are back here, when it was not your own idea. */
   open(error = '') {
     const s = this.travel.session
     const already = this.isOpen
+    if (!already) {
+      // They have pressed Menu, and a second tap must not press what lies there now.
+      arrives()
+      this.question.begin()
+    }
     $('home').hidden = false
     this.controls.release()
     this.controls.refresh()
     $('hud').hidden = true
     $('error').hidden = !error
     $('error').textContent = error
+    // Whoever only had a look at the menu wants to go back. Whoever comes for the first time answers the question before.
+    const back = s && !this.invited ? $('hand') : $('b-controls')
+    if (back.previousElementSibling !== $('resume')) back.before($('error'), $('resume'))
     $('resume').hidden = !s && !this.invited
     $('resume').textContent = this.invited ? 'Join this realm' : s ? `Back to ${s.realm.name}` : ''
     this.list()
@@ -115,6 +121,7 @@ export class Home {
 
   close() {
     this.invited = ''
+    if (this.isOpen) arrives()
     $('home').hidden = true
     $('hud').hidden = false
     this.controls.refresh()

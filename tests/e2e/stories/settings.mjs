@@ -61,7 +61,7 @@ export default async function settings({ check, join, picture }) {
   check('the settings show both sides, named, for both ways to hold a phone', pictures.length === 4, pictures)
   await picture(lou, 'settings')
   const tight = []
-  for (const tab of ['Looking', 'Keyboard and mouse', 'Gamepad', 'Comfort', 'Help', 'Touch']) {
+  for (const tab of ['Looking', 'Keyboard and mouse', 'Controller', 'Comfort', 'Help', 'Touch']) {
     await fingers.tap(`#settings nav button:text-is("${tab}")`)
     tight.push(...(await page.evaluate(cramped, '#settings')).map(what => `${tab}: ${what}`))
   }

@@ -2,7 +2,7 @@
  * How big the game is on the screen, and when that changes. A phone changes it all the time: bars come and go, the
  * keyboard slides in, somebody turns it round. Sizes are measured when something happens, never while a finger moves.
  */
-import type { Sides } from './axes.ts'
+import { clamp, type Sides } from './axes.ts'
 import type { Stage } from './layout.ts'
 
 export interface Size {
@@ -37,6 +37,18 @@ export function sizeOf({ width, height, seen, typing }: Measured, before?: Size)
   // Held sideways, Safari can push the page down behind its own bar and still give the height of the whole screen.
   const pushed = seen && seen.top < 0 && seen.height > 0 ? Math.min(0, seen.height + seen.top - height) : 0
   return height + pushed < 1 ? before : { width, height: height + pushed }
+}
+
+/**
+ * Upright on an iPhone, Safari has a bar below the page and tells nobody how high it is. A thumb reaches over that. It is
+ * what is left of the screen without the page and the clock, and an app from the Home Screen has none.
+ */
+function barBelow({ width, height }: Size) {
+  const { platform, standalone } = navigator as Navigator & { standalone?: boolean }
+  if (platform !== 'iPhone' || standalone || height < width) return 0
+  // Beside the clock there is a camera on all but the oldest ones.
+  const clock = screen.height > 750 ? 55 : 20
+  return clamp(screen.height - height - clock, 0, 110)
 }
 
 /** After a turn some phones need two seconds until their sizes are final, and they do not tell. */
@@ -132,9 +144,12 @@ export class Viewport {
       right: px(paddingRight),
       bottom: px(paddingBottom),
     }
-    const next: Stage = { ...size, safe }
+    const below = barBelow(size)
+    const next: Stage = below ? { ...size, safe, below } : { ...size, safe }
     if (JSON.stringify(next) === JSON.stringify(stage)) return
     this.stage = next
+    // For the windows, too: how high they can be, and a thumb still gets to their upper end.
+    document.documentElement.style.setProperty('--below', `${below}px`)
     if (stage.width && size.width > size.height !== stage.width > stage.height) this.onTurn()
     this.onChange(next)
   }

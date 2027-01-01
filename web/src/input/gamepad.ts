@@ -1,11 +1,11 @@
 /** Gamepads. The browser never tells when a button changes, so we ask it once for each picture. */
-import { type ActionId, actions } from './actions.ts'
-import { MEANT, type Point, push } from './axes.ts'
+import { type ActionId, actions, PAD } from './actions.ts'
+import { EdgeSprint, MEANT, type Point, push } from './axes.ts'
 import type { Bindings } from './bindings.ts'
 import { playing } from './context.ts'
 import type { Intents } from './intents.ts'
 import { type Brand, brandOf } from './names.ts'
-import type { Axes, Settings } from './settings.ts'
+import type { Axes, Hand, Settings } from './settings.ts'
 
 /** What we need of a `Gamepad`. */
 export interface PadState {
@@ -23,6 +23,8 @@ const OFF = 0.2
 const TWICE = 100
 /** A direction held in a list goes on after this long, and then this often, in milliseconds. */
 const REPEAT = [420, 130] as const
+/** Pushed farther than this a stick goes to another line, and going on it stays with that way up to the other one. */
+const [LEANS, STAYS] = [0.6, 0.4]
 
 const usualAxes: Axes = [
   [0, 1],
@@ -31,6 +33,10 @@ const usualAxes: Axes = [
   [3, 1],
 ]
 const missing = { pressed: false, value: 0 }
+
+type Push = ReturnType<typeof push>
+/** A stick that nobody pushes. */
+const still: Push = { x: 0, y: 0, r: 0 }
 
 interface Seen {
   id: string
@@ -64,14 +70,24 @@ export class Pads {
   private round = 0
   private used = Number.NEGATIVE_INFINITY
   private way?: { id: ActionId; again: number }
+  /** Only for a single hand. With both, there is a button for sprinting. */
+  private rim = new EdgeSprint()
   private intents: Intents
   private bindings: Bindings
   private settings: () => Settings
+  /** Which half a single hand holds. */
+  private half: () => 'both' | Hand
 
-  constructor(intents: Intents, bindings: Bindings, settings: () => Settings) {
+  constructor(
+    intents: Intents,
+    bindings: Bindings,
+    settings: () => Settings,
+    half: () => 'both' | Hand = () => 'both',
+  ) {
     this.intents = intents
     this.bindings = bindings
     this.settings = settings
+    this.half = half
   }
 
   /** `there` is what `navigator.getGamepads()` gives. True when somebody has just begun to push or press something. */
@@ -98,8 +114,14 @@ export class Pads {
       { x: 0, y: 0 },
       { x: 0, y: 0 },
     ]
-    this.intents.quit('pad')
+    this.quit()
     this.onChange()
+  }
+
+  /** Nothing goes on of what it has begun. */
+  private quit() {
+    if (this.half() !== 'both') this.steer(still)
+    this.intents.quit('pad')
   }
 
   private read(pad: PadState, now: number) {
@@ -162,7 +184,7 @@ export class Pads {
     if (active && !same && now - this.used < TWICE) return
     this.used = now
     if (same && active.known === known) return
-    this.intents.quit('pad')
+    this.quit()
     // Whatever the other one holds needs a fresh press when it comes back.
     for (const seen of this.seen.values()) seen.doing = []
     this.way = undefined
@@ -196,24 +218,43 @@ export class Pads {
     if (doing) intents.lift(doing, source)
     seen.doing[i] = undefined
     if (!on) return
-    const id = this.bindings.button(i, intents.context, intents.can)
+    const id = this.bindings.button(i, intents.context, intents.can) ?? this.chooses(i)
+    // Pushed hard, a stick clicks as well. In a list that would choose the line that it is just passing.
+    if (id === 'confirm' && this.leans(i)) return
     if (id && intents.press(id, 'pad', source, value) && actions[id].kind === 'hold') seen.doing[i] = id
   }
 
-  private stir(seen: Seen, sticks: readonly [Point, Point], now: number) {
+  /** Whoever holds one half has to be able to say so on the start page, and this half may have no other button for it. */
+  private chooses(button: number): ActionId | undefined {
+    const trigger = button === PAD.leftTrigger || button === PAD.rightTrigger
+    return trigger && this.intents.context === 'menu' ? 'confirm' : undefined
+  }
+
+  /** This button is a stick that somebody pushes to a side. */
+  private leans(button: number) {
+    const [left, right] = this.sticks
+    const stick = button === PAD.leftStick ? left : button === PAD.rightStick ? right : undefined
+    return !!stick && Math.hypot(stick.x, stick.y) > LEANS
+  }
+
+  private stir(seen: Seen, sticks: readonly [Push, Push], now: number) {
     const { intents } = this
-    const [l, r] = sticks.map((stick, i) => (seen.staleSticks[i] ? { x: 0, y: 0 } : stick))
+    const [l, r] = sticks.map((stick, i) => (seen.staleSticks[i] ? still : stick))
+    const only = this.only(l, r)
     if (playing(intents.context)) {
-      intents.move.set('pad', l.x, -l.y)
-      intents.turn.set('pad', r.x, -r.y)
+      if (only) this.steer(only)
+      else {
+        intents.move.set('pad', l.x, -l.y)
+        intents.turn.set('pad', r.x, -r.y)
+      }
       this.way = undefined
       return
     }
     // In a list, the stick and the cross go from one line to the next, and on and on while you hold them.
     const crossed = (['up', 'down', 'toLeft', 'toRight'] as const).find(id =>
-      this.bindings.buttons(id).some(b => seen.down[b] && !seen.stale[b]),
+      actions[id].pad?.some(b => seen.down[b] && !seen.stale[b]),
     )
-    const id = crossed ?? this.pushed(l)
+    const id = crossed ?? this.pushed(only ?? (r.r > l.r ? r : l))
     if (!id) this.way = undefined
     else if (this.way?.id !== id) {
       // The cross has done its first step as a button.
@@ -225,11 +266,31 @@ export class Pads {
     }
   }
 
+  /** The stick that a single hand pushes: the one that is pushed farther, and in doubt that of its half. */
+  private only(l: Push, r: Push) {
+    const half = this.half()
+    if (half === 'both') return
+    const [own, other] = half === 'left' ? [l, r] : [r, l]
+    return other.r > own.r ? other : own
+  }
+
+  /** The only stick walks, turns, steers and looks around. Which of these it is, is not decided here. */
+  private steer({ x, y, r }: Push) {
+    const { intents, rim } = this
+    const { move } = intents
+    const ours = move.device === 'pad' || (rim.on && move.device !== 'touch')
+    move.set('pad', x, -y)
+    const moves = move.device === 'pad'
+    rim.update(r, moves)
+    // The stick on the screen has a rim as well, and tells about it only when it moves. So it is left alone.
+    if (ours || moves) intents.rim = rim.on
+  }
+
   /** The way through a list that the stick shows. */
   private pushed({ x, y }: Point) {
     const way = this.way?.id
     const [across, along] = [Math.abs(x), Math.abs(y)]
-    if (Math.max(across, along) <= (way ? 0.4 : 0.6)) return
+    if (Math.max(across, along) <= (way ? STAYS : LEANS)) return
     // Between two ways it stays with the one it has, or a hand that trembles would run through the list.
     const stay = !way ? 1 : way === 'toLeft' || way === 'toRight' ? 0.8 : 1.25
     if (across > along * stay) return x > 0 ? 'toRight' : 'toLeft'

@@ -8,7 +8,11 @@ const project = join(import.meta.dirname, '../..')
 /** Those that come with the project. */
 export const examplesDir = join(project, 'realms')
 /** Yours. PEERREALMS_DIR can name another folder for them, seen from the folder of the project. */
-export const realmsDir = () => (process.env.PEERREALMS_DIR ? resolve(project, process.env.PEERREALMS_DIR) : examplesDir)
+export const realmsDir = () => {
+  // Command Prompt takes the space before && for a part of it.
+  const other = process.env.PEERREALMS_DIR?.trim()
+  return other ? resolve(project, other) : examplesDir
+}
 
 /** The file of a Realm in a warning. Strangers choose the names of files too, and those can be whole sentences. */
 export const fileName = id => (isRealmName(id) ? `${id}.json` : quoted(`${id}.json`))

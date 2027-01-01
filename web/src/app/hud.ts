@@ -10,6 +10,11 @@ export function hint(text: string, ms = 2600) {
   hintTimer = setTimeout(() => $('hint').classList.remove('on'), ms)
 }
 
+/** These words are no longer true. Others that have taken their place stay. */
+export function unsaid(text: string) {
+  if ($('hint').textContent === text) hint('', 0)
+}
+
 /** A line of chat, or a remark when nobody said it. */
 export function log(text: string, name = '', color = '') {
   const line = el('p')

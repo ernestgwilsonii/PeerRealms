@@ -52,6 +52,9 @@ test('others see you walk where you walk', async () => {
   await realm.pass(0.5)
   expect(start.z - ann.session.position.z).toBeGreaterThan(5)
   expect(people(ben)[1].position.distanceTo(ann.session.position)).toBeLessThan(0.2)
+  // A car that stops by itself needs to know that, too.
+  expect(ben.session.afoot).toHaveLength(1)
+  expect(ben.session.afoot[0].distanceTo(ann.session.position)).toBeLessThan(0.2)
 })
 
 test('you see your own gesture at once, and walking ends it for everybody', async () => {
@@ -168,6 +171,25 @@ test('getting into a car puts you behind its wheel, and it goes where you steer'
   await realm.pass(0.5)
   expect(ann.session.driving).toBeUndefined()
   expect(ann.session.objects.mine).toBeUndefined()
+})
+
+test('a car stays known as one that somebody has left, until it drives with nobody in it', async () => {
+  const realm = openRealm({ spawn: [0, 1, 0], objects: [{ id: 'car', kind: 'car', pos: [2, 0.1, 0] }] })
+  const all = [(await realm.join('Ann')).enter(), (await realm.join('Ben')).enter()]
+  const [ann, ben] = all
+  const left = () => all.map(v => v.session.left.has(v.session.objects.cars.get('car')!))
+  await realm.pass(0.5)
+  expect(left()).toEqual([false, false])
+  // In, and out again.
+  for (const seat of [0, undefined]) {
+    ann.session.send({ t: 'use' })
+    await realm.pass(0.5)
+    expect([ann.session.driving?.seat, ...left()]).toEqual([seat, true, true])
+  }
+  // That is what it looks like when the host gives one back to the traffic.
+  ben.session.objects.cars.get('car')!.speed = 9
+  ben.frame()
+  expect(left()).toEqual([true, false])
 })
 
 test('the ping is the time a message takes there and back', async () => {

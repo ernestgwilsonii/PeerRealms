@@ -12,6 +12,8 @@ declare global {
   var count: { presses: number; drags: number }
   /** Every kind of message that the Host was sent, in order. */
   var sent: string[]
+  /** What the simulation was told, step by step. */
+  var steps: { x: number; z: number; buttons: number }[]
   /** A gamepad that the test plays. */
   var pad: { id: string; index: number; connected: boolean; mapping: string; axes: number[]; buttons: object[] }
   /** The realm with weapons, and the hands of whoever plays in this window. */

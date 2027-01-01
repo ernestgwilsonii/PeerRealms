@@ -1,10 +1,10 @@
 # Which devices the controls have been tried on
 
-**On a real phone these controls have been played once so far**, on [an iPhone held upright](#on-an-iphone). All the rest
-of this page, as of 28 December 2026, was found by programs that play in real browsers on one computer with Windows 11. They
-notice a button that does nothing, a finger that sticks, or a press that counts twice. They cannot tell whether a thumb
-reaches a button, what an iPhone does with a finger near its edge, or how it feels. That one play test on a phone found
-six things that thousands of these checks had not.
+**On a real phone these controls have been played twice so far**, on [an iPhone held upright](#on-an-iphone), and never yet
+with one hand or with a controller. All the rest of this page, as of 31 December 2026, was found by programs that play in
+real browsers on one computer with Windows 11. They notice a button that does nothing, a finger that sticks, or a press that
+counts twice. They cannot tell whether a thumb reaches a button, what an iPhone does with a finger near its edge, or how it
+feels. The two play tests on a phone found seven things that thousands of these checks had not.
 
 If you have a phone, a quarter of an hour of yours is worth more than all of them:
 [Try your own device](#try-your-own-device).
@@ -21,7 +21,9 @@ There is one client, the web page. Nobody has made an app for iOS, Android or a 
 
 | Device | Result | Why, and what is known |
 | ------ | ------ | ---------------------- |
-| An iPhone held upright | Played once | [What came of it](#on-an-iphone). The version with the changes is untested |
+| An iPhone held upright, with two hands | Played twice | [What came of it](#on-an-iphone) |
+| Any phone with one hand | Untested | Made after the second play test. Programs play it with a single finger, and [models of four thumbs](architecture.md#with-one-hand) drive round a block |
+| An Xbox controller paired with an iPhone | Untested | Programs play with one that they make up, on the screen of a phone. How to pair it comes from the pages of Apple and Microsoft |
 | iPhone 17 Pro Max, all six ways to hold it, in Safari and from the Home Screen | Untested | The first thing to do. Until then the controls are not finished |
 | A smaller iPhone | Untested | The same |
 | Android phone | Unavailable | Programs play on its sizes, in the browser engine that Chrome has there too |
@@ -40,7 +42,7 @@ a measurement of ours. The programs play on these sizes and on smaller ones, dow
 
 On 28 December 2026 these controls were played on a real phone for the first time: an iPhone held upright, with the server
 on a computer in the same Wi-Fi. The places of the stick and the buttons were good for a right-handed person. Six things
-were not. All of them have been changed since, but nobody has tried the new version on a phone yet.
+were not.
 
 | What was wrong | What it is like now |
 | -------------- | ------------------- |
@@ -50,6 +52,10 @@ were not. All of them have been changed since, but nobody has tried the new vers
 | The view stuttered now and then when a thumb went from the stick to looking around | What people see for the first time is prepared before they come in, and a drag is spread evenly over the pictures |
 | **Duck** was the wrong word | It is **Crouch** |
 | Whoever waved while they crouched did not wave | Every gesture works then, and programs now do all there is while they crouch |
+
+The version with these changes was played on the same day, and was much better for somebody who plays with two hands. But it
+took both of them: nobody could drive a car with a single thumb. That is what [With one hand](controls.md#with-one-hand) is for.
+No real hand has tried that yet, and people with one hand or with limited mobility will know best what is still wrong with it.
 
 ## Played by programs
 
@@ -75,24 +81,30 @@ phone's screen and up to three fingers. The last column names the stories, which
 | T14 | Two people want one seat or one thing, a request comes twice, somebody drops out | Pass ¹, together with a computer | Pass ¹, together with a phone | | `seats`, `armoury` |
 | T15 | The same at 30, 60 and 120 pictures a second | Pass | Pass | Pass | `rates` |
 | T16 | All there is, with one of them alone, standing and crouched | Pass, 57 actions | Pass, 67 actions | Pass, 57 actions | `only-thumbs`, `only-keys`, `only-gamepad` |
-| | [With one hand](controls.md#with-one-hand): a single finger walks, looks, builds, drives and goes through a PeerGate | Pass, in both corners | | | `one-thumb` |
+| | The same [with one hand](controls.md#with-one-hand): a single finger, or half of a controller | Pass, 59 actions with the stick, 59 with arrows, 56 with taps | | Pass, 59 actions with each half | `one-stick`, `one-arrows`, `one-tap`, `left-half`, `right-half` |
+| | One hand is chosen on the start page. Everything fits on eleven screens. On a phone held upright, with buttons of the usual size, all of it lies within 70 mm of where the thumb begins, except the map and what is also under **Actions**: **Menu**, **Crouch** and what you carry. Whatever goes on by itself ends with Stop, a list, the menu, another app or a turn of the phone | Pass, in all three ways and with both hands | | | `one-thumb` |
+| | One thumb drives round a block of a city with traffic, and stays in its lane | Pass, one corner in each of the three ways | | | `one-lap` |
+| | A car, a wall and a box stand in the way: the car stops before each, the page says how to go on, and one push, one press or one tap gets it past and back into its lane | Pass, one of them in each of the three ways | | | `in-the-way` |
+| | A controller is paired with a phone: the start page says how, nothing lies on the picture while it is used, a touch brings the buttons back, and so does an empty battery | Pass | | Pass | `phone-pad` |
 | | In Practice Range: a weapon in the hands, the shot, its mark, and what others see of it. Targets, crates, a lamp, a key, a chest, a hatch, a barrel | Pass | Pass, as the one who looks on | | `range` |
 | | The other options: a stick that stays in its place, a Sprint button, Crouch and Sprint in both ways, looking faster or the other way up, contrast, calm camera, another key or button, and all that after loading the page again | Pass | Pass | Pass, another button and a slider | `options`, `own-keys`, `gamepad` |
 
 ¹ With weapons, a door and a bag that the test itself puts into a Realm without any, so that it can empty a rifle or take
 something away ([how](architecture.md#weapons-a-bag-and-doors)).
 
-An empty field is something that has no meaning there, such as a second thumb on a keyboard. About 1,500 unit tests of the
-controls, and 1,200 of the page around them, try what hardly ever happens: fingers in any order, a press and a release
+An empty field is something that has no meaning there, such as a second thumb on a keyboard. About 2,500 unit tests of the
+controls, and 1,500 of the page around them, try what hardly ever happens: fingers in any order, a press and a release
 between two steps, an end that the browser never tells about.
 
 ### In Safari's relative
 
-Playwright has a WebKit of its own, version 27.2 here, the engine that Safari is made of. It knows only one finger at a time
-and never gives the mouse to a page. Everything that is possible there passes as well: single taps (`taps`), keys and
-dragging without the mouse (`no-mouse`, `only-keys`, `own-keys`), a gamepad (`gamepad`, `only-gamepad`), and cars,
-PeerGates, the central server and the city (`cars`, `journeys`, `central-server`, `city`). That is a good sign for a Mac.
-About two thumbs on an iPhone it says nothing.
+Playwright has a WebKit of its own, version 27.2 here, the engine that Safari is made of. It knows only one finger at a time,
+which can tap but not drag, and never gives the mouse to a page. Everything that is possible there passes as well: single
+taps (`taps`), one hand with arrows or by tapping places (`one-arrows`, `one-tap`, `one-lap`, `in-the-way`), one hand on a
+controller (`left-half`, `right-half`), a phone with a controller (`phone-pad`), keys and dragging without the mouse
+(`no-mouse`, `only-keys`, `own-keys`), a gamepad (`gamepad`, `only-gamepad`), and cars, PeerGates, the central server and the
+city (`cars`, `journeys`, `central-server`, `city`). That is a good sign for a Mac. About a stick on the glass, or two thumbs,
+it says nothing.
 
 ## Try your own device
 
@@ -107,9 +119,9 @@ You need a computer with the project and [Rust](https://rustup.rs), and a phone 
 4. Do it once in the browser and once from the Home Screen. In Safari that is **Share**, then **Add to Home Screen**.
 
 What you build there is thrown away, so nothing can go wrong. This page comes without https. Browsers then draw with
-WebGL 2 instead of WebGPU, and some hide gamepads from it. To try these two, use the
+WebGL 2 instead of WebGPU, and do not keep the screen on while you play with a gamepad. To try these two, use the
 [public page](https://ernestgwilsonii.github.io/PeerRealms/). It is renewed by hand, so it can be older than this list: it
-is, if its list of Realms has no **Practice Range**.
+is, if its start page does not ask **How do you play?** on a phone.
 
 | | Do this | It is right when |
 | - | ------- | ---------------- |
@@ -126,9 +138,33 @@ is, if its list of Realms has no **Practice Range**.
 | Low | Crouch, and then wave, build, fire, pick something up and carry the barrel | All of it works as if you stood. You get up only for **Jump**, and at the rim of the stick you stay low |
 | Soft | Go from the stick to looking around and back, many times, as soon as you have come in | The view follows your thumb evenly, without a hitch |
 
-Then answer what no program can. Do your thumbs reach everything without shifting your grip? With **One thumb**, does a
-single hand? Does the phone take a finger near the edge for itself? Does it get warm, and does the number of pictures a
-second, in the corner, stay up?
+**With one hand.** Press **Menu**, then **One hand**, and put the other hand away. Hold the phone upright, as it is best for
+you. Do this with **Stick**, **Arrows** and **Tap a place**, and with the hand that you would use.
+
+| | Do this | It is right when |
+| - | ------- | ---------------- |
+| One 1 | Walk round the PeerGate, jump, turn round, look up and down | Your thumb reaches all of it, and your grip stays as it is |
+| One 2 | Get into a car, press **Go** or the upper arrow, drive round the marked floor, stop, back up, get out | The car goes on by itself, and you only steer |
+| One 3 | In **Midtown** drive round a block, then the other way round. With arrows, one press for each corner is enough | It stays in its lane, and gets round each corner that you want |
+| One 4 | In **Practice Street** get into the car and drive on, to the right where the street ends, and on. A car, a wall and a box stand in your way | The car stops before each of them, and the page says how to go on. One push of the stick, one press of an arrow or one tap gets you past, and back into your lane |
+| One 5 | Build a wall and take it away. Open **Actions**, go to its end, and wave. Change something in the settings | You never have to scroll, and nothing is pressed that you did not mean |
+| One 6 | In the **Practice Range** fire at the targets, and take another weapon | You hit what you aim at, and need no second finger for it |
+| One 7 | Tap twice, quickly, beside the buttons: on the start page, in the menu, in **Settings and help** and in the game | Nothing gets bigger. If it does, one hand cannot make it small again |
+
+The public page has no Practice Street. There, take one of the two cars of Midtown into the street, leave it in its lane, walk
+back, and drive up to it with the other.
+
+**With a controller.** Pair it with the phone, as in [An Xbox controller with an iPhone](controls.md#an-xbox-controller-with-an-iphone).
+
+| | Do this | It is right when |
+| - | ------- | ---------------- |
+| Pad 1 | Press **Controller** on the start page, and then a button of it twice | The page says that it is connected, and which kind it is |
+| Pad 2 | Walk, look around, drive, open the menu. Touch the glass. Switch the controller off | Nothing lies on the picture, the touch brings the buttons back, and switching off does so too |
+| Pad 3 | Choose **Left hand** or **Right hand**, and do all of it once more with that half | One hand is enough for all of it |
+| Pad 4 | On the public page, tap the screen once, and then play for three minutes without touching the glass | The phone does not go dark. If you leave out the tap, the game asks for it |
+
+Then answer what no program can. Do your thumbs reach everything without shifting your grip? Does the phone take a finger near
+the edge for itself? Does it get warm, and does the number of pictures a second, in the corner, stay up?
 
 Please send what you find as an [issue](https://github.com/ernestgwilsonii/PeerRealms/issues), also when all is well. Copy
 the table, write Pass or Fail into it, and add which phone it is, its iOS or Android, the browser and the date. A screenshot
@@ -150,6 +186,23 @@ covered.
 | T10 | | | | | | |
 | Low | | | | | | |
 | Soft | | | | | | |
+
+| | Stick | Arrows | Tap a place |
+| - | - | - | - |
+| One 1 | | | |
+| One 2 | | | |
+| One 3 | | | |
+| One 4 | | | |
+| One 5 | | | |
+| One 6 | | | |
+| One 7 | | | |
+
+| | Result |
+| - | - |
+| Pad 1 | |
+| Pad 2 | |
+| Pad 3 | |
+| Pad 4 | |
 ```
 
 **On a computer:** click on the game, press Esc, click again. Then hold the left button and drag, without a click before.
@@ -203,27 +256,28 @@ Now the longest one takes 6.8 ms, and nothing is made while people turn.
 memory went from 17.0 to 17.5 MB. 88 PeerGates took it from 19.2 to 21.4 MB, the last 22 of them only 0.1. One tap is still
 one press. The story `long` counts all this in shorter rounds.
 
-**What the tests reach.** The unit and integration tests run 99.8 % of the lines and 99.7 % of the branches of
-`web/src/input`, and 99.6 % and 98.0 % of `web/src/app`. Of everything together it is 96.6 % and 94.3 %. That leaves out the
+**What the tests reach.** The unit and integration tests run 99.9 % of the lines and 99.6 % of the branches of
+`web/src/input`, and 99.6 % and 97.8 % of `web/src/app`. Of everything together it is 97.1 % and 95.6 %. That leaves out the
 rules in Rust, which have about 270 tests of their own, the style sheets, and the stories above, which reach more than is counted.
 Programs that start as a process of their own, `cli/realms.mjs` and `host/*.mjs`, count as not reached.
 
 ## Repeat it
 
-```bash
-npm run check                                     # unit tests, half a minute
-npm run test:e2e                                  # all stories: needs Rust, Playwright and a graphics card
-npm run test:e2e -- thumbs phone rates            # some of them
-CHANNEL=msedge npm run test:e2e -- thumbs phone   # in the Edge or the Chrome (chrome) that is installed
-ENGINE=webkit npm run test:e2e -- taps no-mouse   # in Safari's relative, after: npx playwright install webkit
-PICTURES=target npm run test:e2e -- phone         # keeps some pictures
-npm run test:coverage                             # which lines no test reaches
-```
+| Command                                           | What it does                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------- |
+| `npm run check`                                   | Style, types and unit tests, in about half a minute           |
+| `npm run test:e2e`                                | All stories. It needs Rust, Playwright and a graphics card    |
+| `npm run test:e2e -- thumbs phone rates`          | Some of them                                                  |
+| `CHANNEL=msedge npm run test:e2e -- thumbs phone` | In the Edge that is installed. `chrome` takes your Chrome     |
+| `ENGINE=webkit npm run test:e2e -- taps no-mouse` | In Safari's relative, after `npx playwright install webkit`   |
+| `PICTURES=target npm run test:e2e -- phone`       | Keeps some pictures                                           |
+| `npm run test:coverage`                           | Which lines no test reaches                                   |
 
 In PowerShell the words in capitals come first, for example `$env:CHANNEL='msedge'; npm run test:e2e -- thumbs phone`, and
 stay until you close the window or type `$env:CHANNEL=''`.
 
-Every story begins on a copy of the same Realm, [practice.json](../tests/fixtures/realms/practice.json): a marked floor, a
-PeerGate, a low roof, cars, and one of them shut in. Weapons, the door and the bag are in
-[armoury.ts](../web/src/practice/armoury.ts), and story `range` plays in Practice Range itself. How long a touch takes to show is measured by
-[a script](../.claude/skills/change-controls/scripts/response.mjs) that says at its top how to start it.
+Most stories about the controls begin on a copy of the same Realm, [practice.json](../tests/fixtures/realms/practice.json): a
+marked floor, a PeerGate, a low roof, cars, and one of them shut in. Story `in-the-way` has
+[a street](../tests/fixtures/realms/practice-street.json) of its own, `one-lap` and `city` play in Midtown, and `range` in
+Practice Range. Weapons, the door and the bag are in [armoury.ts](../web/src/practice/armoury.ts). How long a touch takes to
+show is measured by [a script](../.claude/skills/change-controls/scripts/response.mjs) that says at its top how to start it.

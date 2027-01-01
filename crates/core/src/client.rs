@@ -281,10 +281,13 @@ impl Client {
         out
     }
 
-    /// [slot, seat, heading, speed] while in a car, otherwise empty.
+    /// [slot, seat, heading, speed, pitch, roll] while in a car, otherwise empty. Its nose points up by the pitch, and its
+    /// right side is higher than the left one by the roll.
     pub fn car(&self) -> Vec<f32> {
         let b = &self.body;
-        b.car.map_or(vec![], |c| vec![c as f32, b.seat as f32, b.heading, b.vel.dot(crate::car::ahead(b.heading))])
+        let Some(slot) = b.car else { return vec![] };
+        let (pitch, roll) = self.world.car_tilt(b.pos, b.heading);
+        vec![slot as f32, b.seat as f32, b.heading, b.vel.dot(crate::car::ahead(b.heading)), pitch, roll]
     }
     /// The cars that you can get into from here, nearest first. None while you are in one.
     pub fn cars_near(&self) -> Vec<u16> {

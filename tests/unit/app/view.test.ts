@@ -128,6 +128,38 @@ describe('the picture', () => {
     expect(larger()).toBeCloseTo(sideways)
   })
 
+  test('has its middle where it is told, however the phone is held and however large everything is', () => {
+    const view = open(levels.low)
+    const { camera } = view
+    /** Where you see what the camera looks at, in points from the upper left corner. */
+    const seen = (width: number, height: number) => {
+      const { x, y } = new THREE.Vector3(0, 0, -10).applyMatrix4(camera.matrixWorld).project(camera)
+      return [((1 + x) / 2) * width, ((1 - y) / 2) * height].map(Math.round)
+    }
+    camera.rotation.set(-0.3, 1, 0)
+    camera.updateMatrixWorld()
+    view.resize({ width: 390, height: 844 })
+    const usual = camera.projectionMatrix.clone()
+    expect(seen(390, 844)).toEqual([195, 422])
+    view.center({ x: 195, y: 321 })
+    expect(seen(390, 844)).toEqual([195, 321])
+    // Nothing is larger, smaller or narrower for that.
+    const [now, before] = [camera.projectionMatrix.elements, usual.elements]
+    expect([now[0], now[5]]).toEqual([expect.closeTo(before[0]), expect.closeTo(before[5])])
+    view.enlarge(1.7)
+    expect(seen(390, 844)).toEqual([195, 321])
+    view.enlarge(1)
+    view.resize({ width: 844, height: 390 })
+    view.center({ x: 381, y: 195 })
+    expect(seen(844, 390)).toEqual([381, 195])
+    const anew = vi.spyOn(camera, 'updateProjectionMatrix')
+    view.center({ x: 381, y: 195 })
+    expect(anew, 'for most pictures there is nothing to work out').not.toHaveBeenCalled()
+    view.resize({ width: 390, height: 844 })
+    view.center({ x: 195, y: 422 })
+    expect(camera.projectionMatrix.elements).toEqual(usual.elements.map(v => expect.closeTo(v)))
+  })
+
   test.each([true, false])(
     'is ready for what people may build, and nothing of that stays (it works: %s)',
     async works => {

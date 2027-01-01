@@ -6,6 +6,7 @@ import { findsRelay, linkTo, publicLink, relaysIn } from '../net/p2p.ts'
 import { parseAddress } from './address.ts'
 import { $, attribute, complain, el } from './dom.ts'
 import { hint } from './hud.ts'
+import { arrives, byOneThumb, guard, more } from './pages.ts'
 import type { Place } from './store.ts'
 import type { Travel } from './travel.ts'
 
@@ -24,15 +25,45 @@ export async function show(controls: Controls, fill: (d: HTMLDialogElement, clos
   const answered = new Promise<void>(done => {
     const closed = () => {
       asking.delete(d)
+      // What was below it lies under the thumb now.
+      arrives()
       controls.refresh()
       done()
     }
     d.addEventListener('close', closed, { once: true })
   })
   asking.set(d, answered)
+  guard(d)
+  arrives()
   d.showModal()
   controls.refresh()
   await answered
+}
+
+/** So long after its last field the window comes back down. The press that ended the writing is over by then. */
+const PRESS = 300
+
+/** What somebody fills in. For one thumb it goes up while they write: the keyboard of a phone covers the lower half. */
+function fields() {
+  const form = el('form', '', { className: 'stack' })
+  let soon: ReturnType<typeof setTimeout>
+  const settle = () => {
+    // Not at once: it must not jump away under the thumb that presses a button of it, once or several times.
+    clearTimeout(soon)
+    soon = setTimeout(() => {
+      if (form.querySelector('input:focus') || !form.closest('dialog[open]')) return
+      form.classList.remove('writes')
+      arrives()
+    }, PRESS)
+  }
+  form.addEventListener('focusin', ({ target }) => {
+    if ((target as Element).matches('input')) form.classList.add('writes')
+  })
+  form.addEventListener('focusout', settle)
+  form.addEventListener('pointerup', () => {
+    if (form.classList.contains('writes')) settle()
+  })
+  return form
 }
 
 /** Asks before something that cannot be undone. False when the player thinks better of it. */
@@ -55,7 +86,7 @@ export async function sure(question: string, yes: string, controls: Controls) {
 export async function howMany(question: string, most: number, yes: string, controls: Controls) {
   let answer: number | undefined
   await show(controls, (d, close) => {
-    const form = el('form', '', { className: 'stack' })
+    const form = fields()
     const count = el('input', '', {
       type: 'number',
       inputMode: 'numeric',
@@ -128,11 +159,14 @@ export async function invite(travel: Travel, controls: Controls) {
   const qr = local && !elsewhere ? '' : await QRCode.toDataURL(url, { margin: 1, width: 480 })
   await show(controls, (d, close) => {
     d.append(el('h2', `Invite people to ${s.realm.name}`))
+    // For one thumb all of it goes on by pages, above buttons that stay.
+    const all = byOneThumb() ? el('div', '', { className: 'body' }) : d
+    if (all !== d) d.append(all)
     if (qr) {
       const picture = el('img', '', { src: qr, alt: 'QR code for the invite link' })
-      d.append(fine('Scan with a phone camera, or send the link.'), picture, link)
+      all.append(fine('Scan with a phone camera, or send the link.'), picture, link)
       if (p2p)
-        d.append(
+        all.append(
           fine('To link here from another realm, build a PeerGate there and give it this address:'),
           el('code', address),
         )
@@ -140,18 +174,19 @@ export async function invite(travel: Travel, controls: Controls) {
       const advice = p2p
         ? 'Friends can paste this address into "Visit a friend\'s realm" on a page of their own, or build a PeerGate to it:'
         : 'Start it with "npm start -- --lan" for phones on your Wi-Fi, or with "npm run realms -- share" for everybody.'
-      d.append(fine(`This page runs on your own computer, and a link to it only works here. ${advice}`), link)
+      all.append(fine(`This page runs on your own computer, and a link to it only works here. ${advice}`), link)
     }
-    if (!found) d.append(fine('No relay answers at the moment. Until one does, nobody can find this realm.'))
+    if (!found) all.append(fine('No relay answers at the moment. Until one does, nobody can find this realm.'))
     const canShare = 'share' in navigator && isTouch
     const what = link.textContent === url ? 'link' : 'address'
-    const share = el('button', canShare ? 'Share link' : `Copy ${what}`, { className: 'main' })
+    // Browsers would rather give the focus to a part that scrolls.
+    const share = el('button', canShare ? 'Share link' : `Copy ${what}`, { className: 'main', autofocus: true })
     share.onclick = async () => {
       if (canShare) return void navigator.share({ title: s.realm.name, url }).catch(() => {})
       share.textContent = (await copy(link)) ? 'Copied' : `Now copy the selected ${what}`
     }
     const buttons = el('div', '', { className: 'stack' })
-    buttons.append(share, el('button', 'Close', { onclick: close }))
+    buttons.append(share, ...(all === d ? [] : [more(all)]), el('button', 'Close', { onclick: close }))
     buttons.style.marginTop = '1rem'
     d.append(buttons)
   })
@@ -162,7 +197,7 @@ export async function ask(kind: string, known: Place[], controls: Controls) {
   let answer: { text?: string; to?: string } | undefined
   await show(controls, (d, close) => {
     const gate = kind === 'peergate'
-    const form = el('form', '', { className: 'stack' })
+    const form = fields()
     const text = el('input', '', { maxLength: 80, placeholder: gate ? 'Name of the place' : 'What should it say?' })
     const to = el('input', '', {
       placeholder: 'Link or address of the other realm',
@@ -185,7 +220,8 @@ export async function ask(kind: string, known: Place[], controls: Controls) {
     }
     form.append(
       el('button', 'Place it', { className: 'main' }),
-      el('button', 'Cancel', { type: 'button', onclick: close }),
+      // Not a field: not every phone shows its keyboard before a tap, and up there it would be out of a thumb's reach.
+      el('button', 'Cancel', { type: 'button', autofocus: byOneThumb(), onclick: close }),
     )
     form.onsubmit = e => {
       e.preventDefault()

@@ -19,8 +19,11 @@ export const screens = [
   { width: 956, height: 440, covered: { left: 62, right: 62, bottom: 21 } },
 ]
 
-/** Runs in the page: what is wrong with the buttons and words that you see. */
-export function clashes({ covered, wide, high }) {
+/** Few sentences of the game are longer than this one. */
+const LONG = 'The controller is gone. It may have switched itself off. Turn it on, then press any of its buttons twice.'
+
+/** Runs in the page: what is wrong with the buttons and words that you see, and with `long`, if the game says that. */
+export function clashes({ covered, wide, high, long }) {
   const { left, top, right, bottom } = { left: 0, top: 0, right: 0, bottom: 0, ...covered }
   /** @type {NodeListOf<HTMLElement>} */
   const parts = document.querySelectorAll('#hud button, #where, #map, #log')
@@ -29,6 +32,7 @@ export function clashes({ covered, wide, high }) {
     .map(e => ({ e, name: e.dataset.slot || e.id || e.textContent, r: e.getBoundingClientRect() }))
     .filter(({ r }) => r.width > 0)
   const found = innerWidth === wide && innerHeight === high ? [] : [`the page is ${innerWidth} x ${innerHeight}`]
+  const cross = document.getElementById('cross').getBoundingClientRect()
   for (const [i, { e, name, r }] of seen.entries()) {
     if (r.left < left || r.top < top || r.right > wide - right + 0.5 || r.bottom > high - bottom + 0.5)
       found.push(`${name} is under the edge: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`)
@@ -41,6 +45,10 @@ export function clashes({ covered, wide, high }) {
         found.push(`${name} and ${other.name} lie on each other`)
     }
     if (e.tagName !== 'BUTTON') continue
+    // With the ticks that it has round it for whoever aims.
+    const near = ([from, to], [first, last]) => first < to + 12 && last > from - 12
+    if (near([cross.left, cross.right], [r.left, r.right]) && near([cross.top, cross.bottom], [r.top, r.bottom]))
+      found.push(`${name} lies on the crosshair`)
     if (r.width < 47.5 || r.height < 47.5) found.push(`${name} is only ${r.width} x ${r.height}`)
     // What is drawn and what a finger hits have to be the same, in the middle and near all four sides.
     const points = [
@@ -60,6 +68,13 @@ export function clashes({ covered, wide, high }) {
     for (const { said } of tight) found.push(`the words on ${name} do not fit: ${said}`)
     if (e.scrollHeight > r.height + 1) found.push(`the words on ${name} are too high: ${e.textContent}`)
   }
+  const hint = document.getElementById('hint')
+  const said = hint.textContent
+  hint.textContent = long
+  const r = hint.getBoundingClientRect()
+  hint.textContent = said
+  if (r.left < left || r.top < top || r.right > wide - right || r.bottom > high - bottom)
+    found.push(`what the game says is under the edge: ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`)
   return found
 }
 
@@ -96,8 +111,9 @@ export function cramped(root) {
 }
 
 /**
- * Tries all screens with the stick on either side. `named` says what is going on. Leaves the phone upright. The letters
- * of an iPhone are wider than those of the computers that run this, so here they are a little apart.
+ * Tries all screens with the stick on either side, or in the left hand and in the right one. `named` says what is going
+ * on. Leaves the phone upright. The letters of an iPhone are wider than those of the computers that run this, so here
+ * they are a little apart.
  */
 export async function fits(check, fingers, named) {
   const { page } = fingers
@@ -107,17 +123,21 @@ export async function fits(check, fingers, named) {
     await fingers.hold(width, height, covered)
     for (const side of ['left', 'right']) {
       await page.evaluate(side => {
-        const { controls } = peerrealms
-        if (controls.layout.side !== side) controls.preferences.swap(controls.held)
+        const { layout, preferences, held } = peerrealms.controls
+        if (preferences.only) preferences.changeOne({ hand: side })
+        else if (layout.side !== side) preferences.swap(held)
       }, side)
       await page.waitForTimeout(120)
-      const found = await page.evaluate(clashes, { covered, wide: width, high: height })
-      wrong.push(...found.map(what => `stick ${side}: ${what}`))
+      const found = await page.evaluate(clashes, { covered, wide: width, high: height, long: LONG })
+      wrong.push(...found.map(what => `${side}: ${what}`))
     }
     check(`${named}, everything fits on ${width} x ${height}`, !wrong.length, wrong)
   }
   await wider.evaluate(e => e.remove())
   await fingers.hold(390, 844, { top: 47, bottom: 34 })
-  await page.evaluate(() => peerrealms.controls.preferences.change({ side: { upright: 'left', sideways: 'left' } }))
+  await page.evaluate(() => {
+    const { preferences } = peerrealms.controls
+    if (!preferences.only) preferences.change({ side: { upright: 'left', sideways: 'left' } })
+  })
   await page.waitForTimeout(120)
 }
