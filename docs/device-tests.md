@@ -92,7 +92,7 @@ phone's screen and up to three fingers. The last column names the stories, which
 ¹ With weapons, a door and a bag that the test itself puts into a Realm without any, so that it can empty a rifle or take
 something away ([how](architecture.md#weapons-a-bag-and-doors)).
 
-An empty field is something that has no meaning there, such as a second thumb on a keyboard. About 2,500 unit tests of the
+An empty field is something that has no meaning there, such as a second thumb on a keyboard. About 2,600 unit tests of the
 controls, and 1,500 of the page around them, try what hardly ever happens: fingers in any order, a press and a release
 between two steps, an end that the browser never tells about.
 

@@ -15,6 +15,7 @@ export type Hand = ReturnType<typeof hand>
 export function hand(game: Driver, moves: Moves, helps = true, keeps = true) {
   const [alone, pedals] = [new Alone(), new Drive()]
   let push = { x: 0, y: 0 }
+  let handbrake = false
   return {
     game,
     alone,
@@ -41,6 +42,12 @@ export function hand(game: Driver, moves: Moves, helps = true, keeps = true) {
       push = { x: 0, y: 0 }
       this.wait(STEP)
     },
+    /** The handbrake, for so long. */
+    holds(seconds: number) {
+      handbrake = true
+      this.wait(seconds)
+      handbrake = false
+    },
     /** To the left or to the right, each in their own way. It is -1 or 1. */
     aside(side: number) {
       if (moves === 'arrows') return this.short(side < 0 ? 'steerLeft' : 'steerRight')
@@ -53,9 +60,9 @@ export function hand(game: Driver, moves: Moves, helps = true, keeps = true) {
     },
     wait(seconds: number, each: () => void = () => {}) {
       for (let t = 0; t < seconds; t += STEP) {
-        const p = alone.drive({ push, brake: 0, handbrake: false, keeps }, game.here, { moves, helps })
-        const { x, z, handbrake, boost } = pedals.step(p)
-        game.step(x, z, +handbrake | (+boost << 1))
+        const p = alone.drive({ push, brake: 0, handbrake, keeps }, game.here, { moves, helps })
+        const bits = pedals.step(p)
+        game.step(bits.x, bits.z, +bits.handbrake | (+bits.boost << 1))
         each()
       }
       return game.ride

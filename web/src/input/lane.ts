@@ -4,7 +4,7 @@
  */
 import { laneOf, pitchOf } from '../shared/city-plan.ts'
 import { clamp } from './axes.ts'
-import { AGAIN, type Aid, GAP, LEADS, NEAR } from './cruise.ts'
+import { AGAIN, AGAINST, type Aid, GAP, LEADS, NEAR } from './cruise.ts'
 import { REST } from './drive.ts'
 import type { Edge } from './intents.ts'
 import { ENDS, isBefore, isBeside, lineBeside, meets, type Past, parked, roomBeside, TURNS } from './past.ts'
@@ -86,6 +86,7 @@ interface Driven {
   own: number
   goes: boolean
   backs: boolean
+  reverses?: boolean
   bends?: boolean
   aside?: -1 | 0 | 1
 }
@@ -105,8 +106,8 @@ export class Lane {
   round?: Past
   /** So many steps it waits at most until nobody comes on that line. */
   yields = 0
-  /** The driver has turned the wheel, so the lane is the one that they have chosen. */
-  private led = false
+  /** The driver has turned the wheel, at most so far, and the lane is the one that they have chosen. */
+  private led = 0
   /** The last arrow, for how many steps it was held, and whether it only says where to go. */
   private arrow = { way: 0, steps: 0, held: false, asks: false }
   /** Steps since they have steered with an arrow. */
@@ -138,7 +139,7 @@ export class Lane {
         if (cancelled) this.wish = 0
       } else if (arrow.steps >= SHORT) this.rests = 0
       else {
-        this.led = false
+        this.led = 0
         this.flicks = true
       }
     }
@@ -166,7 +167,7 @@ export class Lane {
     const line = lineBeside(side, street, ride)
     const { round } = this
     if (line === undefined && round && street.id === this.id && clear(round.line, street, ride, 0, GOES, true)) {
-      this.led = false
+      this.led = 0
       return round.side === side
     }
     // Whoever says it twice does not have to wait any longer for that, and nobody waits in the middle of the street.
@@ -175,7 +176,7 @@ export class Lane {
     this.round = line === undefined ? undefined : { side, line }
     // It may have stood there from the beginning, and never held a lane yet. And whoever has steered before says this now.
     this.id = street.id
-    this.led = false
+    this.led = 0
     this.forgets()
     return !!this.round
   }
@@ -198,11 +199,12 @@ export class Lane {
   }
 
   /**
-   * Once for each step. `own` is how far the driver turns the wheel, and `goes` that somebody has said where to go on. `bends`:
+   * Once for each step. `own` is how far the driver turns the wheel, and `goes` that somebody has said where to go on.
+   * `backs`: the car goes back, and `reverses`: it does not only roll that way for a moment longer. `bends`:
    * the corner that they have asked for is near, or the car is going round it, or it turns round. `aside`: it drives back to
    * get past something on that side.
    */
-  step(ride: Ride, { own, goes, backs, bends = false, aside = 0 }: Driven): Aid {
+  step(ride: Ride, { own, goes, backs, reverses = backs, bends = false, aside = 0 }: Driven): Aid {
     const { arrow } = this
     if (arrow.held) arrow.steps = bends ? 0 : arrow.steps + 1
     this.rests++
@@ -212,7 +214,7 @@ export class Lane {
     const asks = this.asked(street)
     const leads = abs(own) >= LEADS
     this.flicks &&= leads
-    this.led ||= leads && !this.flicks
+    if (leads && !this.flicks && abs(own) > abs(this.led)) this.led = own
     // To the side of those who come the other way it goes only when nobody is near, and from the kerb into its lane as well.
     // Until then it makes its room. After one round of the lights those who are still far away have to stop for it, and
     // after two it goes anyhow.
@@ -246,7 +248,8 @@ export class Lane {
     const stays = this.ends || (stands && ((this.over && !backs) || roomFor(ride, backs, true, near + NOSE) < near))
     let steer = 0
     let most = street && (this.round || abs(street.turned) > SHARP) ? SLOWLY : Number.POSITIVE_INFINITY
-    if (!leads && street && backs) steer = aside ? this.swings(street, ride, aside) : this.returns(street, ride)
+    if (!leads && street && backs)
+      steer = aside ? this.swings(street, ride, aside) : reverses ? this.returns(street, ride) : 0
     else if (!leads && (passes || ride.speed > FROM))
       steer = street ? this.holds(street, ride, bends) : this.enters(ride)
     if (this.round && !leads && street) {
@@ -329,7 +332,7 @@ export class Lane {
     if (id !== this.id) this.goes(1)
     else if (this.led) this.chosen(street, ride)
     this.id = id
-    this.led = false
+    this.led = 0
     if (this.side > 0 && !this.round) this.forgets()
     else if (!arrow.held && !bends && this.passed(street, ride)) this.goes(1)
     if (this.round) return back(right - this.round.line, turned, speed, SHARPLY)
@@ -337,9 +340,13 @@ export class Lane {
     return back(right - this.side * laneOf(city!) - leans, turned, speed)
   }
 
-  /** They have turned the wheel, and let go of it now. Before something they want to get past it where the car is by then. */
+  /**
+   * They have turned the wheel, and let go of it now. Before something they want to get past it where the car is by then. If
+   * that says nothing, they are still on the same way past it, unless they have turned the wheel far to the other side.
+   */
   private chosen(street: Street, ride: Ride) {
     const { right, turned } = street
+    const { led, round } = this
     const lane = laneOf(ride.city!)
     const there = right - sin(turned) * ride.speed * SOON
     this.goes(there < 0 ? -1 : 1)
@@ -347,6 +354,7 @@ export class Lane {
     const off = there - lane
     if (abs(off) > WITHIN) this.goesRound(off < 0 ? -1 : 1, street, ride)
     else if (abs(turned) > AWAY) this.goesRound(turned > 0 ? -1 : 1, street, ride)
+    else if (round && led * round.side > -AGAINST) this.goesRound(round.side, street, ride)
   }
 
   /** Whether the car is past what was in its own lane, there is room for it now, and it would not stop at once before anything. */
@@ -423,7 +431,7 @@ export class Lane {
     const { id } = street
     if (this.led || id !== this.id) this.goes(this.over ? -1 : 1)
     this.id = id
-    this.led = false
+    this.led = 0
     const beside = this.round || this.side < 0
     if (beside && this.steps++ % OFTEN === 0 && clear(laneOf(ride.city!), street, ride, BACK, FORTH)) this.goes(1)
     return this.keeps(street, ride)
@@ -456,7 +464,8 @@ export class Lane {
     this.goes(1)
     this.yields = 0
     this.forgets()
-    this.led = this.ends = this.over = false
+    this.led = 0
+    this.ends = this.over = false
     this.outside = 0
   }
 }

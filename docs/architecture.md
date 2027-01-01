@@ -277,7 +277,9 @@ Why it is as it is:
 - **In a street a tap means a side, and not a place.** On the picture of a phone the next street is only a few points wide.
   Whoever has pressed **Back** wants to get past something. As long as that is no farther away than 15 metres, a tap to the
   side means the way past it there, and right beside the thing is a side already: on a phone held sideways the free road is
-  there. Nearer to the middle, or from farther away, a tap is a place.
+  there. Nearer to the middle, or from farther away, a tap is a place. While the car turns round it stands across the street
+  for a moment, with a house before it. Nobody wants to go in there, so a tap is no place by then. In the open it is one, and
+  the car goes there as soon as it has turned round (`Alone.chase`).
 - **In a street an arrow to the side means a side as well.** Whoever holds the lane would undo at once what a third of a second
   does to the wheel. So it is like the lever for the lights that blink: the car turns to that side at the next crossing. That
   counts from the moment at which the arrow goes down, however long it stays there, because a thumb that is slow or trembles
@@ -295,17 +297,29 @@ Why it is as it is:
   who come wait for it there, and both would wait for ever (`Lane.looks`). It comes back into its lane as soon as there is
   room, and as nothing else stands before it until it gets there (`Lane.passed`). Otherwise the lane is the way past that other
   thing. Where it is narrow, it backs up and tries again, up to eight times, a metre farther each time, and only as long as it
-  gets any farther or turns. From a place at the kerb there is only one way out, so **Go** is enough there, and the car also
-  waits for those who come from behind. It asks for no press either where its own lane is free and only its nose points to
+  gets any farther or turns. Whoever presses once more begins anew with all of that (`Alone.anew`). From a place at the kerb
+  there is only one way out, so **Go** is enough there, and the left arrow and every push are like it. The car also waits for
+  those who come from behind. It asks for no press either where its own lane is free and only its nose points to
   something, as in the middle of a crossing (`Lane.home`). Where no other way is to be seen right beside the thing, the car
   stays on the one that it is on, whatever somebody presses there. And whoever steers past something with the stick is helped
   on the side on which the car is when they let go (`Lane.chosen`).
 - **Half a turn takes as many goes as it needs.** A street with parked cars is seldom wide enough for one. So the car goes back
   two and a half metres with the wheel the other way, and on again, for as long as it gets any farther with that
-  (`Alone.shunts`). To tell the driver to drive back first would be worse: others may stand right behind them.
+  (`Alone.shunts`). To tell the driver to drive back first would be worse: others may stand right behind them. On the way
+  round the nose does not go where it points, so the car also looks a little along the bend (`Alone.along`), or a corner of it
+  would touch what stands there. Where all of that gets it no farther, it may touch things, no faster than somebody walks.
 - **Whoever is impatient still gets there.** The car does such things by itself, and it may begin by going the wrong way, so
   many press again. While it makes its room or turns round, a push ahead, the upper arrow or **Boost** means that it goes on
-  from where it is, and a push or an arrow to the same side changes nothing. Only the other side, a pull and **Stop** end it.
+  from where it is, and the same side once more changes nothing. **Stop**, a list and the handbrake only interrupt half a turn:
+  **Go** goes on with it, and so does **Turn round** once more.
+- **Whoever has changed their mind gets out of it.** One press to the other side takes back half a turn (`Alone.takesBack`),
+  and so do **Back** and a firm pull. Once the car looks along its street the other way, half a turn is as good as done, and a
+  side means the next crossing again. On the way past something that is still ahead, the other side means the other side of
+  that.
+- **A thumb may rest on the stick, and tremble.** Where somebody steers, 30 in a hundred to the side are enough. But what the
+  car does by itself only ends from 45 or 60 in a hundred on (`FIRMLY`, `PULLS` and `AGAINST`), and when that lasts for more
+  than a tenth of a second (`LASTS`). With 30 there as well, the trembling thumb below ended nine of ten half turns without
+  wanting to. Now nearly all of them succeed.
 - **The others make room.** Nobody waits longer than two rounds of the lights, or a street full of cars would never let them
   out. So the traffic does its part, in `crates/core/src/traffic.rs`. It sees the car of a player as it really stands, also
   across the street and with its nose just out of the lane, it leaves room behind it, and nobody drives into a crossing when a
@@ -324,6 +338,9 @@ Why it is as it is:
   no way past something (`shut`), and something that the help has not seen, against which the car has pushed for a second and a
   half (`blocked`). `Play.wayOut` has words for each of these, and for what the driver has in their hands. After a while the
   lower arrow is an arrow again, for driving back, and no longer **Stop**.
+- **Where there is no room, the car may touch things.** It would never get out otherwise. So it no longer brakes for them when
+  it is `tight`, but goes no faster than 2 metres a second. That is only between two things that stay there, and never in a
+  queue. Once the car has tried everything that it can do by itself (`vain`), arrows and the stick steer.
 - **The middle of the view is where no button is.** On a small phone, and with big buttons on every phone, one of them would
   lie on the crosshair. So `layout.ts` says where the middle is, and `View.center` moves the picture there. The camera looks
   the same way as before, so whatever aims with it needs to know nothing. On a phone held upright it goes up a little
@@ -342,7 +359,8 @@ Why it is as it is:
   biggest phones, held sideways and with **Very large** buttons, have it 73 mm away.
 - **Whatever goes on by itself ends** with every change of the situation: nobody walks on behind a window. A car brakes when a
   list or the menu opens, because nobody has another hand for the brake, and it rolls out when the page loses the focus.
-  Whoever is at the wheel after that is still in the same place, so **Go** leads on past the same thing (`Alone.halt`).
+  Whoever is at the wheel after that is still in the same place, so **Go** leads on past the same thing, and goes on with half
+  a turn (`Alone.halt`). Where the car only drives while somebody pushes, what one push has begun ends when they let go.
   Everything begins anew (`Alone.clear`) only for somebody who is somewhere else now (out of the car, in another seat, fallen
   out of the Realm or in another one), or has something else in their hands (another way to move, the keys W, A, S and D, or
   two hands).

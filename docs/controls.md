@@ -99,11 +99,15 @@ stops first.
 - **It gets past things.** When something stands in your lane, the car stops a few metres before it. Say on which side you want
   to get past: press the arrow for that side, push the stick to it once, or tap on that side of the thing. The car waits until
   nobody comes the other way, goes past, and comes back into its lane. Where it is narrow, it backs up and tries again by
-  itself. The game says so when there is no room on that side, and also when the whole street is closed. Then choose
-  **Turn round** under **Actions**, or under **More actions** with half a controller. The car turns where it stands and drives
-  back. Where the street is too narrow for that, it goes back and on again a few times.
-- **It leaves a place at the kerb by itself.** Press **Go** or the upper arrow, or push the stick. The car waits until nobody
-  comes from behind, and drives into its lane.
+  itself. The game says so when there is no room on that side, and also when the whole street is closed.
+- **It turns round by itself.** Choose **Turn round** under **Actions**, or under **More actions** with half a controller. The
+  car turns where it stands and drives back. Where the street is too narrow for that, it goes back and on again a few times.
+- **You can change your mind.** While the car turns round, the other arrow, or a push or a tap to the other side, takes that
+  back. Before something in the way, the other arrow or a tap on the other side means that the car goes past it there. **Stop**
+  only interrupts what it does, and **Go** goes on with it. And while the car does something by itself, your thumb may rest on
+  the stick, also when it trembles a little.
+- **It leaves a place at the kerb by itself.** Press **Go**, the upper or the left arrow, or push the stick. The car waits
+  until nobody comes from behind, and drives into its lane.
 - **It may stand and wait.** The game then says why, and what to do. Behind other cars, for example those that wait at a red
   light, do nothing: it goes on by itself. Where the last street ends, steer to the side.
 - **The arrows can still steer.** They do so wherever there is no street, and in the middle of a crossing. In a street hold
@@ -112,7 +116,7 @@ stops first.
 - Traffic lights are for the others: it does not stop at a red one. So at a crossing somebody may run into you now and then.
   Nothing breaks, and you drive on.
 - When you open **Actions** or the menu, the car stops: you have no other hand for the brake. **Go** or the upper arrow takes
-  it on from there, also in the middle of its way past something.
+  it on from there, also in the middle of its way past something, or while it turns round.
 - If you would rather do all of it yourself, take away the tick at **Help with driving**. It is under
   **Settings and help**, in the part **Touch**, or **Controller** if you hold half a controller. Then the arrows do nothing but
   steer, and the car no longer brakes for what is in its way. Whoever taps places still stays in their lane.

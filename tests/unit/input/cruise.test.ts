@@ -596,19 +596,67 @@ describe('half a turn', () => {
     expect([c.now.speed > 5, Math.abs(c.now.heading - Math.PI) < 0.35]).toEqual([true, true])
   })
 
-  it('ends when somebody steers, brakes or stops', () => {
-    for (const end of ['steers', 'brakes', 'stops']) {
-      const c = car()
-      c.cruise.round()
-      c.wait(1)
-      if (end === 'steers') c.push(0.6, 0)
-      if (end === 'brakes') c.push(0, -0.6)
-      if (end === 'stops') c.cruise.stop()
-      c.wait(0.1)
-      c.lift()
-      c.wait(0.1)
-      expect(c.now.steer).toBe(0)
-    }
+  it.each([
+    ['steers to the other side', 0.6, 0],
+    ['brakes', 0, -0.6],
+  ])('ends when somebody %s', (_, x, y) => {
+    const c = car()
+    c.cruise.round()
+    c.wait(1)
+    c.push(x, y)
+    c.wait(0.1)
+    c.lift()
+    c.wait(0.1)
+    expect([c.cruise.turns, c.now.steer]).toEqual([false, 0])
+  })
+
+  it.each<[string, (c: ReturnType<typeof car>) => void]>([
+    ['Stop', c => c.cruise.stop()],
+    ['a list', c => c.cruise.clear()],
+    [
+      'the handbrake',
+      c => {
+        c.now.handbrake = true
+        c.wait(1)
+        c.now.handbrake = false
+      },
+    ],
+  ])('is only interrupted by %s, and then goes on with Go', (_, stops) => {
+    const c = car()
+    c.cruise.round()
+    c.wait(1.2)
+    stops(c)
+    expect(c.wait(2.5)).toBeLessThan(0.1)
+    const { heading } = c.now
+    expect(c.wait(2)).toBeLessThan(0.1)
+    expect([c.cruise.turns, c.now.heading]).toEqual([true, heading])
+    c.cruise.flip()
+    c.wait(5)
+    expect(Math.abs(c.now.heading - Math.PI)).toBeLessThan(0.35)
+    expect(c.now.speed).toBeGreaterThan(5)
+  })
+
+  it('ends as soon as somebody drives back themselves', () => {
+    const c = car()
+    c.cruise.round()
+    c.wait(1.2)
+    c.cruise.stop()
+    c.wait(1)
+    c.press('brake')
+    c.wait(1)
+    expect([c.cruise.turns, c.now.speed < 0]).toEqual([false, true])
+  })
+})
+
+describe('Go after a list', () => {
+  it('means to go on also where the car was driving when it opened', () => {
+    const c = car()
+    c.cruise.flip()
+    c.wait(3)
+    c.cruise.clear()
+    expect([c.cruise.keep, c.cruise.rolls]).toEqual([0, false])
+    c.cruise.flip()
+    expect(c.cruise.keep).toBe(9)
   })
 })
 

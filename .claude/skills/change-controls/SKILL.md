@@ -128,6 +128,10 @@ To know how long a touch takes to show, before and after:
   `alone.ts`. What may still be true after a list, such as on which side the car gets past something, ends in `clear`.
 - **A car that has stopped by itself has to say why.** Otherwise it looks broken. `Cruise` knows whether it waits (`waits`),
   whether that will ever end (`halts`, `stuck`) and whether it has pushed in vain (`blocked`).
+- **Whatever a car does by itself, somebody presses something in the middle of it.** Nearly all faults of driving with one thumb
+  were found there. So try each new thing with the same press once more, the other side, Stop and Go, Back and Go, a list, the
+  handbrake, and a thumb that trembles on the stick (`rests` in [past.test.ts](../../../tests/unit/input/past.test.ts)), early
+  and late, with little room, and in a Realm without streets. It has to go on, or say why not.
 - **The loop has only one `ride`,** and fills it anew for each step. Keep its numbers, never the object.
 - **A stopwatch lies on a busy computer.** Measure speeds in steps of the simulation, as `pace()` in
   [player.mjs](../../../tests/e2e/player.mjs) does.

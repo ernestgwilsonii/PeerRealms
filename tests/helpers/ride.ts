@@ -41,9 +41,14 @@ function withCar(
   more: object[],
 ) {
   realm.objects.push({ id: 'mine', kind: 'car', pos: [x, 0, z], rot: [0, (heading * 180) / Math.PI, 0] }, ...more)
-  // Beside its door.
-  realm.spawn = [x + Math.cos(heading) * 2.62, 1.2, z - Math.sin(heading) * 2.62]
-  return new Driver(JSON.stringify(realm))
+  // Beside one of its doors. At the other one a wall may be in between, or another car nearer to them than this one.
+  for (const side of [2.62, -2.62]) {
+    realm.spawn = [x + Math.cos(heading) * side, 1.2, z - Math.sin(heading) * side]
+    const driver = new Driver(JSON.stringify(realm))
+    if (driver.sits({ x, z })) return driver
+    driver.free()
+  }
+  throw new Error('Nobody gets into that car')
 }
 
 export class Driver {
@@ -74,9 +79,13 @@ export class Driver {
     } as unknown as typeof this.there
     this.pass(1)
     const [car] = this.client.cars_near()
-    this.host.on_message(this.id, JSON.stringify({ t: 'sit', car, seat: 0, request: 1 }))
+    if (car !== undefined) this.host.on_message(this.id, JSON.stringify({ t: 'sit', car, seat: 0, request: 1 }))
     this.pass(0.5)
-    if (!this.client.car().length) throw new Error('Nobody sits in the car')
+  }
+
+  sits({ x, z }: Place) {
+    const { ride } = this
+    return this.client.car().length > 0 && Math.hypot(ride.x - x, ride.z - z) < 1
   }
 
   /** One step of the simulation: `x` to the right, `z` below 0 for gas. */

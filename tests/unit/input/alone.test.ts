@@ -124,6 +124,34 @@ describe('a car in the open, for whoever only taps', () => {
     expect(z - at.z).toBeLessThan(8)
   })
 
+  it.each([0.2, 0.6, 1, 1.5])(
+    'finishes half a turn first, and then drives to a place tapped after %d seconds',
+    after => {
+      const wall = { id: 'wall', kind: 'box', pos: [0, 1, -8], size: [14, 2, 0.6] }
+      for (const [x, z, far] of [
+        [0, 30, false],
+        [-16, 0, false],
+        [0, -60, true],
+      ] as const) {
+        const c = hand(field({ x: 0, z: 0, heading: 0 }, [wall]), 'tap')
+        c.alone.cruise.go()
+        c.wait(4)
+        c.round()
+        c.wait(after)
+        c.tap(x, z, { far })
+        let [changes, was] = [0, c.alone.cruise.keep < 0]
+        c.wait(12, () => {
+          const backs = c.alone.cruise.keep < 0
+          changes += +(backs !== was)
+          was = backs
+        })
+        // Back for its room and ahead again, but it does not shake on the spot.
+        expect(changes).toBeLessThan(5)
+        expect(hypot(c.game.ride.x - x, c.game.ride.z - z)).toBeLessThan(4)
+      }
+    },
+  )
+
   it('takes another place on the way there', () => {
     const c = drive()
     c.tap(0, -60)
@@ -428,7 +456,8 @@ describe('an arrow in a city', () => {
   })
 
   it('leads over there no more when a list has opened before the car has got there', () => {
-    const c = before(66, { z: 36, more: [ahead] })
+    // So near that the car would stay in the other lane.
+    const c = before(66, { z: 36, more: [{ ...ahead, pos: [40.38, 0, -30] }] })
     c.edge('steerLeft', true)
     c.wait(1.3)
     expect(streetFor(c.game.ride)!.right).toBeGreaterThan(1)
@@ -558,24 +587,56 @@ describe('a car that is wedged in', () => {
     return hand(city({ x: 40.38, z: 20, heading: 0 }, { more: others }), moves)
   }
 
-  it('may touch what is around it once it has stood before something each way, and gets out', () => {
-    const c = wedged('arrows')
-    c.alone.cruise.go()
-    c.wait(2)
-    expect([c.alone.tight, c.alone.cruise.waits > 0]).toEqual([false, true])
-    c.alone.back()
-    c.wait(2)
-    expect(c.alone.tight).toBe(true)
-    // Nothing brakes it now, and an arrow turns the wheel, for as long as somebody holds it: until the car is out.
-    c.edge('steerLeft', true)
-    for (let i = 0; i < 12 * 90 && c.alone.tight; i++) {
-      if (i % 90 === 0) c.alone.cruise[i % 180 ? 'back' : 'go']()
-      c.wait(STEP)
+  it('gets out with one press, also after somebody has gone on and back there themselves', () => {
+    for (const moves of ['arrows', 'tap', 'stick'] as const) {
+      const c = wedged(moves)
+      c.alone.cruise.go()
+      c.wait(2)
+      expect([c.alone.tight, c.alone.cruise.waits > 0]).toEqual([false, true])
+      c.alone.back()
+      c.wait(2)
+      // Now it may touch what is around it.
+      expect(c.alone.tight).toBe(true)
+      c.alone.cruise.go()
+      c.wait(4)
+      c.aside(-1)
+      c.wait(10)
+      expect([moves, c.alone.tight, c.game.ride.z < 5]).toEqual([moves, false, true])
     }
-    c.edge('steerLeft', false)
-    expect(c.alone.tight).toBe(false)
-    c.alone.cruise.go()
-    expect(c.wait(6).z).toBeLessThan(5)
+  })
+
+  it('touches that no faster than somebody walks', () => {
+    const others = [4.8, -6.3].map((z, i) => ({ id: `car${i}`, kind: 'car', pos: [40.38, 0, 20 + z] }))
+    const c = hand(city({ x: 40.38, z: 20, heading: 0 }, { more: others }), 'arrows')
+    c.short('brake')
+    c.wait(2.5)
+    c.short('gas')
+    let most = 0
+    c.wait(6, () => (most = Math.max(most, c.game.ride.speed)))
+    expect(c.alone.tight).toBe(true)
+    expect(most).toBeGreaterThan(1)
+    expect(most).toBeLessThan(2.3)
+  })
+
+  it('leaves the wheel to an arrow or to the stick once it can do nothing more by itself', () => {
+    for (const moves of ['arrows', 'stick'] as const) {
+      const others = [4.4, -4.4].map((z, i) => ({ id: `car${i}`, kind: 'car', pos: [40.38, 0, 20 + z] }))
+      const c = hand(city({ x: 40.38, z: 20, heading: 0 }, { more: others }), moves)
+      c.alone.cruise.go()
+      c.wait(2)
+      const steers = () => {
+        if (moves === 'arrows') c.edge('steerLeft', true)
+        else c.push(-0.9, 0)
+        c.wait(0.2)
+        const { own } = c.alone.cruise
+        c.edge('steerLeft', false)
+        c.push(0, 0)
+        return own
+      }
+      expect([moves, steers()]).toEqual([moves, 0])
+      c.wait(9)
+      expect([moves, c.alone.tight, steers()]).toEqual([moves, true, -1])
+    }
   })
 
   it('is not wedged in when it only stands before something and drives back', () => {

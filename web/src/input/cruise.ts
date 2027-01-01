@@ -30,6 +30,11 @@ const [LEAST, RETURNS] = [8, 9]
 const SOON = 36
 /** Whoever turns the wheel this far leads, and nothing helps them any more. */
 export const LEADS = 0.3
+/**
+ * And this far to the other side it ends half a turn, or the way past something. A thumb that only rests on the stick, and
+ * trembles, turns it less.
+ */
+export const AGAINST = 0.6
 /** For something in the way it brakes like this, in metres per second and second. */
 const SOFTLY = 8
 /** It leaves so many metres before that. */
@@ -126,7 +131,7 @@ export class Cruise {
   private here = { x: 0, z: 0 }
   /** What is left of half a turn, in radians, and to which side it goes. */
   private rounds = 0
-  private way: -1 | 1 = -1
+  way: -1 | 1 = -1
   /** What it waits for will not go away by itself, or it only lets others drive past. */
   private stays = false
   private yields = false
@@ -138,14 +143,23 @@ export class Cruise {
     return this.keep !== 0 || Math.abs(this.speed) > REST
   }
 
-  /** It goes backwards, or would. */
+  /** Somebody drives it back, or it does so by itself. */
+  get reverses() {
+    return this.keep < 0 || this.pull === 'backs'
+  }
+
+  /** It goes backwards, or would. It may also only roll that way for a moment longer. */
   get backs() {
-    return this.keep < 0 || this.pull === 'backs' || this.speed < -REST
+    return this.reverses || this.speed < -REST
   }
 
   /** It is about to turn round, or doing it. */
   get turns() {
     return this.rounds > 0
+  }
+
+  turnsTo(side: number) {
+    return this.turns && side === this.way
   }
 
   /** It stands before something that will not go away by itself. */
@@ -222,8 +236,9 @@ export class Cruise {
     this.blocked = undefined
   }
 
+  /** What is left of half a turn goes on with the next Go. */
   stop() {
-    this.keep = this.rounds = this.waits = 0
+    this.keep = this.waits = 0
     this.stops = true
     this.boosts = this.leaves = false
     this.blocked = undefined
@@ -253,7 +268,7 @@ export class Cruise {
     const pedal = brake ? -brake : soft(push.y, slack)
     if (pedal >= 0) this.pull = undefined
     // Whoever steers to the side to which it turns round anyway only helps with that.
-    const round = this.turning(now.heading, pedal < 0 || (Math.abs(own) >= LEADS && own * this.way < 0))
+    const round = this.turning(now.heading, pedal < 0 || (Math.abs(own) >= AGAINST && own * this.way < 0))
     this.own = own
     this.pushes = pedal > 0
     const top = this.boosts ? BOOSTED : FASTEST
@@ -304,7 +319,7 @@ export class Cruise {
       : handbrake
         ? own
         : clamp(own + aid.steer * Math.max(0, 1 - Math.abs(own) / LEADS), -1, 1)
-    const gear = this.keep < 0 || this.pull === 'backs' ? 'R' : 'D'
+    const gear = this.reverses ? 'R' : 'D'
     return { gas, brake: stop, steer, handbrake, boost: this.boosts, speed, gear }
   }
 
@@ -321,7 +336,7 @@ export class Cruise {
 
   /** As much gas as it takes to get to this speed, and to stay there. */
   private to(v: number) {
-    const now = this.keep < 0 || this.pull === 'backs' ? -this.speed : this.speed
+    const now = this.reverses ? -this.speed : this.speed
     return v > now ? clamp((v - now) * 0.6, HOLDS, 1) : 0
   }
 
@@ -391,9 +406,9 @@ export class Cruise {
     return this.rounds > 0
   }
 
-  /** Nothing goes on by itself any more, and the car rolls out. */
+  /** Nothing goes on by itself any more, and the car rolls out. Half a turn goes on as it does after Stop. */
   clear() {
-    this.keep = this.wheel = this.rounds = this.waits = this.tried = 0
+    this.keep = this.speed = this.wheel = this.waits = this.tried = 0
     this.arrow = { id: '', way: 0, held: false, left: 0 }
     this.boosts = this.leaves = this.stops = this.stays = this.yields = this.pulls = this.pushes = false
     this.pull = this.blocked = undefined

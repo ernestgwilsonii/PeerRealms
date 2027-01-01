@@ -7,6 +7,7 @@ import { type Ride, roomFor, streetFor } from '../../../web/src/input/ride.ts'
 import type { Moves } from '../../../web/src/input/settings.ts'
 import { hand as drives, type Hand, LANE, STEP } from '../../helpers/hand.ts'
 import { city, type Driver, field } from '../../helpers/ride.ts'
+import { dice, shaking, thumbs } from '../../helpers/thumbs.ts'
 
 const { PI, abs, hypot, max, sin } = Math
 /** The lane that leads north, the one beside it, and where cars are parked. */
@@ -20,7 +21,19 @@ const kept = (game: Driver) => {
   games.push(game)
   return game
 }
-const hand = (game: Driver, moves: Moves, helps?: boolean) => drives(kept(game), moves, helps)
+const hand = (game: Driver, moves: Moves, helps?: boolean, keeps?: boolean) => drives(kept(game), moves, helps, keeps)
+/** The thumb rests on the stick for so long, and trembles. */
+function rests(c: Hand, seconds: number, seed: number) {
+  const at = shaking(thumbs.trembling, dice(seed))
+  c.wait(seconds, () => {
+    const { x, y } = at()
+    // Like any stick it has no effect in the first part of its way.
+    const far = hypot(x, y)
+    const by = far > 0.1 ? (far - 0.1) / 0.9 / far : 0
+    c.push(x * by, y * by)
+  })
+  c.push(0, 0)
+}
 
 /** They stand in that lane, or beside it. */
 const car = ({ x = RIGHT, z = 0, turned = 0 } = {}) => ({
@@ -74,21 +87,21 @@ function bump(c: Hand, seconds: number, each = () => {}) {
   return most
 }
 const right = ({ game }: Hand) => streetFor(game.ride)!.right
-/** Somebody comes the other way, twenty metres ahead, or from behind in the same lane, for as long as this says so. */
-function meeting({ game }: Hand, comes: () => boolean, behind = false) {
+/** From now on the car sees what this makes of it. */
+function sees({ game }: Hand, changed: (now: Ride) => Ride) {
   const ride = () => Reflect.get(Object.getPrototypeOf(game), 'ride', game) as Ride
-  Object.defineProperty(game, 'ride', {
-    get() {
-      const now = ride()
-      const far: Ride['far'] = (from, way, most, stays) => {
-        const free = now.far(from, way, most, stays)
-        const there = behind ? abs(from.x - RIGHT) < 1 && way.z > 0 : from.x < 37 && way.z < 0
-        return !stays && comes() && there ? Math.min(20, free) : free
-      }
-      return { ...now, far }
-    },
-  })
+  Object.defineProperty(game, 'ride', { get: () => changed(ride()) })
 }
+/** Somebody comes the other way, twenty metres ahead, or from behind in the same lane, for as long as this says so. */
+const meeting = (c: Hand, comes: () => boolean, behind = false) =>
+  sees(c, now => ({
+    ...now,
+    far(from, way, most, stays) {
+      const free = now.far(from, way, most, stays)
+      const there = behind ? abs(from.x - RIGHT) < 1 && way.z > 0 : from.x < 37 && way.z < 0
+      return !stays && comes() && there ? Math.min(20, free) : free
+    },
+  }))
 
 describe('something in the street', () => {
   const look = (more: object[], at = {}) => {
@@ -356,6 +369,25 @@ describe('a car on its way past something', () => {
     expect([ample(free, 0.5), ample(free, 1.5)]).toEqual([true, false])
   })
 
+  it('looks once more before it pulls out after Stop, but on the right of something nobody has to', () => {
+    const yields = (side: -1 | 1) => {
+      const { ride, lane } = at({}, [car()], side)
+      lane.yields = 0
+      lane.looks(ride)
+      return lane.yields > 0
+    }
+    expect([yields(-1), yields(1)]).toEqual([true, false])
+  })
+
+  it('is on that way until it is in its own lane, also where that is the way past it', () => {
+    const { lane, step } = at({ x: 37 }, [car({ x: 38 })], 1)
+    expect(lane.round).toMatchObject({ side: 1, line: expect.closeTo(LANE, 0) })
+    for (let i = 0; i < 60; i++) step({ speed: 3 })
+    expect(lane.passes).toBe(true)
+    for (let i = 0; i < 60; i++) step({ speed: 3, x: RIGHT })
+    expect(lane.round).toBeUndefined()
+  })
+
   it('goes straight back once it is on its line, and turns its nose there before that', () => {
     const steer = (x: number, heading: number) => {
       const { step } = at({ x, heading, z: 4.5 }, [car()], 1)
@@ -392,6 +424,23 @@ describe('a car on its way past something', () => {
       at({ x: 42.4, heading: -0.1, z }, [car()], 1).step({ speed: -1 }, { backs: true }).steer
     expect(steer(4.5)).toBeGreaterThan(0.1)
     expect(steer(2.5)).toBe(0)
+  })
+})
+
+describe('a traffic island', () => {
+  it('has the car on its side until the end, also where the lane on the other side of it is free', () => {
+    const island = { id: 'island', kind: 'box', pos: [38, 1, -3], size: [0.6, 2, 10] }
+    for (const [z, turned] of [
+      [5.2, 0.17],
+      [8.2, 0.17],
+      [8.2, 0.35],
+    ]) {
+      const c = hand(city({ x: 38.9, z, heading: turned }, { more: [island] }), 'arrows')
+      c.wait(0.5)
+      c.aside(-1)
+      c.wait(8)
+      expect([z, turned, c.game.ride.z < -12]).toEqual([z, turned, true])
+    }
   })
 })
 
@@ -652,6 +701,21 @@ describe('one press to a side', () => {
     }
   })
 
+  it.each(['Stop', 'a list'])('goes on with Go also after %s while the car still makes its room', how => {
+    for (const seconds of [0.2, 0.5, 0.8, 1.1]) {
+      const c = hand(north([car({ z: 7.1 })], { z: 12 }), 'arrows')
+      c.alone.cruise.go()
+      c.wait(2.5)
+      c.aside(-1)
+      c.wait(seconds)
+      if (how === 'Stop') c.alone.roll()
+      else c.alone.halt()
+      c.wait(1)
+      c.alone.roll()
+      expect([seconds, bump(c, 9) < 0.6, c.game.ride.z < -5]).toEqual([seconds, true, true])
+    }
+  })
+
   it('goes to the other side when somebody changes their mind, without a touch', () => {
     // With the stick they steer by then.
     for (const moves of ['arrows', 'tap'] as const)
@@ -707,6 +771,107 @@ describe('one press to a side', () => {
           expect(bump(c, 12)).toBeLessThan(0.6)
           expect(c.game.ride.z).toBeLessThan(-15)
         }
+  })
+
+  it('is not said to be of no use on either side as long as the car is on its way', () => {
+    const c = before([car(), wall(14, { x: 38, z: -12 })])
+    c.aside(-1)
+    c.wait(1)
+    c.aside(1)
+    expect([c.alone.lane.round?.side, c.alone.shut, c.alone.closed]).toEqual([-1, 'side', false])
+  })
+
+  it('leads past something in the middle of the street as well, before the car gets back into its lane', () => {
+    const wide = { ...wall(1.14, { x: 37.08, z: -16.34 }), size: [1.14, 2, 2.93] }
+    const c = before([car({ x: 37.75, z: -1.81, turned: 46 }), wide], 'tap')
+    c.aside(-1)
+    expect(bump(c, 12)).toBeLessThan(0.6)
+    expect(c.game.ride.z).toBeLessThan(-30)
+    expect(right(c)).toBeCloseTo(LANE, 0)
+  })
+
+  it('is enough also while the thumb rests on the stick after that, and trembles', () => {
+    for (const thing of [car(), wall(4)])
+      for (const side of [-1, 1])
+        for (const seed of [13, 990, 1967, 4898]) {
+          const c = before([thing], 'stick', { z: 5.2 })
+          c.aside(side)
+          rests(c, 5, seed)
+          c.wait(9)
+          expect([thing.id, side, seed, c.game.ride.z < -8]).toEqual([thing.id, side, seed, true])
+        }
+    // Where it is narrow it needs longer, and the thumb leans to the other side in the meantime.
+    for (const front of [0.5, 1.2, 2]) {
+      const c = between(front, 1, 'stick')
+      c.aside(1)
+      rests(c, 5, 9783)
+      c.wait(9)
+      expect([front, c.game.ride.z < 0]).toEqual([front, true])
+    }
+  })
+
+  it.each([-1, 1])(
+    'is not forgotten when the stick is only touched after that, but when it goes far to the other side: %d',
+    side => {
+      for (const [by, goes] of [
+        [0.3, true],
+        [0.7, false],
+      ] as const) {
+        const c = before([car()], 'stick')
+        c.aside(side)
+        while (c.alone.cruise.keep < 0) c.wait(STEP)
+        c.pushed(-side * by, 0, 0.1)
+        c.wait(8)
+        expect([by, c.game.ride.z < -8, c.alone.offers]).toEqual([by, goes, !goes])
+      }
+    },
+  )
+
+  it.each([-1, 1])('means the same side as before when the thumb only leans to the other one: %d', side => {
+    for (const [by, seconds, now] of [
+      [0.4, 0.2, side],
+      [0.9, 0.1, side],
+      [0.6, 0.2, -side],
+    ] as const) {
+      const c = before([car()], 'stick', { z: 5.2 })
+      c.aside(side)
+      expect(c.alone.cruise.keep).toBeLessThan(0)
+      c.pushed(-side * by, 0, seconds)
+      expect([by, c.alone.lane.round?.side]).toEqual([by, now])
+    }
+  })
+
+  it.each([0.15, 0.25, 0.4, 0.5])('makes its room first when somebody pushes ahead only lightly: %d', by => {
+    const c = before([car()], 'stick', { z: 5.2 })
+    c.aside(-1)
+    expect(c.alone.cruise.keep).toBeLessThan(0)
+    c.pushed(0, by, 0.1)
+    expect(c.alone.cruise.keep < 0).toBe(by < 0.45)
+    expect(bump(c, 8)).toBeLessThan(0.6)
+    expect(c.game.ride.z).toBeLessThan(-8)
+  })
+
+  it.each([0.5, 0.9])('is over when somebody pulls the stick back, but not for a light pull: %d', by => {
+    for (const after of [0.2, 0.6, 1.2, 1.8]) {
+      const c = before([car()], 'stick')
+      c.aside(-1)
+      c.wait(after)
+      c.pushed(0, -by, 0.4)
+      c.wait(8)
+      expect([after, c.game.ride.z < -8]).toEqual([after, by < 0.6])
+    }
+  })
+
+  it('lets a light pull drive the car back again after Stop', () => {
+    const c = before([car()], 'stick')
+    c.aside(-1)
+    c.wait(1.2)
+    c.alone.roll()
+    c.wait(1.5)
+    const { z } = c.game.ride
+    expect(c.alone.lane.round).toBeDefined()
+    c.pushed(0, -0.55, 2)
+    expect(c.game.ride.z).toBeGreaterThan(z + 0.5)
   })
 
   it('begins anew before the next thing, however often the car has tried before', () => {
@@ -771,6 +936,58 @@ describe('one press to a side', () => {
     c.wait(9, () => (tight ||= c.alone.tight))
     expect([tight, c.alone.tight]).toEqual([true, false])
     expect(c.game.ride.z).toBeLessThan(0)
+  })
+
+  it('has as many goes left as before after Stop and Go, where it needs many', () => {
+    const c = between(0.4, 0.5, 'arrows')
+    c.aside(-1)
+    for (let [goes, was] = [0, false]; goes < 5; ) {
+      c.wait(STEP)
+      const { backs } = c.alone.cruise
+      if (backs && !was) goes++
+      was = backs
+    }
+    c.alone.roll()
+    c.wait(1)
+    c.alone.roll()
+    expect(bump(c, 16)).toBeLessThan(0.6)
+    expect(c.game.ride.z).toBeLessThan(-5)
+  })
+
+  it.each([0, 4, 12])(
+    'needs no more room when somebody has pressed Stop and Go again and again before that: %d',
+    times => {
+      const c = before([wall(4)], 'arrows', { z: 3.2 })
+      c.aside(-1)
+      let most = 0
+      const see = () => (most = max(most, c.game.ride.z))
+      for (let i = 0; i < times; i++) {
+        c.wait(0.2, see)
+        c.alone.cruise.stop()
+        c.wait(0.3, see)
+        c.alone.cruise.go()
+      }
+      c.wait(9, see)
+      expect(c.game.ride.z).toBeLessThan(-8)
+      expect(most).toBeLessThan(7)
+    },
+  )
+
+  it('gets it out of there also when somebody taps twice', () => {
+    const rooms: [number, number][] = [
+      [0.3, 0.3],
+      [0.3, 0.2],
+      [0.2, 0.3],
+    ]
+    for (const room of rooms)
+      for (const again of [0.8, 1.4, 2]) {
+        const c = between(...room, 'tap')
+        c.aside(-1)
+        c.wait(again)
+        c.aside(-1)
+        c.wait(10)
+        expect([...room, again, c.game.ride.z < 0]).toEqual([...room, again, true])
+      }
   })
 
   it('gets it nowhere where it cannot even turn a little', () => {
@@ -1017,6 +1234,21 @@ describe('half a turn before something', () => {
     expect(c.game.ride.z).toBeGreaterThan(24)
   })
 
+  it('no longer looks for a way past that when the car was about to make its room for one', () => {
+    for (const moves of ['arrows', 'tap', 'stick'] as const)
+      for (const side of [-1, 1] as const) {
+        const c = between(1, 9, moves)
+        c.aside(side)
+        c.wait(0.3)
+        expect([moves, c.alone.aside]).toEqual([moves, side])
+        c.round()
+        let ways = 0
+        c.wait(6, () => (ways += +!!c.alone.lane.round))
+        expect([moves, side, ways]).toEqual([moves, side, 0])
+        expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 }, right: expect.closeTo(LANE, 0) })
+      }
+  })
+
   it.each<[string, object[]]>([
     ['the whole street is closed', [wall(14, { x: 38 })]],
     ['a car is parked on the other side', [car(), car({ x: 32.4, z: 2 })]],
@@ -1074,17 +1306,123 @@ describe('half a turn before something', () => {
     ['a pull that is none', 'stick', c => c.pushed(0, -0.3)],
     ['Turn round', 'tap', c => c.round()],
   ])('goes on when somebody is impatient, and it turns to the left: %s', (_, moves, more) => {
-    for (const after of [0.3, 0.8, 1.2, 1.6, 2]) {
+    for (const after of [0.3, 0.8, 1.2, 1.6, 2, 2.5, 3]) {
       const c = hand(north([wall(14, { x: 38, z: 9.35 - 0.4 })], { z: 12 }), moves)
       c.alone.cruise.go()
       c.wait(2.5)
       c.round()
       c.wait(after)
+      // From then on it means something new.
+      if (!c.alone.cruise.turns) break
       more(c)
       expect([after, bump(c, 8) < 0.6, c.alone.cruise.turns]).toEqual([after, true, false])
       expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 }, right: expect.closeTo(LANE, 0) })
       expect(c.game.ride.speed).toBeGreaterThan(5)
     }
+  })
+
+  it.each<[string, Moves, (c: Hand) => void]>([
+    ['the left arrow', 'arrows', c => c.short('steerLeft')],
+    ['a push to the left', 'stick', c => c.pushed(-0.7, 0.5)],
+    ['a tap on the left', 'tap', c => c.turn(-0.3)],
+    ['a tap ahead', 'tap', c => c.turn(0)],
+  ])('goes on also where there would be a way past that on the left: %s', (_, moves, more) => {
+    for (const things of [[], [car({ z: 6.7 })], [car({ z: 4.5 }), car({ x: 32.4, z: 2 })]])
+      for (let after = 0.3; after < 4; after += 0.3) {
+        const c = hand(north(things, { z: 12 }), moves)
+        c.alone.cruise.go()
+        c.wait(things.length ? 2.5 : 0.1)
+        c.round()
+        c.wait(after)
+        // From then on it means the next crossing.
+        if (!c.alone.cruise.turns) break
+        more(c)
+        expect([things.length, after, bump(c, 9) < 0.6]).toEqual([things.length, after, true])
+        expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 }, right: expect.closeTo(LANE, 0) })
+        expect(c.game.ride.speed).toBeGreaterThan(5)
+      }
+  })
+
+  it.each<[string, string, Moves, (c: Hand) => void, (c: Hand) => void]>([
+    ['Stop', 'Go', 'tap', c => c.alone.roll(), c => c.alone.roll()],
+    ['Stop', 'a tap ahead', 'tap', c => c.alone.roll(), c => c.turn(0)],
+    ['Stop', 'Turn round', 'stick', c => c.alone.roll(), c => c.round()],
+    ['a list', 'a push ahead', 'stick', c => c.alone.halt(), c => c.pushed(0, 1, 1)],
+    ['a list', 'the upper arrow', 'arrows', c => c.alone.halt(), c => c.short('gas')],
+    ['a list', 'Turn round', 'arrows', c => c.alone.halt(), c => c.round()],
+    ['the handbrake', 'Go', 'tap', c => c.holds(1), c => c.alone.roll()],
+  ])('is only interrupted by %s, and goes on with %s', (_, __, moves, stops, goes) => {
+    for (const things of [[car({ z: 6.7 })], [wall(14, { x: 38, z: 7.8 })]])
+      for (const after of [0.6, 1.2, 1.8, 2.4]) {
+        const c = hand(north(things, { z: 12 }), moves)
+        c.alone.cruise.go()
+        c.wait(2.5)
+        c.round()
+        c.wait(after)
+        expect(c.alone.cruise.turns).toBe(true)
+        stops(c)
+        c.wait(1.5)
+        const { heading } = c.game.ride
+        c.wait(1)
+        expect([after, abs(c.game.ride.heading - heading) < 0.01]).toEqual([after, true])
+        goes(c)
+        expect([after, bump(c, 12) < 0.6]).toEqual([after, true])
+        expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 }, right: expect.closeTo(LANE, 0) })
+        expect(c.game.ride.speed).toBeGreaterThan(4)
+      }
+  })
+
+  it('goes on also while the thumb rests on the stick, and trembles', () => {
+    for (const thing of [wall(14, { x: 38 }), car()])
+      for (const seed of [13, 990, 10760, 20530, 22484]) {
+        const c = before([thing], 'stick', { z: 6 })
+        c.round()
+        rests(c, 5, seed)
+        c.wait(5)
+        expect([thing.id, seed, streetFor(c.game.ride)?.way.z]).toEqual([thing.id, seed, 1])
+      }
+  })
+
+  it.each<[string, number, number, number, boolean]>([
+    ['a light push to the other side', 0.4, 0, 0.2, true],
+    ['a push there for no more than a moment', 0.9, 0, 0.1, true],
+    ['a push to the other side', 0.5, 0, 0.2, false],
+    ['a light pull', 0, -0.5, 0.2, true],
+    ['a pull for no more than a moment', 0, -0.9, 0.1, true],
+    ['a pull', 0, -0.9, 0.2, false],
+  ])('after %s', (_, x, y, seconds, goes) => {
+    for (const more of [[], [wall(14, { x: 38, z: 7 })], [car({ z: 6 })]])
+      for (const after of [STEP, 0.5]) {
+        const c = hand(north(more, { z: 12 }), 'stick')
+        c.alone.cruise.go()
+        c.wait(more.length ? 2.5 : 0.1)
+        c.round()
+        c.wait(after)
+        c.pushed(x, y, seconds)
+        expect([more[0]?.id, after, c.alone.cruise.turns]).toEqual([more[0]?.id, after, goes])
+      }
+  })
+
+  it('touches nobody with the corners of the car either', () => {
+    for (const [front, behind] of [
+      [1.5, 2.4],
+      [1.3, 1.6],
+      [1.7, 2.8],
+      [2.1, 1.2],
+    ]) {
+      const c = between(front, behind, 'arrows')
+      c.round()
+      expect([front, behind, bump(c, 10) < 0.6]).toEqual([front, behind, true])
+      expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 }, right: expect.closeTo(LANE, 0) })
+    }
+  })
+
+  it('is over for somebody who gets out, and into a car again', () => {
+    const c = before([wall(14, { x: 38 })])
+    c.round()
+    c.wait(1.2)
+    c.alone.clear()
+    expect(c.alone.cruise.turns).toBe(false)
   })
 
   it('is taken back with the arrow or a push to the other side', () => {
@@ -1095,6 +1433,82 @@ describe('half a turn before something', () => {
       if (moves === 'arrows') c.short('steerRight')
       else c.pushed(0.9, 0)
       expect([moves, c.alone.cruise.turns]).toEqual([moves, false])
+    }
+  })
+
+  it.each<Moves>(['arrows', 'tap'])(
+    'is taken back with one press to the other side, however soon after that: %s',
+    moves => {
+      for (const after of [0.05, 0.3, 0.6, 0.8]) {
+        const c = hand(north([], { z: 12 }), moves)
+        c.alone.cruise.go()
+        c.round()
+        c.wait(after)
+        c.aside(1)
+        // It does not mean the next crossing as well.
+        expect([after, c.alone.cruise.turns, c.alone.guide.turning]).toEqual([after, false, undefined])
+        c.wait(4)
+        expect(streetFor(c.game.ride)).toMatchObject({ way: { z: -1 }, right: expect.closeTo(LANE, 0) })
+        expect(c.game.ride.z).toBeLessThan(0)
+      }
+    },
+  )
+
+  it.each<Moves>(['arrows', 'tap'])(
+    'is as good as done when the car looks the other way, and the other side means a crossing: %s',
+    moves => {
+      const c = hand(north([], { z: 12 }), moves)
+      c.round()
+      while (streetFor(c.game.ride)?.way.z !== 1) c.wait(STEP)
+      expect(c.alone.cruise.turns).toBe(true)
+      c.aside(1)
+      expect(c.alone.guide.turning).toMatchObject({ side: 1 })
+      c.wait(2)
+      expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 } })
+    },
+  )
+
+  it('is taken back in that way after Stop as well, and then the car stays where it is', () => {
+    const c = hand(north([], { z: 12 }), 'arrows')
+    c.round()
+    c.wait(0.6)
+    c.alone.roll()
+    c.wait(1)
+    c.aside(1)
+    const { z } = c.game.ride
+    c.wait(2)
+    expect([c.alone.cruise.turns, c.alone.cruise.keep]).toEqual([false, 0])
+    expect(abs(c.game.ride.z - z)).toBeLessThan(0.2)
+  })
+
+  it('is taken back while the car goes back for it, and then it goes ahead', () => {
+    const c = hand(north([], { z: 12 }), 'arrows')
+    c.round()
+    c.wait(0.5)
+    c.alone.cruise.shunt()
+    expect(c.alone.cruise.keep).toBeLessThan(0)
+    c.aside(1)
+    expect([c.alone.cruise.turns, c.alone.cruise.keep > 0]).toEqual([false, true])
+  })
+
+  it('goes on also when somebody taps the house that is before it on the way round', () => {
+    for (const aside of [0, -0.3]) {
+      const seen = new Set<boolean>()
+      for (const after of [1.4, 1.7, 2, 2.3, 2.6]) {
+        const c = before([wall(14, { x: 38 })], 'tap')
+        c.round()
+        c.wait(after)
+        const { x, z, heading } = c.game.ride
+        const street = !!streetFor(c.game.ride)
+        seen.add(street)
+        c.tap(x - 8 * sin(heading), z - 8 * Math.cos(heading), { aside })
+        // Beside the middle it means the next crossing as soon as the car looks along the street again.
+        if (street && aside) continue
+        expect([after, aside, c.alone.guide.turning]).toEqual([after, aside, undefined])
+        c.wait(5)
+        expect([after, aside, streetFor(c.game.ride)?.way.z, c.game.ride.speed > 5]).toEqual([after, aside, 1, true])
+      }
+      expect([...seen].sort()).toEqual([false, true])
     }
   })
 
@@ -1125,8 +1539,57 @@ describe('half a turn before something', () => {
     const c = between(0.1, 0.1, 'arrows')
     c.round()
     c.wait(9)
-    expect([c.alone.cruise.turns, c.alone.cruise.waits > 0]).toEqual([false, true])
+    expect([c.alone.cruise.turns, c.alone.cruise.blocked, c.alone.tight]).toEqual([false, 'ahead', true])
     expect(abs(c.game.ride.z - 12)).toBeLessThan(1)
+  })
+
+  it.each([
+    [0.3, 0.3],
+    [0.5, 0.3],
+    [0.3, 1],
+  ])(
+    'gets it round with hardly any room, %d and %d metres, because at last it may touch what is around it',
+    (...room) => {
+      const c = between(...room, 'arrows')
+      c.round()
+      expect(c.alone.tight).toBe(false)
+      c.wait(12)
+      expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 } })
+      expect(c.game.ride.z).toBeGreaterThan(20)
+      expect(c.alone.tight).toBe(false)
+    },
+  )
+
+  it('goes as well after somebody has gone back and on again there themselves', () => {
+    for (const [front, behind] of [
+      [0.5, 1],
+      [1.5, 1.5],
+    ]) {
+      const more = [wall(14, { x: 38, z: 9.35 - front }), car({ z: 16.3 + behind })]
+      const c = hand(north(more, { z: 12 }), 'arrows')
+      c.short('brake')
+      c.wait(2.5)
+      c.short('gas')
+      c.wait(4)
+      expect([front, c.alone.tight]).toEqual([front, true])
+      c.round()
+      c.wait(12)
+      expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 } })
+      expect(c.game.ride.z).toBeGreaterThan(20)
+    }
+  })
+
+  it('is tried once more when somebody asks for it again, and there is more room by then', () => {
+    const c = hand(north([car({ z: 7.6 }), { ...car({ z: 16.4 }), id: 'behind' }], { z: 12 }), 'arrows')
+    c.alone.cruise.go()
+    c.wait(2.5)
+    c.round()
+    c.wait(5)
+    expect(c.alone.cruise.turns).toBe(false)
+    c.game.remove('behind')
+    c.round()
+    c.wait(12)
+    expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 }, right: expect.closeTo(LANE, 0) })
   })
 
   it.each([-1, 1])('is off as soon as somebody wants to get past that instead: to %d', side => {
@@ -1200,6 +1663,101 @@ describe('a car that is parked at the kerb', () => {
     }
   })
 
+  it('gets out with Go also after somebody has pressed Back there, and touches nothing', () => {
+    for (const [front, behind] of [
+      [0.5, 0.5],
+      [1, 1],
+      [1, 3],
+      [3, 1],
+    ]) {
+      const more = [car({ x: KERB, z: 20 - 4.3 - front }), car({ x: KERB, z: 20 + 4.3 + behind })]
+      const c = hand(city({ x: KERB, z: 20, heading: 0 }, { more }), 'arrows')
+      c.wait(0.3)
+      c.short('brake')
+      let most = bump(c, 2.5)
+      c.short('gas')
+      most = max(most, bump(c, 10))
+      expect([front, behind, c.alone.tight, c.game.ride.z < 5]).toEqual([front, behind, false, true])
+      expect(most).toBeLessThan(0.6)
+    }
+  })
+
+  it('gets out only as long as they push when that is how they drive, also when they push to a side', () => {
+    for (const [x, y] of [
+      [-0.7, 0.3],
+      [-0.3, 0.1],
+      [0, 0.6],
+    ] as const)
+      for (const more of [[], [car({ x: KERB, z: 13.5 })]]) {
+        const c = hand(city({ x: KERB, z: 20, heading: 0 }, { more }), 'stick', true, false)
+        c.wait(0.5)
+        c.pushed(x, y, 4.5)
+        expect([x, more.length, right(c)]).toEqual([x, more.length, expect.closeTo(LANE, 0)])
+        c.wait(4)
+        expect([x, more.length, c.alone.cruise.keep, abs(c.game.ride.speed) < 0.5]).toEqual([x, more.length, 0, true])
+      }
+  })
+
+  it('turns round only when they are gone, and never gets onto the pavement', () => {
+    const c = parked('arrows')
+    const road = { comes: true }
+    meeting(c, () => road.comes, true)
+    c.short('gas', 0.1)
+    c.round()
+    let most = 0
+    const see = () => (most = max(most, c.game.ride.x - 38))
+    c.wait(6, see)
+    road.comes = false
+    c.wait(9, see)
+    expect(most).toBeLessThan(6.5)
+    expect(streetFor(c.game.ride)).toMatchObject({ way: { z: 1 }, right: expect.closeTo(LANE, 0) })
+  })
+
+  it.each<[string, Moves, (c: Hand) => void]>([
+    ['the left arrow', 'arrows', c => c.aside(-1)],
+    ['a push to the left', 'stick', c => c.pushed(-0.7, 0.3)],
+    ['a light push', 'stick', c => c.pushed(-0.2, 0.15)],
+  ])('gets out also with nothing but %s, whether something stands before it or not', (_, moves, goes) => {
+    for (const more of [[car({ x: KERB, z: 13.5 })], [car({ x: KERB, z: 2 })], []]) {
+      const c = hand(city({ x: KERB, z: 20, heading: 0 }, { more }), moves)
+      c.wait(0.5)
+      goes(c)
+      expect(bump(c, 6)).toBeLessThan(0.6)
+      expect([more.length, right(c)]).toEqual([more.length, expect.closeTo(LANE, 0)])
+      expect(c.game.ride.z).toBeLessThan(0)
+    }
+  })
+
+  it('stays there when somebody says to the right, which means the next crossing', () => {
+    const c = hand(city({ x: KERB, z: 20, heading: 0 }), 'arrows')
+    c.aside(1)
+    c.wait(2)
+    expect([c.alone.cruise.keep, c.alone.guide.turning?.side]).toEqual([0, 1])
+  })
+
+  it('does not go on by itself for somebody who wants to drive only as long as they push', () => {
+    const c = hand(city({ x: KERB, z: 20, heading: 0 }), 'stick', true, false)
+    c.pushed(-0.5, 0.5)
+    c.wait(3)
+    expect(c.alone.cruise.keep).toBe(0)
+    expect(c.game.ride.speed).toBeLessThan(0.3)
+  })
+
+  it.each<Moves>(['arrows', 'tap'])('touches nobody either when somebody goes back a little first: %s', moves => {
+    const c = parked(moves)
+    if (moves === 'arrows') c.short('brake')
+    else c.alone.back()
+    c.wait(1)
+    if (moves === 'arrows') c.short('gas')
+    else {
+      c.alone.roll()
+      c.wait(0.5)
+      c.alone.roll()
+    }
+    expect(bump(c, 8)).toBeLessThan(0.6)
+    expect(c.game.ride.z).toBeLessThan(4)
+  })
+
   it('lets those drive past who come from behind, and then goes', () => {
     // After so many seconds somebody comes along in this city.
     const c = parked('arrows', { cars: 96, seed: 3 })
@@ -1215,6 +1773,21 @@ describe('a car that is parked at the kerb', () => {
 
 describe('a car that stands before something', () => {
   const field900 = (more: object[], moves: Moves) => hand(field({ x: 0, z: 20, heading: 0 }, more), moves)
+
+  it.each([0.4, 1.5, 3])('touches nobody in a queue, also after they have gone back there for %d seconds', seconds => {
+    for (const moves of ['arrows', 'tap', 'stick'] as const) {
+      const c = hand(north([car(), car({ z: 11.3 })], { z: 5.5 }), moves)
+      sees(c, driven)
+      c.alone.cruise.go()
+      c.wait(4)
+      c.alone.back()
+      c.wait(seconds)
+      c.alone.cruise.go()
+      expect(bump(c, 6)).toBeLessThan(0.6)
+      // Those drive on by themselves, so the car still waits for them.
+      expect([moves, c.alone.tight, c.alone.cruise.waits > 0]).toEqual([moves, false, true])
+    }
+  })
 
   it.each<[string, () => Hand]>([
     ['in a field, where there is no street to look along', () => field900([{ ...car(), pos: [0, 0, 0] }], 'arrows')],
@@ -1239,6 +1812,55 @@ describe('a car that stands before something', () => {
       expect(bump(c, 10)).toBeLessThan(0.6)
       expect([moves, right(c)]).toEqual([moves, expect.closeTo(LANE, 0)])
       expect(c.game.ride.z).toBeLessThan(-5)
+    }
+  })
+
+  it.each([
+    [6, 0.5],
+    [7, 0.6],
+    [8, 0.55],
+  ])('gets on with Go after Stop also where somebody has steered too far: %d metres, %d seconds', (near, seconds) => {
+    const c = hand(north([car({ x: KERB, z: 14 })], { z: 34 }), 'stick')
+    c.alone.cruise.go()
+    while (c.game.ride.z > 14 + near) c.wait(STEP)
+    c.pushed(0.7, 0.1, seconds)
+    c.alone.cruise.stop()
+    c.wait(2)
+    expect(c.game.ride.z).toBeGreaterThan(15)
+    c.alone.roll()
+    expect(bump(c, 12)).toBeLessThan(0.6)
+    expect(c.game.ride.z).toBeLessThan(6)
+  })
+
+  it.each([
+    ['parked at the kerb', 0, -40, 2.5, KERB],
+    ['parked at the kerb', 0.4, -40, 3.4, KERB],
+    ['parked at the kerb', 0, -30, 3.4, KERB],
+    ['in the other lane', 0, 30, 1.5, LEFT],
+    ['in the other lane', 0.4, 30, 0.6, LEFT],
+  ])('goes back once and no more where its own lane is the way past one %s: %d %d %d', (_, aside, turned, front, x) => {
+    const at = { x: RIGHT + aside, z: 4.7 + front, heading: (turned * PI) / 180 }
+    const c = hand(city(at, { more: [car({ x })] }), 'arrows')
+    c.short('gas')
+    let [goes, was] = [0, false]
+    c.wait(7, () => {
+      const { backs } = c.alone.cruise
+      if (backs && !was) goes++
+      was = backs
+    })
+    expect([goes, c.game.ride.z < -10]).toEqual([1, true])
+  })
+
+  it('gets on by itself before each of them, when somebody steers too far to the right again and again', () => {
+    const parked = [14, -6, -62, -84, -106, -138, -160, -182, -214, -236]
+    const more = parked.map(z => car({ x: KERB, z }))
+    const c = hand(north(more, { z: 34 }), 'stick')
+    c.alone.cruise.go()
+    for (const z of parked) {
+      while (c.game.ride.z > z + 7) c.wait(STEP)
+      c.pushed(0.7, 0.1, 0.45)
+      for (let t = 0; t < 6 && c.game.ride.z > z - 6; t += STEP) c.wait(STEP)
+      expect(c.game.ride.z).toBeLessThanOrEqual(z - 6)
     }
   })
 
@@ -1502,6 +2124,27 @@ describe('one push of the stick', () => {
     c.wait(1)
     expect(c.alone.shut).toBeUndefined()
     expect(c.game.ride.heading).toBeLessThan(-0.1)
+  })
+
+  it('is over as soon as they let go where the car only drives while somebody pushes, also if they have pushed on after it', () => {
+    for (const first of [
+      [-0.7, 0.5],
+      [0, 0.6],
+    ] as const)
+      for (const then of [
+        [0, 0.6],
+        [0.1, 0.4],
+      ] as const) {
+        const c = hand(city({ x: KERB, z: 20, heading: 0 }, { more: [car({ x: KERB, z: 14 })] }), 'stick', true, false)
+        c.wait(0.5)
+        c.pushed(first[0], first[1], 4)
+        c.pushed(then[0], then[1], 2)
+        const { z, speed } = c.game.ride
+        expect([speed > 5, z < 5]).toEqual([true, true])
+        c.wait(4)
+        expect([...first, ...then, abs(c.game.ride.speed) < 0.5]).toEqual([...first, ...then, true])
+        expect(z - c.game.ride.z).toBeLessThan(12)
+      }
   })
 
   it('has to last until the car is past it where the car only drives while somebody pushes', () => {
