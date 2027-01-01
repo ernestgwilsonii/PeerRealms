@@ -2,14 +2,17 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path'
 import { defineConfig, normalizePath, type Plugin, type PreviewServer, type ViteDevServer } from 'vite'
 import { ports } from './cli/lib/ports.mjs'
-import { realmList, realmsDir } from './cli/lib/realm-files.mjs'
+import { examplesDir, realmList, realmsDir } from './cli/lib/realm-files.mjs'
 import { creditsText } from './tools/credits.mjs'
 
 /** Where the central server behind the page listens. "npm run dev" says so, if there is one. */
 const central = () => process.env.PEERREALMS_SERVER ?? ''
 
-/** Ships the Realm files with the site, so it also works with no server at all. */
-export function realms(from = realmsDir): Plugin {
+/**
+ * Ships the Realm files with the site, so it also works with no server at all. A finished page has those of the project:
+ * it may go online, and nobody should have to remember a setting of this terminal then.
+ */
+export function realms(from = realmsDir(), shipped = examplesDir): Plugin {
   let to = ''
   /** On your own computer they come straight from the folder, so a saved file is there with the next page load. */
   const offer = (server: ViteDevServer | PreviewServer) => {
@@ -44,9 +47,9 @@ export function realms(from = realmsDir): Plugin {
       })
     },
     closeBundle() {
-      const list = realmList(from, why => this.warn(why))
+      const list = realmList(shipped, why => this.warn(why))
       mkdirSync(to, { recursive: true })
-      for (const { id } of list) cpSync(join(from, `${id}.json`), join(to, `${id}.json`))
+      for (const { id } of list) cpSync(join(shipped, `${id}.json`), join(to, `${id}.json`))
       writeFileSync(join(to, 'index.json'), JSON.stringify(list))
     },
   }

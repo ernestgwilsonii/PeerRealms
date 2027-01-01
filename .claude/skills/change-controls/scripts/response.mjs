@@ -9,6 +9,7 @@
  * the one of `npm run dev` is slower. SLOW=4 in front makes the processor four times slower, as in a weak phone, and
  * GPU=fast takes the strong graphics card. A real phone adds the time of its glass and its screen.
  */
+import '../../../../cli/lib/settings.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { serverPort } from '../../../../cli/lib/ports.mjs'
 import { Fingers, phone } from '../../../../tests/e2e/fingers.mjs'

@@ -5,7 +5,7 @@ import { serverPort } from '../lib/ports.mjs'
 import { practiceRealms } from '../lib/practice.mjs'
 import { Problem } from '../lib/problem.mjs'
 import { openBrowser, root } from '../lib/run.mjs'
-import { needPort, startServer } from '../lib/server.mjs'
+import { another, needPort, orStop, startServer } from '../lib/server.mjs'
 
 export const usage = 'npm start -- [--lan] [--port n] [--no-open] [--practice]'
 export const about =
@@ -14,9 +14,7 @@ export const takes = {
   lan: false,
   open: true,
   practice: false,
-  get port() {
-    return serverPort()
-  },
+  port: () => serverPort(),
 }
 
 export default async function serve({ lan, open, port, practice }) {
@@ -28,7 +26,8 @@ export default async function serve({ lan, open, port, practice }) {
   if (practice && !rust)
     throw new Problem('The practice ground takes the central server, and that needs Rust: https://rustup.rs')
   const again = `npm start -- ${lan ? '--lan ' : ''}${practice ? '--practice ' : ''}--port`
-  await needPort(port, free => `To start on another port: ${again} ${free}`, lan ? '0.0.0.0' : '127.0.0.1')
+  // Whoever practises has copies, and gets in nobody's way.
+  await needPort(port, (practice ? another : orStop)(again), lan ? '0.0.0.0' : '127.0.0.1')
   build()
   const other = practice ? { realms: practiceRealms() } : {}
   if (rust) await startServer({ port, bind: lan ? '0.0.0.0' : '127.0.0.1', ...other })

@@ -21,6 +21,20 @@ describe('what is typed after a command', () => {
     expect(readArgs(['--no-open'], takes)).toEqual({ ...usual, open: false })
   })
 
+  it('spares us the question for the usual number, which may itself be a mistake', () => {
+    let asked = 0
+    const takes = {
+      port() {
+        asked++
+        return 8000
+      },
+    }
+    expect(readArgs(['--port', '9000'], takes)).toEqual({ words: [], port: 9000 })
+    expect(asked).toBe(0)
+    expect(readArgs([], takes)).toEqual({ words: [], port: 8000 })
+    expect(() => readArgs(['--port', 'http'], takes)).toThrow('--port needs a number, not "http".')
+  })
+
   it('may hold an equals sign inside a value', () => {
     expect(readArgs(['--biome=a=b'], takes).biome).toBe('a=b')
   })

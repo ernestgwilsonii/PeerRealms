@@ -92,11 +92,12 @@ you when a TURN server refuses its password.
    - `web/public/network.json`: everybody can read a TURN password in it.
 2. After the yes, follow [Put the page online](../../../README.md#put-the-page-online). GitHub builds what is pushed, and
    only when somebody presses **Run workflow**. Any other host for plain files will do as well, in a subfolder too,
-   without any setting. To see that before you upload anything, let two people meet on the finished page:
+   without any setting. To see that before you upload anything, let two people meet on the finished page. The second
+   command runs in the background, and Git Bash needs `MSYS_NO_PATHCONV=1` in front of it:
 
    ```bash
    npm run build:web
-   npx vite preview --base /sub/ --port 15151     # in the background. Git Bash needs MSYS_NO_PATHCONV=1 in front
+   npx vite preview --base /sub/ --port 15151
    node .claude/skills/run-peerrealms/scripts/wave.mjs http://localhost:15151/sub/
    ```
 

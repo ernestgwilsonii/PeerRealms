@@ -2,7 +2,7 @@ import { copyFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildServer, hasRust, lastChange, refreshCore, serverFile } from '../lib/build.mjs'
-import { ports, serverPort } from '../lib/ports.mjs'
+import { isForPages, ports, serverPort } from '../lib/ports.mjs'
 import { Problem } from '../lib/problem.mjs'
 import { end, env, openBrowser, root, startNode, windows } from '../lib/run.mjs'
 import { needPort, startServer, waitFor } from '../lib/server.mjs'
@@ -11,13 +11,7 @@ export const usage = 'npm run dev -- [--lan] [--port n] [--no-open]'
 export const about = 'play and edit; everything reloads by itself'
 /** So far the page stands above the central server, wherever that is. */
 const ABOVE = ports.page - ports.server
-export const takes = {
-  lan: false,
-  open: true,
-  get port() {
-    return serverPort() + ABOVE
-  },
-}
+export const takes = { lan: false, open: true, port: () => serverPort() + ABOVE }
 
 /** What the rules and the central server are compiled from. */
 const rustParts = ['crates', 'Cargo.toml', 'Cargo.lock'].map(part => join(root, part))
@@ -25,9 +19,14 @@ const rustParts = ['crates', 'Cargo.toml', 'Cargo.lock'].map(part => join(root, 
 export default async function dev({ lan, open, port }) {
   const page = `http://localhost:${port}/`
   const behind = port - ABOVE
+  if (!isForPages(port) || !isForPages(behind))
+    throw new Problem(
+      `This takes port ${port} for the page and ${behind} for its server, and one of them cannot be used. Choose another.`,
+    )
   const rust = hasRust()
   // Clear of both ports of this one, and of those that are kept for more servers.
-  const again = `npm run dev -- ${lan ? '--lan ' : ''}--port ${port + 2 * ABOVE}`
+  const apart = isForPages(port + 2 * ABOVE) ? port + 2 * ABOVE : port - 2 * ABOVE
+  const again = `npm run dev -- ${lan ? '--lan ' : ''}--port ${apart}`
   // Vite and the copies of the server below allow only one in each folder.
   const advise = () => `Stop that one, or, if it does not run in this folder, start on another port: ${again}`
   await needPort(port, advise, 'localhost')

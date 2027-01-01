@@ -92,6 +92,15 @@ describe('the file .env', () => {
     expect(asked(['serve'], { PEERREALMS_PORT: 'typed' })).toMatch(/^PEERREALMS_PORT is "typed"/)
   })
 
+  // The PowerShell that comes with Windows writes the first of these with ">", and the second with "-Encoding UTF8".
+  it.each([
+    ['UTF-16', Buffer.from('\ufeffPEERREALMS_PORT=from-the-file\r\n', 'utf16le')],
+    ['UTF-8 with a mark in front', Buffer.from('\ufeffPEERREALMS_PORT=from-the-file\r\n')],
+  ])('may be written in %s', (_, bytes) => {
+    writeFileSync(join(project.folder, file), bytes)
+    expect(asked(['serve'])).toMatch(/^PEERREALMS_PORT is "from-the-file"/)
+  })
+
   it('may be a copy of the example, which changes nothing', async () => {
     const example = readFileSync(join(root, '.env.example'), 'utf8')
     const lines = example.split('\n').filter(line => line && !line.startsWith('# '))
@@ -106,6 +115,35 @@ describe('the file .env', () => {
     const names = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(m => m[1]).sort()
     const example = names(readFileSync(join(root, '.env.example'), 'utf8'), /^#(\w+)=/gm)
     expect(names(readFileSync(join(root, 'docs/server.md'), 'utf8'), /^\| `(\w+)`/gm)).toEqual(example)
+  })
+})
+
+describe('a folder of your own for the Realms', () => {
+  const env = { PEERREALMS_DIR: 'my/realms' }
+  afterEach(() => rmSync(join(project.folder, 'my'), { recursive: true, force: true }))
+
+  it('is where new ones go, and the only place where list and check look', () => {
+    const { code, out } = project.run(['new', 'Harbour'], env)
+    expect([code, out]).toEqual([0, expect.stringContaining(join(project.folder, 'my/realms/harbour.json'))])
+    expect(readdirSync(join(project.folder, 'realms'))).not.toContain('harbour.json')
+    expect(project.run(['list'], env).out).toMatch(/^harbour +Harbour {2}\(\d+ objects\)\n$/)
+    // Its PeerGate leads to the meadow, and that is not in this folder.
+    expect(project.run(['check'], env)).toMatchObject({ code: 1, out: expect.stringMatching(/^harbour:\n.*meadow/) })
+    expectProblem(['check', 'meadow'], `There is no Realm "meadow" in ${join(project.folder, 'my/realms')}`, { env })
+  })
+
+  it('is what the page offers when there is no central server', async () => {
+    project.write('my/realms/quay.json', '{ "name": "Quay" }')
+    const port = await freePort()
+    await project.during(
+      ['serve', '--no-open', '--port', `${port}`],
+      'get Rust: https://rustup.rs',
+      async () => {
+        const list = await fetch(`http://127.0.0.1:${port}/realms/index.json`)
+        expect(await list.json()).toMatchObject([{ id: 'quay', name: 'Quay' }])
+      },
+      env,
+    )
   })
 })
 

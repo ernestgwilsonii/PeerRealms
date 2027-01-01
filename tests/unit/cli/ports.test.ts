@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ports, serverPort } from '../../../cli/lib/ports.mjs'
+import { isForPages, ports, serverPort } from '../../../cli/lib/ports.mjs'
 import { Problem } from '../../../cli/lib/problem.mjs'
 import { root } from '../../helpers/core.ts'
 
@@ -23,10 +23,23 @@ describe('the ports', () => {
 
   it('need no special rights, and are none that a system hands out by itself or a browser refuses', () => {
     // Linux hands out 32768 to 60999, Windows and macOS 49152 to 65535.
-    for (const port of all) expect(port > 1023 && port < 32768).toBe(true)
-    // From the list of bad ports in the Fetch standard, those above 1023.
-    const refused = [1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6679, 6697, 10080]
-    for (const port of all) expect(refused.includes(port) || (port >= 6665 && port <= 6669)).toBe(false)
+    for (const port of all) expect(port > 1023 && port < 32768 && isForPages(port), `${port}`).toBe(true)
+  })
+
+  it('that browsers refuse are the ones of the Fetch standard, which Node.js follows as well', async () => {
+    // Nothing is sent: whatever Node.js does not refuse by itself ends here.
+    const dispatcher = {
+      dispatch() {
+        throw new Error('not refused')
+      },
+    }
+    const known = Array.from({ length: 11_000 }, (_, i) => i + 1)
+    const why = (port: number) =>
+      fetch(`http://127.0.0.1:${port}/`, { dispatcher } as object).catch(e => `${e.cause?.message ?? e.message}`)
+    const said = await Promise.all(known.map(why))
+    expect(said.filter(words => words === 'not refused').length).toBeGreaterThan(10_000)
+    expect(known.filter((_, i) => said[i] !== 'not refused')).toEqual(known.filter(port => !isForPages(port)))
+    expect([0, 65_536, 80.5].filter(isForPages)).toEqual([])
   })
 })
 

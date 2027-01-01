@@ -6,7 +6,7 @@
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { realmsDir } from './realm-files.mjs'
+import { examplesDir, realmsDir } from './realm-files.mjs'
 import { root } from './run.mjs'
 
 const fixtures = join(root, 'tests/fixtures/realms')
@@ -15,7 +15,7 @@ const fixtures = join(root, 'tests/fixtures/realms')
 export function practiceRealms(more = []) {
   const folder = mkdtempSync(join(tmpdir(), 'peerrealms-test-'))
   process.on('exit', () => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }))
-  for (const from of [realmsDir, fixtures]) cpSync(from, folder, { recursive: true })
+  for (const from of new Set([examplesDir, realmsDir(), fixtures])) cpSync(from, folder, { recursive: true })
   for (const name of more) cpSync(join(fixtures, 'practice.json'), join(folder, `practice-${name}.json`))
   return folder
 }

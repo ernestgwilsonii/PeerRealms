@@ -47,7 +47,7 @@ const screens = {
 
 /** The Realm in a file, and the reason when there is none. */
 function readRealm() {
-  const file = /[\\/.]/.test(realm) ? realm : join(realmsDir, `${realm}.json`)
+  const file = /[\\/.]/.test(realm) ? realm : join(realmsDir(), `${realm}.json`)
   if (!existsSync(file)) throw new Problem(`There is no file ${file}`)
   const text = readFileSync(file, 'utf8')
   try {

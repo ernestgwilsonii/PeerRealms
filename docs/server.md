@@ -22,14 +22,19 @@ of their own, and nothing here changes them.
 
 ## Another port
 
-Type it, or set the environment variable `PEERREALMS_PORT`:
+Type it, in any terminal:
 
 ```bash
-npm start -- --port 15151                      # this time, in any terminal
-PEERREALMS_PORT=15151 npm start                # Mac, Linux, Git Bash
-$env:PEERREALMS_PORT = '15151'; npm start      # PowerShell, until you close the window
-set PEERREALMS_PORT=15151 && npm start         # Command Prompt, until you close the window
+npm start -- --port 15151
 ```
+
+Or set the environment variable `PEERREALMS_PORT`. In PowerShell and Command Prompt it stays until you close the window:
+
+| Terminal             | What to type                              |
+| -------------------- | ----------------------------------------- |
+| Mac, Linux, Git Bash | `PEERREALMS_PORT=15151 npm start`         |
+| PowerShell           | `$env:PEERREALMS_PORT='15151'; npm start` |
+| Command Prompt       | `set PEERREALMS_PORT=15151 && npm start`  |
 
 To keep it, copy the file `.env.example` to `.env` and write it in there. What you type counts most, then the environment,
 then that file. `npm run dev` follows as well: its page stays ten above the server.
@@ -38,29 +43,31 @@ A server never goes to another port by itself, because everybody would look for 
 port, names the next one that is free, and stops. The addresses, links and codes that it shows always have the port where
 it really is. Those that you gave away before, and PeerGates that lead there, keep the old one: change them.
 
-Which program has the port?
+This shows which program has the port:
 
-```bash
-Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort 15150).OwningProcess    # PowerShell
-lsof -i tcp:15150 -s tcp:listen                                                        # Mac, Linux
-```
+| Terminal   | What to type                                                                          |
+| ---------- | ------------------------------------------------------------------------------------- |
+| Mac, Linux | `lsof -i tcp:15150 -s tcp:listen`                                                     |
+| PowerShell | `Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort 15150).OwningProcess` |
 
 Browsers keep your name, your settings and the Realms that you made under **Make your own** for each address by itself, and
 the port belongs to it. After a move they are still at the old one: start there once more with `--port`, press **Save file**
-beside your Realm, and put that file into the folder `realms`.
+beside your Realm, and put that file into the folder `realms`. Until 28 December 2026 the usual port was 7777, and 7780 for
+the page of `npm run dev`.
 
 ## Settings
 
-| Variable           | What it does                                                                                                    |
-| ------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `PEERREALMS_PORT`  | Where the central server listens                                                                                |
-| `PEERREALMS_DIR`   | Another folder with Realm files, for the server and for `npm run host`. It counts from the folder of the project |
-| `PEERREALMS_ADMIN` | The [admin key](../README.md#from-a-central-server)                                                             |
-| `PEERREALMS_HOME`  | Another folder for the key of `npm run host`                                                                    |
-| `PEERREALMS_RELAY` | A relay of your own, such as `ws://localhost:7790`                                                              |
-| `BIND`             | Who can reach that relay: `127.0.0.1` is only this computer                                                     |
+| Variable           | What it does                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| `PEERREALMS_PORT`  | Where the central server listens                                                             |
+| `PEERREALMS_DIR`   | Another folder for your Realm files. It counts from the folder of the project                |
+| `PEERREALMS_ADMIN` | The [admin key](../README.md#from-a-central-server)                                          |
+| `PEERREALMS_HOME`  | Another folder for the key of `npm run host`                                                 |
+| `PEERREALMS_RELAY` | A relay of your own, such as `ws://localhost:7790`                                           |
+| `BIND`             | Who can reach that relay: `127.0.0.1` is only this computer                                  |
 
-All of them can stand in `.env`, which git ignores. The program `peerrealms-server` itself does not read that file. It
+Every command follows them, but a finished page to put online always has the Realms in the folder `realms`. All of them can
+stand in `.env`, which git ignores. The program `peerrealms-server` itself does not read that file. It
 knows `PEERREALMS_PORT` and `PEERREALMS_ADMIN`, and has options for the rest: see `--help`.
 
 ## Several servers
@@ -84,14 +91,15 @@ of your server.
 ## Phones on your Wi-Fi
 
 `npm start -- --lan` shows the address and a code to scan. The firewall of your computer has to let `peerrealms-server` in.
-Windows and macOS ask the first time: allow it for private networks. If they did not ask, or you use Linux:
+Windows and macOS ask the first time: allow it for private networks. If Windows did not ask, type this in a PowerShell that
+you have started as administrator:
 
-```bash
-# PowerShell as administrator
+```powershell
 New-NetFirewallRule -DisplayName PeerRealms -Direction Inbound -Action Allow -Profile Private -Protocol TCP -LocalPort 15150
-sudo ufw allow 15150/tcp                      # Ubuntu
-sudo firewall-cmd --add-port=15150/tcp        # Fedora, until the next start
 ```
+
+Linux does not ask. On Ubuntu it is `sudo ufw allow 15150/tcp`. On Fedora it is `sudo firewall-cmd --add-port=15150/tcp`,
+which holds until the next start.
 
 The code opens a page with http. That is enough to play, but some things need https: the [public page][page] has it.
 

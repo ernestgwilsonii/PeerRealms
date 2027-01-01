@@ -1,5 +1,5 @@
-import { existsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { biomes, isBiome, newRealm, slugify } from '../../web/src/shared/new-realm.ts'
 import { isRealmName } from '../../web/src/shared/realm-name.ts'
 import { Misuse, Problem } from '../lib/problem.mjs'
@@ -21,9 +21,10 @@ export default function make({ words, biome }) {
     throw new Problem(
       `"${name}" gives no file name. Use some letters a to z or digits; the file can hold another name.`,
     )
-  const file = join(realmsDir, `${id}.json`)
+  const file = join(realmsDir(), `${id}.json`)
   if (existsSync(file)) throw new Problem(`There already is a Realm in ${file}`)
   const realm = newRealm({ name, biome, gate: { to: 'realm:meadow', text: 'Meadow Crossroads' } })
+  mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, realmText(realm))
   console.log(`Made ${file}
 Walk around in it:                       npm run dev

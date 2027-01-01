@@ -1,10 +1,14 @@
 /** The Realm files in a folder. The start page lists them, and so does `npm run realms -- list`. */
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { isRealmName } from '../../web/src/shared/realm-name.ts'
 import { oneLine, quoted } from './words.mjs'
 
-export const realmsDir = join(import.meta.dirname, '../../realms')
+const project = join(import.meta.dirname, '../..')
+/** Those that come with the project. */
+export const examplesDir = join(project, 'realms')
+/** Yours. PEERREALMS_DIR can name another folder for them, seen from the folder of the project. */
+export const realmsDir = () => (process.env.PEERREALMS_DIR ? resolve(project, process.env.PEERREALMS_DIR) : examplesDir)
 
 /** The file of a Realm in a warning. Strangers choose the names of files too, and those can be whole sentences. */
 export const fileName = id => (isRealmName(id) ? `${id}.json` : quoted(`${id}.json`))
@@ -13,7 +17,7 @@ export const fileName = id => (isRealmName(id) ? `${id}.json` : quoted(`${id}.js
  * Every Realm in the folder, as { id, realm }. One bad file must not hide the others:
  * it is left out, and `warn` hears why.
  */
-export function readRealms(dir = realmsDir, warn = console.warn) {
+export function readRealms(dir = realmsDir(), warn = console.warn) {
   const files = readdirSync(dir).filter(f => f.endsWith('.json'))
   const ids = files.map(f => f.slice(0, -'.json'.length)).sort()
   return ids.flatMap(id => {
@@ -30,7 +34,7 @@ export function readRealms(dir = realmsDir, warn = console.warn) {
 }
 
 /** What the start page shows of each Realm. The central server gives the same list at /api/realms. */
-export const realmList = (dir = realmsDir, warn = console.warn) =>
+export const realmList = (dir = realmsDir(), warn = console.warn) =>
   readRealms(dir, warn).map(({ id, realm }) => ({
     id,
     address: `realm:${id}`,

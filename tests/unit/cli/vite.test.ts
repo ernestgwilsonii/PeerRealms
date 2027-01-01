@@ -81,13 +81,21 @@ describe('one broken realm file', () => {
 
   it('does not hide the others on the finished site, and is not part of it', async () => {
     const site = join(folder, 'finished')
-    const plugins = [realms(files)]
+    const plugins = [realms(files, files)]
     await build({ ...plain, root: folder, plugins, build: { outDir: 'finished' } })
     expect(JSON.parse(readFileSync(join(site, 'realms/index.json'), 'utf8'))).toEqual(list)
     expect(JSON.parse(readFileSync(join(site, 'realms/good.json'), 'utf8'))).toEqual({ name: 'Good' })
     expect(existsSync(join(site, 'realms/broken.json'))).toBe(false)
     expect(warnings).toEqual([expect.stringContaining('Left out broken.json: ')])
   })
+})
+
+it('the finished page has the Realms of the project, wherever yours are: it may be meant for everybody', async () => {
+  vi.stubEnv('PEERREALMS_DIR', files)
+  await build({ ...plain, root: folder, plugins: [realms()], build: { outDir: 'for-everybody' } })
+  vi.unstubAllEnvs()
+  const shipped = readdirSync(join(folder, 'for-everybody/realms')).filter(file => file !== 'index.json')
+  expect(shipped).toEqual(readdirSync(join(root, 'realms')))
 })
 
 it('no other file of your computer is mistaken for a Realm, whatever is asked for', async () => {

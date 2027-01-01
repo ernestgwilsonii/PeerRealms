@@ -1,4 +1,6 @@
 /** Your own signalling relay, for offline/LAN networks: node host/relay.mjs [port] */
+// First of all, because what is imported after it may already look at a setting.
+import '../cli/lib/settings.mjs'
 import { createWsRelayServer } from '@trystero-p2p/ws-relay/server'
 import { ports } from '../cli/lib/ports.mjs'
 

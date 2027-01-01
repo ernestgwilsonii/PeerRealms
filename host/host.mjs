@@ -4,8 +4,11 @@
  *
  *   node host/host.mjs <realm> [more realms]
  */
+// First of all, because what is imported after it may already look at a setting.
+import '../cli/lib/settings.mjs'
 import { readdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
+import { realmsDir } from '../cli/lib/realm-files.mjs'
 import { hasRelay } from '../web/src/net/p2p.ts'
 import { isRealmName } from '../web/src/shared/realm-name.ts'
 import { loadIdentity } from './lib/identity.mjs'
@@ -13,7 +16,7 @@ import { loadNetwork, watchRelays } from './lib/network.mjs'
 import { openRealm } from './lib/open-realm.mjs'
 import { Problem } from './lib/problem.mjs'
 
-const dir = resolve(process.env.PEERREALMS_DIR || join(import.meta.dirname, '../realms'))
+const dir = realmsDir()
 const names = new Set(process.argv.slice(2).map(name => name.replace(/\.json$/, '')))
 if (!names.size) names.add('meadow')
 

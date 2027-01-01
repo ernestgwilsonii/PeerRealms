@@ -17,6 +17,7 @@ export function needDashes(takes = {}, env = process.env) {
  *
  *   true or false  nothing: --lan switches an option on, --no-open switches one off
  *   a number       a number
+ *   a function     a number too. It gives the usual one, and is asked only when nobody types another
  *   text           any text
  *
  * `takes.words` is how many plain words the command understands. Left out, it understands none.
@@ -24,10 +25,12 @@ export function needDashes(takes = {}, env = process.env) {
  *   readArgs(['My', 'Realm', '--biome', 'snow'], { words: 9, biome: 'meadow' })
  *   gives { words: ['My', 'Realm'], biome: 'snow' }
  *
+ * @param {string[]} typed
+ * @param {{ words?: number, [option: string]: unknown }} [takes]
  * @returns {Record<string, any>}
  */
 export function readArgs(typed, { words: most = 0, ...options } = {}) {
-  const found = { ...options, words: [] }
+  const found = { words: [] }
   const rest = [...typed]
   while (rest.length) {
     const word = rest.shift()
@@ -39,10 +42,11 @@ export function readArgs(typed, { words: most = 0, ...options } = {}) {
     else {
       const value = inline ?? (rest[0]?.startsWith('--') ? '' : rest.shift())
       if (!value) throw new Misuse(`--${name} needs a value.`)
-      found[name] = typeof usual === 'number' ? Number(value) : value
+      found[name] = typeof usual === 'string' ? value : Number(value)
       if (Number.isNaN(found[name])) throw new Misuse(`--${name} needs a number, not "${value}".`)
     }
   }
   if (found.words.length > most) throw new Misuse(`"${found.words[most]}" is not expected here.`)
+  for (const [name, usual] of Object.entries(options)) found[name] ??= typeof usual === 'function' ? usual() : usual
   return found
 }

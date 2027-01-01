@@ -4,10 +4,10 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { realmsDir, realmText } from '../cli/lib/realm-files.mjs'
+import { examplesDir, realmText } from '../cli/lib/realm-files.mjs'
 import { Client, initSync } from '../web/core/peerrealms_core.js'
 
-const out = process.argv[2] ?? realmsDir
+const out = process.argv[2] ?? examplesDir
 let s = 7
 const rnd = () => {
   s = (s * 16807) % 2147483647
