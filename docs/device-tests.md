@@ -1,7 +1,7 @@
 # Which devices the controls have been tried on
 
 **On a real phone these controls have been played twice so far**, on [an iPhone held upright](#on-an-iphone), and never yet
-with one hand or with a controller. All the rest of this page, as of 31 December 2026, was found by programs that play in
+with one hand or with a controller. All the rest of this page, as of 2 January 2027, was found by programs that play in
 real browsers on one computer with Windows 11. They notice a button that does nothing, a finger that sticks, or a press that
 counts twice. They cannot tell whether a thumb reaches a button, what an iPhone does with a finger near its edge, or how it
 feels. The two play tests on a phone found seven things that thousands of these checks had not.
@@ -84,7 +84,7 @@ phone's screen and up to three fingers. The last column names the stories, which
 | | The same [with one hand](controls.md#with-one-hand): a single finger, or half of a controller | Pass, 59 actions with the stick, 59 with arrows, 56 with taps | | Pass, 59 actions with each half | `one-stick`, `one-arrows`, `one-tap`, `left-half`, `right-half` |
 | | One hand is chosen on the start page. Everything fits on eleven screens. On a phone held upright, with buttons of the usual size, all of it lies within 70 mm of where the thumb begins, except the map and what is also under **Actions**: **Menu**, **Crouch** and what you carry. Whatever goes on by itself ends with Stop, a list, the menu, another app or a turn of the phone | Pass, in all three ways and with both hands | | | `one-thumb` |
 | | One thumb drives round a block of a city with traffic, and stays in its lane | Pass, one corner in each of the three ways | | | `one-lap` |
-| | A car, a wall and a box stand in the way: the car stops before each, the page says how to go on, and one push, one press or one tap gets it past and back into its lane | Pass, one of them in each of the three ways | | | `in-the-way` |
+| | In the way stand a car in which somebody sits and does not drive on, a wall and a box. Your car stops before each, the page says how to go on, and one push, one press or one tap gets it past and back into its lane | Pass, one of them in each of the three ways | | | `in-the-way` |
 | | A controller is paired with a phone: the start page says how, nothing lies on the picture while it is used, a touch brings the buttons back, and so does an empty battery | Pass | | Pass | `phone-pad` |
 | | In Practice Range: a weapon in the hands, the shot, its mark, and what others see of it. Targets, crates, a lamp, a key, a chest, a hatch, a barrel | Pass | Pass, as the one who looks on | | `range` |
 | | The other options: a stick that stays in its place, a Sprint button, Crouch and Sprint in both ways, looking faster or the other way up, contrast, calm camera, another key or button, and all that after loading the page again | Pass | Pass | Pass, another button and a slider | `options`, `own-keys`, `gamepad` |
@@ -92,8 +92,8 @@ phone's screen and up to three fingers. The last column names the stories, which
 ¹ With weapons, a door and a bag that the test itself puts into a Realm without any, so that it can empty a rifle or take
 something away ([how](architecture.md#weapons-a-bag-and-doors)).
 
-An empty field is something that has no meaning there, such as a second thumb on a keyboard. About 2,600 unit tests of the
-controls, and 1,500 of the page around them, try what hardly ever happens: fingers in any order, a press and a release
+An empty field is something that has no meaning there, such as a second thumb on a keyboard. About 2,800 unit tests of the
+controls, and 1,600 of the page around them, try what hardly ever happens: fingers in any order, a press and a release
 between two steps, an end that the browser never tells about.
 
 ### In Safari's relative
@@ -256,8 +256,8 @@ Now the longest one takes 6.8 ms, and nothing is made while people turn.
 memory went from 17.0 to 17.5 MB. 88 PeerGates took it from 19.2 to 21.4 MB, the last 22 of them only 0.1. One tap is still
 one press. The story `long` counts all this in shorter rounds.
 
-**What the tests reach.** The unit and integration tests run 99.9 % of the lines and 99.6 % of the branches of
-`web/src/input`, and 99.6 % and 97.8 % of `web/src/app`. Of everything together it is 97.1 % and 95.6 %. That leaves out the
+**What the tests reach.** The unit and integration tests run 99.9 % of the lines and 99.7 % of the branches of
+`web/src/input`, and 99.6 % and 97.8 % of `web/src/app`. Of everything together it is 97.2 % and 95.8 %. That leaves out the
 rules in Rust, which have about 270 tests of their own, the style sheets, and the stories above, which reach more than is counted.
 Programs that start as a process of their own, `cli/realms.mjs` and `host/*.mjs`, count as not reached.
 
@@ -265,7 +265,7 @@ Programs that start as a process of their own, `cli/realms.mjs` and `host/*.mjs`
 
 | Command                                           | What it does                                                  |
 | ------------------------------------------------- | ------------------------------------------------------------- |
-| `npm run check`                                   | Style, types and unit tests, in about half a minute           |
+| `npm run check`                                   | Style, types and unit tests, in about two minutes             |
 | `npm run test:e2e`                                | All stories. It needs Rust, Playwright and a graphics card    |
 | `npm run test:e2e -- thumbs phone rates`          | Some of them                                                  |
 | `CHANNEL=msedge npm run test:e2e -- thumbs phone` | In the Edge that is installed. `chrome` takes your Chrome     |

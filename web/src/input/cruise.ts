@@ -54,7 +54,7 @@ export const [THERE, AGAIN] = [0.01, 0.1]
 /** After so many steps of standing before something, somebody may wonder why it does not go. */
 export const WONDERS = 90
 /** What could go away by itself has not done so in so many steps, and that is longer than any red light. */
-const LONG = 20 * 60
+export const LONG = 20 * 60
 /** What is left of half a turn when it ends, in radians. The wheel needs a moment to come back. */
 const NEARLY = 0.3
 

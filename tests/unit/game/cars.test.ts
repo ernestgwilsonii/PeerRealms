@@ -63,6 +63,24 @@ describe('driving', () => {
     expect(c.speed).toBeCloseTo(0, 1)
   })
 
+  test('it knows for how long it has not moved', () => {
+    const c = car()
+    drive(c, 3, 0)
+    expect(c.stood).toBeCloseTo(3, 1)
+    for (const speed of [6, -2]) {
+      drive(c, 1, speed)
+      expect(c.stood).toBe(0)
+    }
+    // It trembles a little when somebody gets in.
+    for (let i = 0; i < 120; i++) drive(c, 1 / 60, i % 2 ? 0.3 : -0.3)
+    expect(c.stood).toBeGreaterThan(1)
+    // The page was hidden for a minute, and nobody knows what it has done in the meantime.
+    c.update(60)
+    expect(c.stood).toBe(0)
+    drive(c, 2, 0)
+    expect(c.stood).toBeCloseTo(2, 1)
+  })
+
   test('its brake lights shine when it slows down, and while it waits', () => {
     const c = car()
     drive(c, 1, 14)

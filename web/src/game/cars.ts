@@ -46,6 +46,10 @@ const seats: Record<string, Spot3[]> = {
 seats.taxi = seats.sedan
 const names: Record<string, string> = { sport: 'Sports car', sedan: 'Sedan', suv: 'SUV', taxi: 'Taxi', van: 'Van' }
 const paints = ['#b3121d', '#0f4c9c', '#d8dade', '#15181d', '#d99a0b', '#0d6b4f']
+/** Slower than this, in metres per second, a car stands. */
+const STANDS = 0.5
+/** A picture that took longer than this, in seconds, is the first one after the page was hidden. */
+const HIDDEN = 1
 export const bodies = ['sport', 'sedan', 'suv', 'taxi', 'van']
 
 /** Where a car is and what it is doing. */
@@ -54,6 +58,8 @@ export class Car {
   style: string
   paint: THREE.Color
   speed = 0
+  /** For so many seconds it has not moved. */
+  stood = 0
   braking = 0
   steer = 0
   roll = 0
@@ -114,6 +120,8 @@ export class Car {
     this.last.copy(this.group.position)
     const before = this.speed
     this.speed += (Math.max(-40, Math.min(40, v)) - this.speed) * Math.min(1, dt * 12)
+    // Nobody knows what it has done while the page was hidden.
+    this.stood = Math.abs(this.speed) < STANDS && dt < HIDDEN ? this.stood + dt : 0
     const slowing = (Math.abs(before) - Math.abs(this.speed)) / dt
     this.braking +=
       ((slowing > 1.2 || (Math.abs(this.speed) < 0.2 && this.braking > 0.5) ? 1 : 0) - this.braking) *

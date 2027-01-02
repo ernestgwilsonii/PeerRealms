@@ -2,10 +2,12 @@
 import type * as THREE from 'three/webgpu'
 import { clamp } from '../input/axes.ts'
 import { GAP } from '../input/cruise.ts'
-import { NOSE, ahead as nose, SIDE } from '../input/ride.ts'
+import { isCrossing, NOSE, ahead as nose, SIDE, type Stays, streetFor } from '../input/ride.ts'
+import { laneOf } from '../shared/city-plan.ts'
+import type { Car } from './cars.ts'
 import type { Session } from './session.ts'
 
-type There = Pick<Session, 'client' | 'afoot' | 'taken' | 'left'> & {
+type There = Pick<Session, 'client' | 'afoot' | 'taken' | 'left' | 'position' | 'driving'> & {
   realm: Pick<Session['realm'], 'terrain' | 'city'>
   objects: Pick<Session['objects'], 'things' | 'cars'>
 }
@@ -35,16 +37,54 @@ const EVEN = 0.1
 const [LOW, TOP, OFF] = [0.4, 1.15, 1.2]
 /** So far a tap on the picture finds the place that it means, in metres. Beyond that it is only a direction. */
 const SEES = 90
+/** Whoever drives stops no farther than this before what is in their way, in metres. */
+const WAITS = 2.5
+/** Where they turn off they look along their bend, and so as much farther to each side. */
+const BENDS = 2.5
+/** Hardly anybody waits at a crossing for longer than this, in seconds. Red lights are over sooner. */
+const LONG = 20
+/** Somebody else has parked if they stand so many metres beside the middle of a lane, not always close to the kerb, for so long. */
+const [PARKED, RESTS] = [1.5, 1]
 /** A tap on a wall means the ground before it: so far before it, and no farther down than this. */
 const [BEFORE, DOWN] = [0.35, 40]
 
-/** Whether this is a car that will drive away: one of the traffic, or one with somebody at its wheel. */
-function goes(there: There, id: string) {
-  const car = there.objects.cars.get(id)
+/** Whether that car stands there only because this one is in its way. The traffic looks ahead like that: see `reach` in car.rs. */
+function waits({ position, driving, realm }: There, car: Car) {
+  if (!driving || !car.stood) return false
+  const [heading, { x, z }] = [car.heading(), car.group.position]
+  const [way, dx, dz] = [nose(heading), position.x - x, position.z - z]
+  const turned = driving.heading - heading
+  const [s, c] = [Math.abs(Math.sin(turned)), Math.abs(Math.cos(turned))]
+  const [along, across] = [dx * way.x + dz * way.z, Math.abs(dx * way.z - dz * way.x)]
+  const street = streetFor({ x, z, heading, city: realm.city })
+  const beside = street && isCrossing(street, realm) ? BENDS : 0
+  return along > 0 && along < NOSE + WAITS + NOSE * c + SIDE * s && across < SIDE + NOSE * s + SIDE * c + beside
+}
+
+/** Whether somebody drives it: it is one of the traffic, or there is a player at its wheel. */
+function isDriven(there: There, id: string, car: Car) {
   // Those that stand parked at the kerbs of a city have the numbers after these.
   const number = Number(/^traffic(\d+)$/.exec(id)?.[1] ?? Number.NaN)
-  const drives = number < (there.realm.city?.cars ?? 0) && !!car && !there.left.has(car)
-  return drives || (!!car && there.taken(car).has(0))
+  return (number < (there.realm.city?.cars ?? 0) && !there.left.has(car)) || there.taken(car).has(0)
+}
+
+/** Whether somebody has parked that car at one of the kerbs of a street. */
+function isParked(car: Car, { city }: There['realm']) {
+  if (car.stood <= RESTS) return false
+  const { x, z } = car.group.position
+  const street = streetFor({ x, z, heading: car.heading(), city })
+  return !!street && !isCrossing(street, { city }) && Math.abs(street.right) > laneOf(city!) + PARKED
+}
+
+/** Whether this is a car that will drive away before long. For `empty` it is enough that somebody could do so. */
+function goes(there: There, id: string, stays: Stays) {
+  const car = there.objects.cars.get(id)
+  if (!car || !isDriven(there, id, car)) return false
+  if (stays === 'empty') return true
+  if (isParked(car, there.realm)) return false
+  if (stays === 'parked') return true
+  // Two that wait for each other would stand there for ever, unless one of them makes room.
+  return waits(there, car) ? stays === 'then' : car.stood <= LONG
 }
 
 /** How far it is to the edge of the realm, which a ray that looks for things goes through. */
@@ -90,7 +130,7 @@ function ahead({ client }: There, from: High, way: High, most: number, lift: num
  * Metres from a point to the next thing in this direction that would stop a car, or infinity. Up and down a hill it is as
  * far as on a map, because that is what speeds are, too. See `Ride` in input/ride.ts.
  */
-export function room(there: There, from: High, to: High, most: number, stays = false) {
+export function room(there: There, from: High, to: High, most: number, stays: Stays = false) {
   const { client, objects, afoot, realm } = there
   const flat = Math.hypot(to.x, to.z)
   const way = { x: to.x / flat, y: to.y / flat, z: to.z / flat }
@@ -116,7 +156,7 @@ export function room(there: There, from: High, to: High, most: number, stays = f
       const found = client.strike(at.x, at.y, at.z, x, y, z, long, past)
       if (!found) break
       const [far, , up, , id]: [number, number, number, number, string] = JSON.parse(found)
-      if (LOOSE.has(objects.things.get(id)?.kind ?? '') || (stays && goes(there, id))) past.push(id)
+      if (LOOSE.has(objects.things.get(id)?.kind ?? '') || (stays && goes(there, id, stays))) past.push(id)
       // The ground itself is in no car's way, unless it is as good as a wall.
       else if (Math.abs(up) > SLOPE && !id) break
       // What comes after a ramp nobody can say from here: a car goes up, and this would go on inside of it.

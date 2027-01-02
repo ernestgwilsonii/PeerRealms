@@ -304,16 +304,18 @@ describe('for a single hand', () => {
   })
 
   test('the view looks back when the car goes backwards, but not for taps, nor when it only makes room', () => {
-    const looks = (moves: Controls['moves'], aside: Alone['aside'] = 0) => {
+    const looks = (moves: Controls['moves'], makes?: object) => {
       const { session, controls, show } = play()
       session.driving = { ...drives, heading: 0, speed: -2 }
       controls.moves = moves
-      controls.alone.aside = aside
+      Object.assign(controls.alone, makes)
       show(60)
       return Math.abs(controls.look.yaw) > 2 ? 'back' : 'ahead'
     }
     expect([looks(undefined), looks('stick'), looks('arrows'), looks('tap')]).toEqual(['back', 'back', 'back', 'ahead'])
-    expect([looks('arrows', -1), looks('stick', 1)]).toEqual(['ahead', 'ahead'])
+    expect([looks('arrows', { aside: -1 }), looks('stick', { aside: 1 })]).toEqual(['ahead', 'ahead'])
+    // Straight back, for somebody who waits for it.
+    expect([looks('arrows', { homes: true }), looks('stick', { homes: true })]).toEqual(['ahead', 'ahead'])
   })
 })
 

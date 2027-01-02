@@ -25,6 +25,7 @@ import type { Ride } from '../../../web/src/input/ride.ts'
 import { type Moves, type Settings, usual } from '../../../web/src/input/settings.ts'
 import { bodyFrom } from '../../../web/src/input/stance.ts'
 import { Armoury, type Player } from '../../../web/src/practice/armoury.ts'
+import { city } from '../../helpers/ride.ts'
 import { eachWithANewPage, field, hold, pad, screen } from '../input/setup.ts'
 import { openPage } from './setup.ts'
 
@@ -1136,7 +1137,7 @@ describe('a single hand at the wheel', () => {
   const queue = { far: (_f: object, _w: object, _m: number, stays?: boolean) => (stays ? Number.POSITIVE_INFINITY : 0) }
   /** At the end of a street, on the right-hand lane. There are three of them, and the city ends beside the outer ones. */
   const end = (x: number) => ({ city: { blocks: 2, block: 62, road: 14 }, x: x + 2.38, z: -69, heading: 0 })
-  /** On the way north in a street, in one of its lanes. Something stands there, or somebody comes the other way. */
+  /** On the way north in a street, in one of its lanes. Something stands there, or somebody who will drive on. */
   const street = (right: number, stands: boolean): Partial<Ride> => ({
     ...{ city: { blocks: 7, block: 62, road: 14 }, x: 38 + right, z: 10, heading: 0 },
     far: (_f: object, _w: object, _m: number, stays?: boolean) => (stands || !stays ? 1.5 : Number.POSITIVE_INFINITY),
@@ -1162,7 +1163,6 @@ describe('a single hand at the wheel', () => {
     arrows: 'Press an arrow to the side, and the car goes past it there.',
     tap: 'Tap to the left or right of it, and the car goes past it there.',
   }
-  const comes = 'Somebody comes towards you in this lane. '
   const waits = 'Something is in the way. The car goes on by itself as soon as it can.'
   const ways = ['stick', 'arrows', 'tap', 'controller'] as const
   type Stop = [(typeof ways)[number], string, Partial<Ride>, string]
@@ -1177,25 +1177,6 @@ describe('a single hand at the wheel', () => {
     ['arrows', 'the corner on the left', end(-76), 'The street ends here. Press an arrow to the right.'],
     ...ways.map((by): Stop => [by, 'a car in the lane', street(own, true), `Something is in the way. ${once[by]}`]),
     ['arrows', 'a red light in the lane', street(own, false), waits],
-    [
-      'stick',
-      'somebody nose to nose',
-      street(other, false),
-      `${comes}Press Back to return to your own, then push the stick up.`,
-    ],
-    [
-      'controller',
-      'somebody nose to nose',
-      street(other, false),
-      `${comes}Pull the stick back to return to your own, then push it up.`,
-    ],
-    [
-      'arrows',
-      'somebody nose to nose',
-      street(other, false),
-      `${comes}Press the lower arrow to return to your own, then the upper one.`,
-    ],
-    ['tap', 'somebody nose to nose', street(other, false), `${comes}Press Back to return to your own, then press Go.`],
     ['arrows', 'a parked car on that side', street(other, true), `Something is in the way. ${once.arrows}`],
   ])('hears why the car does not go on, and what to do about it: %s, %s', (by, _, here, words) => {
     starts(by)
@@ -1206,6 +1187,94 @@ describe('a single hand at the wheel', () => {
     // Four lines on the smallest phone.
     expect(words.length).toBeLessThan(112)
   })
+
+  type Game = ReturnType<typeof city>
+  /** They drive there in the simulation for so long. Gives all that they read, and in which second it appears. */
+  const drives = (game: Game, seconds: number) => {
+    const heard: [number, string][] = []
+    let was = hint()
+    for (let i = 0; i < seconds * 60; i++) {
+      const { ride } = game
+      s.driving!.speed = ride.speed
+      const { x, z, buttons } = controls.read(play.body, ride)
+      game.step(x, z, buttons)
+      if (i % 6 === 0) frame()
+      if (hint() !== was) heard.push([Math.round(i / 60), hint()])
+      was = hint()
+    }
+    return heard
+  }
+  const parks = (id: string, x: number, z: number, turned = 0) => ({
+    ...{ id, kind: 'car', pos: [38 + x, 0, z], rot: [0, turned, 0] },
+  })
+  /** Somebody stands before the car, with their nose to it or with their back. */
+  const theirs = (turned: number) => {
+    const game = city({ x: 38 + own, z: 8, heading: 0 }, { more: [parks('theirs', own, 0, turned)] })
+    game.drives('theirs')
+    return game
+  }
+  /** They have read that the car goes on by itself, longer than a minute ago. */
+  const knows = () => {
+    goes(94, 0, queue)
+    expect(hint()).toBe(waits)
+    goes(20, 8)
+    frame(60_000)
+    expect(hint()).toBe('')
+  }
+
+  it.each(ways.flatMap(by => [[by, 'nose to nose', 180, 7] as const, [by, 'before it in a queue', 0, 19] as const]))(
+    'hears that the car goes on by itself, and later how to get past somebody who does not go away: %s, %s',
+    (by, _, turned, seconds) => {
+      for (const patient of [false, true]) {
+        starts(by)
+        if (patient) knows()
+        const game = theirs(turned)
+        const heard = drives(game, seconds + 2).filter(([, words]) => words)
+        game.free()
+        const past = [expect.closeTo(seconds, -0.5), `Something is in the way. ${once[by]}`]
+        expect([patient, heard]).toEqual([patient, patient ? [past] : [[expect.closeTo(2, -0.5), waits], past]])
+      }
+    },
+  )
+
+  it.each(ways)(
+    'reads no longer what to press once the car goes on, because that would mean something else: %s',
+    by => {
+      starts(by)
+      const game = theirs(180)
+      drives(game, 9)
+      expect(hint()).toBe(`Something is in the way. ${once[by]}`)
+      game.remove('theirs')
+      drives(game, 1)
+      expect([hint(), game.ride.speed > 1]).toEqual(['', true])
+      game.free()
+    },
+  )
+
+  it.each(ways)('can still finish reading that the car goes on by itself when it does so: %s', by => {
+    starts(by)
+    const game = theirs(180)
+    drives(game, 3)
+    expect(hint()).toBe(waits)
+    game.remove('theirs')
+    drives(game, 2)
+    expect([hint(), game.ride.speed > 1]).toEqual([waits, true])
+    game.free()
+  })
+
+  it.each(ways)('never hears at the kerb that they have to do anything about those who wait beside them: %s', by => {
+    starts(by)
+    knows()
+    // The places before and behind them are taken, and the lane is full.
+    const row = [-6, 0, 6].map(z => parks(`queue${z + 6}`, own, 20 + z))
+    const game = city({ x: 43.6, z: 20, heading: 0 }, { more: [parks('a', 5.6, 13.5), parks('b', 5.6, 26.5), ...row] })
+    game.drives(...row.map(({ id }) => id))
+    // They know it, and read it once more when it takes long. That is no oftener than once in a minute.
+    const heard = drives(game, 100).filter(([, words]) => words)
+    expect(heard).toEqual([22, 82].map(at => [expect.closeTo(at, -0.5), waits]))
+    game.free()
+  })
+
   it.each(ways)('hears that the car has run against something that nobody saw coming: %s', by => {
     starts(by)
     goes(88, 0)

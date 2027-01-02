@@ -107,9 +107,16 @@ stops first.
   only interrupts what it does, and **Go** goes on with it. And while the car does something by itself, your thumb may rest on
   the stick, also when it trembles a little.
 - **It leaves a place at the kerb by itself.** Press **Go**, the upper or the left arrow, or push the stick. The car waits
-  until nobody comes from behind, and drives into its lane.
+  until nobody comes from behind and the cars beside it have driven on. Then it drives into its lane. **Turn round** waits
+  there as well, until both lanes are free.
 - **It may stand and wait.** The game then says why, and what to do. Behind other cars, for example those that wait at a red
-  light, do nothing: it goes on by itself. Where the last street ends, steer to the side.
+  light, do nothing: it goes on by itself. When another car has stood nose to nose with yours for five seconds, or the one in
+  front has not moved for 20 seconds, the game says that you can get past it as well. Say on which side, as above. If you have
+  driven into the other lane and meet somebody there, the car backs up and goes into your own lane by itself, as soon as that
+  is free. In a crossing, when you and somebody else wait for each other, it backs out of their way, and then goes on to where
+  you wanted to go. Where the last street ends, steer to the side.
+- **It remembers your corner.** When something stands before the crossing at which you want to turn off, the car gets past that
+  first. If it is too late to turn off after that, it does so at the next crossing, and the game says so.
 - **The arrows can still steer.** They do so wherever there is no street, and in the middle of a crossing. In a street hold
   the left one until the car is in the other lane, which takes a little more than two seconds. From there it comes back by
   itself as soon as there is nothing ahead to get past. Hold either of them for longer than four seconds to steer yourself.

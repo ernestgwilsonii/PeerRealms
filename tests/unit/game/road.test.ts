@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { atEdge, room, spotAt } from '../../../web/src/game/road.ts'
 import type { Session } from '../../../web/src/game/session.ts'
+import type { Stays } from '../../../web/src/input/ride.ts'
 import { core } from '../../helpers/core.ts'
 import { type Driver, field } from '../../helpers/ride.ts'
 
@@ -13,29 +14,38 @@ afterEach(() => {
 })
 
 /** So many cars of the traffic drive, somebody sits on these seats of the others, and has got out of the last ones. */
-type Others = { cars?: number; seats?: Record<string, number[]>; left?: string[] }
+type Others = { cars?: number; seats?: Record<string, number[]>; left?: string[]; stood?: number }
+type Thing = { id: string; kind: string; pos?: number[]; rot?: number[]; [more: string]: unknown }
+
+/** A car as the page has it. */
+const car = ({ pos: [x, y, z] = [0, 0, 0], rot: [, turned] = [0, 0, 0], ...more }: Thing, stood: number) => ({
+  ...more,
+  stood,
+  group: { position: { x, y, z } },
+  heading: () => (turned / 180) * Math.PI,
+})
 
 /** You sit in a car at 0, 0 that looks north, to -Z. These things are in the field, and these people stand there. */
-function drive(
-  things: { id: string; kind: string; [more: string]: unknown }[] = [],
-  people: number[][] = [],
-  { cars, seats = {}, left = [] }: Others = {},
-) {
+function drive(things: Thing[] = [], people: number[][] = [], { cars, seats = {}, left = [], stood = 0 }: Others = {}) {
   const game = field({ x: 0, z: 0, heading: 0 }, things)
   games.push(game)
   const { x, y, z } = game.ride
-  const kinds = things.map(({ id, kind }) => [id, { id, kind }] as const)
-  const all = new Map(kinds)
+  const from = { x, y, z }
+  const all = new Map(things.map(({ id, kind }) => [id, { id, kind }]))
+  const made = things.filter(t => t.kind === 'car').map(t => [t.id, car(t, stood)] as const)
+  const others = new Map(made)
   return {
     game,
-    from: { x, y, z },
+    from,
     s: {
       client: game.client,
       realm: { terrain: { size: 900 }, city: cars && { cars } },
-      objects: { things: all, cars: new Map(kinds.filter(([, { kind }]) => kind === 'car')) },
+      objects: { things: all, cars: others },
       afoot: people.map(at => new THREE.Vector3(...at)),
       taken: ({ id }: { id: string }) => new Set(seats[id]),
-      left: new Set(left.map(id => all.get(id))),
+      left: new Set(left.map(id => others.get(id))),
+      position: from,
+      driving: { car: 0, seat: 0, heading: 0, speed: 0 },
     } as unknown as Session,
   }
 }
@@ -189,14 +199,89 @@ describe('the way before a car', () => {
     ['one with nobody in it', 'theirs', { cars: 4 }, true],
   ])('says what will not go away by itself: %s', (_, id, others, stays) => {
     const car = { id, kind: 'car', pos: [0, 0, -12] }
-    const far = (more: (typeof car)[], still: boolean) => {
+    const far = (more: (typeof car)[], still: Stays) => {
       const { s, from } = drive([car, ...more], [[0, 0.9, -5]], others)
       return room(s, from, north, 30, still)
     }
     // The person comes first, and will not stand there for ever.
     expect(far([], false)).toBeCloseTo(4.5)
-    expect(far([], true)).toEqual(stays ? expect.closeTo(9.65, 0) : Number.POSITIVE_INFINITY)
-    expect(far([wall(-20)], true)).toBeCloseTo(stays ? 9.65 : 19.5, 0)
+    for (const still of [true, 'empty'] as const) {
+      expect(far([], still)).toEqual(stays ? expect.closeTo(9.65, 0) : Number.POSITIVE_INFINITY)
+      expect(far([wall(-20)], still)).toBeCloseTo(stays ? 9.65 : 19.5, 0)
+    }
+  })
+
+  test.each<[string, { pos: number[]; rot?: number[] }, number, boolean, boolean?]>([
+    ['who stands nose to nose with it', { pos: [0, 0, -7], rot: [0, 180, 0] }, 1, true],
+    ['who has done so for a minute', { pos: [0, 0, -7], rot: [0, 180, 0] }, 60, true],
+    ['who looks across its nose', { pos: [2, 0, -6], rot: [0, 135, 0] }, 1, true],
+    ['who stands right behind it', { pos: [0, 0, 6.5] }, 1, true],
+    ['who still comes nearer', { pos: [0, 0, -7], rot: [0, 180, 0] }, 0, false],
+    ['who stands so far away that it is for another reason', { pos: [0, 0, -9], rot: [0, 180, 0] }, 1, false],
+    ['whose nose is past it already', { pos: [1, 0, -5], rot: [0, 90, 0] }, 1, false],
+    ['who has their back to it', { pos: [0, 0, -7] }, 19, false],
+    ['who has stood there for longer than any red light', { pos: [0, 0, -7] }, 21, true, true],
+  ])(
+    'knows who drives and will stand there for ever all the same: somebody %s',
+    (_, at, stood, stays, then = false) => {
+      // A player, and a car of the traffic.
+      const both: [string, Others][] = [
+        ['theirs', { seats: { theirs: [0] } }],
+        ['traffic3', { cars: 4 }],
+      ]
+      for (const [id, others] of both) {
+        const { s, from } = drive([{ id, kind: 'car', ...at }], [], { ...others, stood })
+        const way = { ...north, z: Math.sign(at.pos[2]) }
+        const far = ([false, true, 'then', 'empty'] as const).map(still => room(s, from, way, 30, still) < 8)
+        // There is somebody in it all the time. Whoever only waits for this car would go away after it.
+        expect([id, ...far]).toEqual([id, true, stays, then, false])
+      }
+    },
+  )
+
+  test.each([
+    [0, 3.2, true],
+    [0, 4.8, false],
+    [30, 3.2, false],
+  ])('knows that those who turn off look to the side as well: %d metres from a crossing, %d beside them', (...at) => {
+    const [off, beside, stays] = at
+    // There is a crossing in the middle of this city.
+    const city = { blocks: 2, block: 62, road: 14, cars: 4 }
+    const theirs = { id: 'traffic3', kind: 'car', pos: [beside, 0, off - 6], rot: [0, 180, 0] }
+    const { s, from } = drive([theirs], [], { stood: 1 })
+    const mine = { ...from, z: from.z + off }
+    const there = { ...s, realm: { ...s.realm, city }, position: mine } as unknown as Session
+    expect(room(there, { ...mine, x: beside }, north, 30, true) < 8).toBe(stays)
+  })
+
+  test.each<[string, number, number, boolean, boolean]>([
+    // Metres to the right of the middle of the street, and for so many seconds they have stood there.
+    ['has parked at the kerb', 5.6, 1.1, true, true],
+    ['has parked on the other side', -5.6, 1.1, true, true],
+    ['has parked there, but not quite at the kerb', 4, 1.1, true, true],
+    ['drives off from there', 5.6, 0, false, false],
+    ['drives back and forth there', 5.6, 0.9, false, false],
+    ['stands in the lane', 2.4, 19, false, false],
+    ['stands in the lane, for longer than any red light', 2.4, 60, true, false],
+    ['stands a little beside the lane, as in a queue', 3.7, 19, false, false],
+  ])('knows who has parked and who is in a queue: somebody %s', (_, right, stood, stays, parked) => {
+    const city = { blocks: 2, block: 62, road: 14, cars: 4 }
+    for (const turned of [0, 180]) {
+      const thing = { id: 'theirs', kind: 'car', pos: [right, 0, -45], rot: [0, turned, 0] }
+      const { s, from } = drive([thing], [], { seats: { theirs: [0] }, stood })
+      const position = { ...from, x: right, z: -30 }
+      const there = { ...s, realm: { ...s.realm, city }, position } as unknown as Session
+      const far = ([false, true, 'then', 'parked', 'empty'] as const).map(
+        still => room(there, position, north, 30, still) < 14,
+      )
+      expect([turned, ...far]).toEqual([turned, true, stays, stays, parked, false])
+    }
+  })
+
+  test('has nobody in it who waits for somebody on foot', () => {
+    const theirs = { id: 'theirs', kind: 'car', pos: [0, 0, -7], rot: [0, 180, 0] }
+    const { s, from } = drive([theirs], [], { seats: { theirs: [0] }, stood: 1 })
+    expect(room({ ...s, driving: undefined } as Session, from, north, 30, true)).toBe(Number.POSITIVE_INFINITY)
   })
 })
 

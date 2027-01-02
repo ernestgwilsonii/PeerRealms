@@ -317,7 +317,7 @@ A skill is a text to read. Some have small scripts beside them, but no skill run
 | Command         | What it does                                                     |
 | --------------- | ---------------------------------------------------------------- |
 | `npm run dev`   | Opens http://localhost:15160, a page that reloads as you save    |
-| `npm run check` | Checks style, types and unit tests, in about half a minute       |
+| `npm run check` | Checks style, types and unit tests, in about two minutes         |
 
 Rust is needed only for the central server and to change the rules of the game. Those rules are a Rust library, compiled to
 WebAssembly for browsers, that runs the same way for whoever hosts and whoever visits. The page is TypeScript with

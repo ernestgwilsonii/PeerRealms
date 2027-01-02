@@ -5,7 +5,7 @@ import type { Session } from '../game/session.ts'
 import { type ActionId, actionIds, actions, type Context, common, LISTED, works } from '../input/actions.ts'
 import { moving, type Situation } from '../input/context.ts'
 import type { Controls } from '../input/controls.ts'
-import { WONDERS } from '../input/cruise.ts'
+import { LONG, WONDERS } from '../input/cruise.ts'
 import { REST } from '../input/drive.ts'
 import type { Device } from '../input/intents.ts'
 import type { Slot } from '../input/layout.ts'
@@ -52,10 +52,10 @@ const SLOW = 1
 /** After so long we say once more why the car does not go on, in milliseconds. */
 const RARELY = 60_000
 /**
- * Something that goes away by itself, or not, or that closes the whole street, or that comes the other way. The end of the
- * last street, and of the realm. What the car has run against, before it or behind it, and no room either way.
+ * Something that goes away by itself, or not, or that closes the whole street. The end of the last street, and of the realm.
+ * What the car has run against, before it or behind it, and no room either way.
  */
-type Halt = 'waits' | 'thing' | 'closed' | 'over' | 'ends' | 'edge' | 'blocked' | 'behind' | 'tight'
+type Halt = 'waits' | 'thing' | 'closed' | 'ends' | 'edge' | 'blocked' | 'behind' | 'tight'
 /** How long the words about that stay, in milliseconds. */
 const HALTS = 7000
 /**
@@ -68,7 +68,6 @@ const WAYS = {
     on: 'push it up and to one side',
     once: 'Push the stick to one side, and the car goes past it there.',
     turn: 'Choose Turn round under Actions.',
-    lane: 'Press Back to return to your own, then push the stick up.',
     ahead: 'Push the stick up.',
     narrow: 'Steer to one side as the car goes on and back, or get out.',
     ends: 'Steer',
@@ -78,7 +77,6 @@ const WAYS = {
     on: 'push it up and to one side',
     once: 'Push the stick to one side, and the car goes past it there.',
     turn: 'Choose Turn round under More actions.',
-    lane: 'Pull the stick back to return to your own, then push it up.',
     ahead: 'Push the stick up.',
     narrow: 'Steer to one side as the car goes on and back, or get out.',
     ends: 'Steer',
@@ -88,7 +86,6 @@ const WAYS = {
     on: 'press the upper one and steer to one side',
     once: 'Press an arrow to the side, and the car goes past it there.',
     turn: 'Choose Turn round under Actions.',
-    lane: 'Press the lower arrow to return to your own, then the upper one.',
     ahead: 'Press the upper arrow.',
     narrow: 'Steer to one side as the car goes on and back, or get out.',
     ends: 'Press an arrow',
@@ -98,7 +95,6 @@ const WAYS = {
     on: 'tap to one side',
     once: 'Tap to the left or right of it, and the car goes past it there.',
     turn: 'Choose Turn round under Actions.',
-    lane: 'Press Back to return to your own, then press Go.',
     ahead: 'Tap the way ahead.',
     narrow: 'Tap beside what is in the way, or press Get out.',
     ends: 'Tap',
@@ -127,9 +123,10 @@ export class Play {
   private strange = ''
   /** The thing that they had in their hands in the last picture. */
   private holds?: string
-  /** Why their car does not go on, and when they were last told. */
+  /** Why their car does not go on, when they were last told, and the words for the press that they have to do about that. */
   private halted?: Halt
   private told = Number.NEGATIVE_INFINITY
+  private asked = ''
   /** They know that it goes on by itself behind other cars. */
   private patient = false
   /** Whether the screen will go dark because nobody has touched it yet, and whether we have said so. See awake.ts. */
@@ -446,15 +443,24 @@ export class Play {
     const halt = this.halts(s)
     const again = halt === this.halted && performance.now() - this.told < RARELY
     this.halted = halt
-    if (!halt || again || (halt === 'waits' && this.patient)) return
+    // It goes on. The same press would mean the next crossing now.
+    if (!halt && this.asked) {
+      unsaid(this.asked)
+      this.asked = ''
+    }
+    // They know that by now, but they wonder again when it takes long.
+    const knows = halt === 'waits' && this.patient && cruise.waits < LONG
+    if (!halt || again || knows) return
     this.told = performance.now()
     this.patient ||= halt === 'waits'
-    hint(this.wayOut(halt), HALTS)
+    const words = this.wayOut(halt)
+    this.asked = halt === 'thing' && alone.offers ? words : ''
+    hint(words, HALTS)
   }
 
   /** Why the car does not go on, as soon as somebody may wonder. */
   private halts(s: Session): Halt | undefined {
-    const { cruise, lane, tight, offers, closed } = this.controls.alone
+    const { cruise, lane, tight, offers, closed, clears } = this.controls.alone
     const { blocked } = cruise
     if (!blocked && cruise.waits < WONDERS) return
     if (tight && blocked) return 'tight'
@@ -463,8 +469,7 @@ export class Play {
     if (lane.ends && !blocked) return 'ends'
     if (atEdge(s)) return 'edge'
     if (blocked) return 'blocked'
-    if (!cruise.stuck) return 'waits'
-    if (lane.over && !offers) return 'over'
+    if (!cruise.stuck || clears) return 'waits'
     // They have tried that, and nobody tells them to press once more.
     return offers && closed ? 'closed' : 'thing'
   }
@@ -472,7 +477,7 @@ export class Play {
   /** What to do about that, with what they have in their hands. */
   private wayOut(halt: Halt) {
     const { using, alone } = this.controls
-    const { back, on, once, turn, lane, ahead, narrow, ends } = WAYS[this.onScreen ? (using.alone ?? 'stick') : 'pad']
+    const { back, on, once, turn, ahead, narrow, ends } = WAYS[this.onScreen ? (using.alone ?? 'stick') : 'pad']
     // On the side where the city ends, there is no street.
     const side = ['to the right', 'to the left or right', 'to the left'][alone.lane.outside + 1]
     return {
@@ -480,7 +485,6 @@ export class Play {
       waits: 'Something is in the way. The car goes on by itself as soon as it can.',
       thing: `Something is in the way. ${alone.offers ? once : `${back} ${on}.`}`,
       closed: `There is no room to get past it. ${turn}`,
-      over: `Somebody comes towards you in this lane. ${lane}`,
       blocked: `The car cannot go on here. ${back} ${on}.`,
       behind: `Something is behind the car. ${ahead}`,
       tight: `There is hardly any room here. ${narrow}`,

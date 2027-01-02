@@ -64,13 +64,13 @@ Skip this only when nobody can notice the change: a comment, a test, a document.
 | --------------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
 | A document            | `npx vitest run --project unit tests/unit/docs tests/unit/repo` | Nothing more                                                 |
 | A Realm file          | `npm run realms -- check <realm>`                               | The walk and the pictures of [make-realm](../make-realm/SKILL.md): `check` finds crates, trees and cars in the air, but no walls or models, and nothing that blocks a door |
-| `web`, `cli`, `tools` | `npx vitest run --project unit --changed`                       | `npm run check`, half a minute                               |
+| `web`, `cli`, `tools` | `npx vitest run --project unit --changed`                       | `npm run check`, two minutes                                 |
 | `web/src/net`, `host` | The same                                                        | Also `npm run test:integration`, a minute, and stories `browser-tab` and `computers`, some minutes |
 | `crates/core`         | `cargo test -p peerrealms-core`                                 | `npm run build:core`, some minutes, then `npm test`: the page and all TypeScript tests use the compiled core |
 | `crates/server`       | `cargo test -p peerrealms-server`                               | `npm run test:rust`, and stories `central-server`, `servers` and `cars` |
 | Packages              | `npm run check`                                                 | `npm test`, and pictures from before and after: a new three.js can change every surface |
 
-The middle column takes half a minute at most, but Rust some minutes the first time. `--changed` runs the tests that
+The middle column takes two minutes at most, but Rust some minutes the first time. `--changed` runs the tests that
 import a file you have not committed (after a commit: `--changed HEAD~1`). For what is read or started, and not
 imported, it finds none, and ends without an error: documents, Realm files, `web/index.html`, styles, Rust, and programs
 such as `cli/realms.mjs`, `tools/sheet.mjs` and `host/host.mjs`. For programs in `cli` and `tools` run

@@ -20,11 +20,15 @@ const [CLOSE, FLANK] = [1.5, 0.2]
 export const TURNS = 3
 /**
  * Those who come the other way go on when their line and that of the car are so many metres apart. It looks so far for them,
- * and only half as far when it has waited for long: they see it as well, and those who are not near can stop.
+ * and only half as far after one round of the lights, in steps: they see it as well, and those who are not near can stop.
  */
 const [APART, COMES] = [2.7, 60]
-/** So many metres beside its lane a car stands parked at the kerb. Before it drives off it looks back so far. */
-const [KERB, BACK] = [2, 25]
+export const LIGHTS = 22 * 60
+/**
+ * So many metres beside its lane a car stands parked at the kerb. Before it drives off it looks back so far, and for so many
+ * steps also for those who have only just begun to do the same.
+ */
+const [KERB, BACK, SOON] = [2, 25, 180]
 
 const { abs, max, min } = Math
 
@@ -51,16 +55,25 @@ export function stands(ride: Ride, { next, last }: Street, halts = false) {
   return most > 0 && roomFor(ride, false, true, most) <= most
 }
 
-/** The line of such a way. Nothing where there is no room on that side. */
-export function lineBeside(side: -1 | 1, street: Street, ride: Ride): number | undefined {
+/**
+ * The line of such a way. Nothing where there is no room on that side. If the one that it has by `now` is still free, it is
+ * that one: whoever has stood there and waited for this car may drive on meanwhile, and then nothing else says so any more.
+ */
+export function lineBeside(side: -1 | 1, street: Street, ride: Ride, now?: number): number | undefined {
   const most = min(roomFor(ride, false, true, ROUND), ROUND) + NOSE + BEYOND
   const { right } = street
+  const isFree = (at: number) => along(street, ride, at - right, most, true) >= most
+  if (now !== undefined) {
+    let at = now - WIDE
+    while (at <= now + WIDE + FINE / 2 && isFree(at)) at += FINE
+    if (at > now + WIDE) return now
+  }
   const [edge, lane] = [ride.city!.road / 2, laneOf(ride.city!)]
   let free = 0
   // From the near side of the car outwards, until there is a gap as wide as a car. A car beside the street comes back to it.
   const start = side < 0 ? min(right + WIDE, edge) : max(right - WIDE, -edge)
   for (let at = start; abs(at) <= edge; at += FINE * side) {
-    free = along(street, ride, at - right, most, true) < most ? 0 : free + 1
+    free = isFree(at) ? free + 1 : 0
     const line = at - WIDE * side
     // Whoever comes from the kerb and goes to the left wants to be in the lane, and not beside it.
     if ((free - 1) * FINE > 2 * WIDE - FINE / 2 && (side > 0 || line < lane + FINE)) return line
@@ -102,21 +115,28 @@ export function isBeside({ x, y, z, heading, far }: Ride, side: -1 | 1) {
   return far({ x: x - way.z * r, y: y - ROWS[0][0], z: z + way.x * r }, { ...way, y: 0 }, NOSE, true) < NOSE
 }
 
-/** Whether the car stands parked at the kerb. */
+/** Whether the car is as far to the right as those that are parked at the kerb. */
 export const parked = ({ right }: Street, { city }: Ride) => right > laneOf(city!) + KERB
+
+/** Whether the car is on the other side of the street, and this line leads it back over its own lane. */
+export const comesBack = (line: number, { right }: Street, { city }: Ride) =>
+  right < 0 && laneOf(city!) - line < 2 * SIDE
 
 /**
  * Whether somebody comes the other way who would meet the car on that line, or from behind when it leaves its place at the
- * kerb. `late`: it has waited for long.
+ * kerb or returns from the other side of the street. `waited`: for so many steps it has made room for them.
  */
-export function meets(line: number, street: Street, ride: Ride, late = false) {
+export function meets(line: number, street: Street, ride: Ride, waited = 0) {
   const lane = laneOf(ride.city!)
   const comes = (on: number, most: number, back: 1 | -1) => {
     const near = along(street, ride, on - street.right, most, false, back)
     return near < most && near < along(street, ride, on - street.right, most, true, back) - 1
   }
+  const leaves = parked(street, ride)
   return (
-    (line + lane <= APART && comes(-lane, late ? COMES / 2 : COMES, 1)) ||
-    (parked(street, ride) && comes(lane, BACK, -1))
+    (line + lane <= APART && comes(-lane, waited > LIGHTS ? COMES / 2 : COMES, 1)) ||
+    ((leaves || comesBack(line, street, ride)) && comes(lane, BACK, -1)) ||
+    // Those behind it and before it may just be leaving their places as well. They are not in the lane yet, and soon gone.
+    (leaves && waited < SOON && (comes((lane + street.right) / 2, BACK, -1) || comes(street.right, BACK, 1)))
   )
 }

@@ -69,11 +69,18 @@ describe('a port', () => {
     expect(await listen('127.0.0.1', port)).toBe(port)
   })
 
-  it('that is taken comes with one that is free, and nothing moves there by itself', async () => {
+  /** Takes a port and the next one. Now and then another program has that, and gives it back a moment later. */
+  async function listenTwice() {
     const port = await listen('127.0.0.1')
     const neighbour = createServer().listen(port + 1, '127.0.0.1')
-    // Now and then another program has that one already, and then it is just as taken.
-    await once(neighbour, 'listening').catch(() => {})
+    const ours = await once(neighbour, 'listening').catch(() => undefined)
+    if (ours) return { port, neighbour }
+    await new Promise(closed => server.close(closed))
+    return listenTwice()
+  }
+
+  it('that is taken comes with one that is free, and nothing moves there by itself', async () => {
+    const { port, neighbour } = await listenTwice()
     const advise = vi.fn(orStop(start))
     await expect(needPort(port, advise)).rejects.toThrow(
       `Port ${port} is taken by another program. To start on another`,

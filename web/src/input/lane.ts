@@ -7,10 +7,22 @@ import { clamp } from './axes.ts'
 import { AGAIN, AGAINST, type Aid, GAP, LEADS, NEAR } from './cruise.ts'
 import { REST } from './drive.ts'
 import type { Edge } from './intents.ts'
-import { ENDS, isBefore, isBeside, lineBeside, meets, type Past, parked, roomBeside, TURNS } from './past.ts'
-import { lock, NOSE, type Ride, ROWS, roomFor, SIDE, type Street, sees, streetFor } from './ride.ts'
+import {
+  comesBack,
+  ENDS,
+  isBefore,
+  isBeside,
+  LIGHTS,
+  lineBeside,
+  meets,
+  type Past,
+  parked,
+  roomBeside,
+  TURNS,
+} from './past.ts'
+import { clear, isCrossing, lock, NOSE, type Ride, roomFor, SIDE, type Street, sees, streetFor } from './ride.ts'
 
-const { PI, abs, max, sign, sin } = Math
+const { PI, abs, max, min, sign, sin } = Math
 
 const STEP = 1 / 60
 /** Slower than this there is no lane to hold, in metres per second. */
@@ -42,6 +54,8 @@ const WITHIN = 0.5
 const [BACK, FORTH] = [14, 3]
 /** And because it is slow, it turns away from its street more: by so much for each metre, and at most, in radians. */
 const [EACH, MOST] = [0.25, 0.5]
+/** It can drive straight back onto its line when nothing stands between for so many metres behind its middle. */
+const ASTERN = 5
 /**
  * An arrow is like the lever for the lights that blink: see alone.ts. Until it is let go of, the car goes over to that side
  * a little, in metres, so that whoever has pressed it sees that.
@@ -73,12 +87,13 @@ const AWAY = 0.15
 const FAR = 1
 /** So far it gets beyond its way past something before it has turned back, in metres. */
 const SLIPS = 1
-/** As long as that is right before its nose the wheel stays turned all the way, up to this angle to the street, in radians. */
-const ACROSS = 1.3
+/**
+ * As long as that is right before its nose the wheel stays turned all the way, up to this angle to the street, in radians. It
+ * turns a little farther by itself, and at `STRAYS` it would no longer know on which street it is.
+ */
+const ACROSS = 1.2
 /** And it is no faster than that. */
 const CREEPS = 2
-/** For those who come the other way it waits as long as one round of the lights takes, in steps. */
-const LIGHTS = 22 * 60
 /** Whoever has been in no street for so many steps has driven away from what they were on their way past. */
 const GONE = 180
 
@@ -88,7 +103,9 @@ interface Driven {
   backs: boolean
   reverses?: boolean
   bends?: boolean
+  turns?: boolean
   aside?: -1 | 0 | 1
+  homes?: boolean
 }
 
 export class Lane {
@@ -161,17 +178,19 @@ export class Lane {
 
   /**
    * Past what stands in the lane, on that side. False when there is no room for that. But when none is to be seen, a car that
-   * is on its way past it stays on that: right beside the thing there is often no other one.
+   * is on its way past it stays on that: right beside the thing there is often no other one. `stays`: it takes no other line
+   * as long as the one on which it is stays free.
    */
-  goesRound(side: -1 | 1, street: Street, ride: Ride) {
-    const line = lineBeside(side, street, ride)
+  goesRound(side: -1 | 1, street: Street, ride: Ride, stays = false) {
     const { round } = this
+    const line = lineBeside(side, street, ride, stays ? round?.line : undefined)
     if (line === undefined && round && street.id === this.id && clear(round.line, street, ride, 0, GOES, true)) {
       this.led = 0
       return round.side === side
     }
-    // Whoever says it twice does not have to wait any longer for that, and nobody waits in the middle of the street.
-    if (this.over) this.yields = 0
+    // Whoever says it twice does not have to wait any longer for that, and nobody waits in the middle of the street, but for
+    // those who come from behind.
+    if (this.over && !(line !== undefined && comesBack(line, street, ride))) this.yields = 0
     else if (!this.yields || round?.side !== side) this.yields = 2 * LIGHTS
     this.round = line === undefined ? undefined : { side, line }
     // It may have stood there from the beginning, and never held a lane yet. And whoever has steered before says this now.
@@ -183,13 +202,15 @@ export class Lane {
 
   /**
    * For as long as nobody drives. So whoever goes on after Stop, after a list or from a place at the kerb looks once more
-   * whether somebody comes. On the right of something nobody has to. And once the nose is over the middle of the street those
-   * who come wait for this car, so it must not wait for them as well.
+   * whether somebody comes. On the right of something nobody has to, unless that way leads back over the own lane. And once
+   * the nose is over the middle of the street those who come wait for this car, so it must not wait for them as well.
    */
   looks(ride: Ride) {
+    const { round } = this
     const street = this.street(ride)
-    const nose = street && street.right - sin(street.turned) * NOSE
-    if (nose && nose > 0 && this.round?.side !== 1) this.yields = 2 * LIGHTS
+    if (!street) return
+    const before = street.right - sin(street.turned) * NOSE > 0 && round?.side !== 1
+    if (before || (round && comesBack(round.line, street, ride))) this.yields = 2 * LIGHTS
   }
 
   /** One of the two lanes, and no longer past something. */
@@ -201,10 +222,12 @@ export class Lane {
   /**
    * Once for each step. `own` is how far the driver turns the wheel, and `goes` that somebody has said where to go on.
    * `backs`: the car goes back, and `reverses`: it does not only roll that way for a moment longer. `bends`:
-   * the corner that they have asked for is near, or the car is going round it, or it turns round. `aside`: it drives back to
-   * get past something on that side.
+   * the corner that they have asked for is near, or the car is going round it, or it `turns` round. `aside`: it drives back to
+   * get past something on that side, and `homes`: straight back onto its line.
    */
-  step(ride: Ride, { own, goes, backs, reverses = backs, bends = false, aside = 0 }: Driven): Aid {
+  step(ride: Ride, driven: Driven): Aid {
+    const { own, goes, backs, reverses = backs, aside = 0, homes = false } = driven
+    const bends = !!(driven.bends || driven.turns)
     const { arrow } = this
     if (arrow.held) arrow.steps = bends ? 0 : arrow.steps + 1
     this.rests++
@@ -218,10 +241,11 @@ export class Lane {
     // To the side of those who come the other way it goes only when nobody is near, and from the kerb into its lane as well.
     // Until then it makes its room. After one round of the lights those who are still far away have to stop for it, and
     // after two it goes anyhow.
-    const late = this.yields < LIGHTS
+    const waited = 2 * LIGHTS - this.yields
     if (street && !backs && this.yields % OFTEN === 0 && this.vanished(street, ride)) this.goes(1)
-    const line = this.round?.line ?? (street && parked(street, ride) ? laneOf(ride.city!) : undefined)
-    if (street && line !== undefined && this.yields && !backs && meets(line, street, ride, late)) this.yields--
+    const into = street && parked(street, ride) ? laneOf(ride.city!) * (driven.turns ? -1 : 1) : undefined
+    const line = this.round?.line ?? into
+    if (street && line !== undefined && this.yields && !backs && meets(line, street, ride, waited)) this.yields--
     else if (!backs) this.yields = 0
     const { passes } = this
     const yields = this.yields > 0 && !backs
@@ -242,14 +266,20 @@ export class Lane {
     this.outside = street?.outside ?? 0
     // Whoever gets past something meets them there as well, but nobody who stands in the lane for this direction.
     this.over = !!street && street.right < (this.round ? SIDE / 3 : -SIDE / 2)
-    // Only a car that stands before something needs to know that. Two that stand nose to nose wait for each other.
+    // Only a car that stands before something needs to know that.
     const stands = room <= leaves + AGAIN && abs(ride.speed) <= REST && !this.yields
     const near = leaves + ALSO
-    const stays = this.ends || (stands && ((this.over && !backs) || roomFor(ride, backs, true, near + NOSE) < near))
+    const stays = this.ends || (stands && roomFor(ride, backs, true, near + NOSE) < near)
     let steer = 0
     let most = street && (this.round || abs(street.turned) > SHARP) ? SLOWLY : Number.POSITIVE_INFINITY
     if (!leads && street && backs)
-      steer = aside ? this.swings(street, ride, aside) : reverses ? this.returns(street, ride) : 0
+      steer = homes
+        ? this.keeps(street, ride)
+        : aside
+          ? this.swings(street, ride, aside)
+          : reverses
+            ? this.returns(street, ride)
+            : 0
     else if (!leads && (passes || ride.speed > FROM))
       steer = street ? this.holds(street, ride, bends) : this.enters(ride)
     if (this.round && !leads && street) {
@@ -271,10 +301,31 @@ export class Lane {
     return turns ?? (street.right - sin(street.turned) * (NOSE + AMPLE) > lane ? -1 : 1)
   }
 
+  /** Whether nobody stands in the lane for this direction but somebody who only waits for this car. */
+  awaits(street: Street, ride: Ride) {
+    const lane = laneOf(ride.city!)
+    return !clear(lane, street, ride, 0, STAYS, true) && clear(lane, street, ride, 0, STAYS, 'then')
+  }
+
+  /** Whether nothing stands between the car and its line behind it, so that it can drive straight back onto that. */
+  opens(street: Street, ride: Ride) {
+    return clear((street.right + this.line(ride)) / 2, street, ride, ASTERN, 0)
+  }
+
+  /** Whether the car is on its line, drives along that, and stands in nobody's way in a crossing. */
+  isThere(street: Street, ride: Ride) {
+    return within(this.line(ride), street) && !isCrossing(street, ride, NOSE)
+  }
+
+  /** Its way past something, or else one of the two lanes, in metres to the right of the middle of the street. */
+  private line(ride: Ride) {
+    return this.round?.line ?? this.side * laneOf(ride.city!)
+  }
+
   /** Whether what it waits to get past is no longer there, as when somebody has driven it away. */
   private vanished(street: Street, ride: Ride) {
     // Anywhere else it is on that way already, and its nose may point past the thing.
-    if (!this.yields || !within(street, ride)) return false
+    if (!this.yields || !within(laneOf(ride.city!), street)) return false
     return clear(laneOf(ride.city!), street, ride, 0, STAYS, true)
   }
 
@@ -348,6 +399,8 @@ export class Lane {
     const { right, turned } = street
     const { led, round } = this
     const lane = laneOf(ride.city!)
+    // In a place at the kerb the thing stands beside the free lane, and there is only one way past it.
+    if (round && parked(street, ride)) return
     const there = right - sin(turned) * ride.speed * SOON
     this.goes(there < 0 ? -1 : 1)
     if (clear(lane, street, ride, 0, STAYS, true)) return
@@ -361,17 +414,21 @@ export class Lane {
   private passed(street: Street, ride: Ride) {
     this.gone += ride.speed * STEP
     if (this.steps++ % OFTEN) return false
+    // In a crossing its nose may still point so far to the side that it would take the other street for its own after that.
+    const here = streetFor(ride)
+    if (here && here.id !== street.id) return false
     const { right } = street
     const lane = laneOf(ride.city!)
     const free = clear(lane, street, ride, PAST, GOES) && this.nothing(lane, street, ride)
     this.beside ||= !free
     // Whoever comes from the kerb is in there by now.
-    if (!free || !(this.beside || this.gone > PASSES || within(street, ride) || this.idles(lane, street, ride)))
+    if (!free || !(this.beside || this.gone > PASSES || within(lane, street) || this.idles(lane, street, ride)))
       return false
-    // Nothing else may stand before it where it is now, for as long as it needs to get over to its lane.
+    // Nothing else may stand before it where it is now, for as long as it needs to get over to its lane, nor on the way there.
     const by = lane - right
     const most = abs(by) / GENTLY[1] + NOSE + AMPLE
-    if (clear(right, street, ride, 0, most, true)) return roomFor(ride, false, true, AMPLE + NOSE) > AMPLE + AGAIN
+    if (clear(right, street, ride, 0, most, true) && crosses(by, street, ride))
+      return roomFor(ride, false, true, AMPLE + NOSE) > AMPLE + AGAIN
     // Is that on this way as well? Then the lane is the way past it.
     if (!clear(this.round?.line ?? -lane, street, ride, 0, most, true))
       this.round = { side: by < 0 ? -1 : 1, line: lane }
@@ -388,10 +445,8 @@ export class Lane {
     const { round } = this
     // The driver has steered over there: to get past something that is still ahead, unless somebody comes towards them.
     if (!round) return clear(lane, street, ride, 0, PASSES) || meets(-lane, street, ride)
-    // What it got past may have stood beside its lane, and is behind it now.
-    const off = round.line - lane
-    for (let by = off; abs(by) > SIDE; by -= SIDE * sign(off)) if (!this.nothing(lane + by, street, ride)) return false
-    return abs(off) > WITHIN
+    // What it got past may have stood beside its lane. Whether that is behind it by now, `crosses` says.
+    return abs(round.line - lane) > WITHIN
   }
 
   /**
@@ -403,7 +458,7 @@ export class Lane {
     const kerb = street && round ? max(0, abs(round.line) + SIDE + SLIPS - ride.city!.road / 2) : 0
     const least = TURNS + more + kerb
     if (street && round && roomBeside(round, street, ride, least) < least) return false
-    return roomFor(ride, false, true, least + NOSE) >= least
+    return roomFor(ride, false, false, least + NOSE) >= least
   }
 
   /**
@@ -413,8 +468,10 @@ export class Lane {
   private swings(street: Street, ride: Ride, side: number) {
     const { round } = this
     if (round && (round.line - street.right) * side < FAR) {
-      // Where its own lane is free only its nose points to that thing, as at a corner. Then it has to turn more.
-      if (this.steps++ % OFTEN === 0 && clear(laneOf(ride.city!), street, ride, BACK, STAYS, true)) this.goes(1)
+      // Where it could go into its own lane only its nose points to that thing, as at a corner. Then it has to turn more.
+      const lane = laneOf(ride.city!)
+      const free = this.steps++ % OFTEN === 0 && clear(lane, street, ride, BACK, STAYS, true)
+      if (free && crosses(lane - street.right, street, ride)) this.goes(1)
       return this.keeps(street, ride)
     }
     const beside = round ? roomBeside(round, street, ride) : TURNS
@@ -439,7 +496,7 @@ export class Lane {
 
   /** The wheel backwards, for the line on which the car is. */
   private keeps({ right, turned }: Street, ride: Ride) {
-    const off = right - (this.round?.line ?? this.side * laneOf(ride.city!))
+    const off = right - this.line(ride)
     return straight(turned + clamp(off * EACH, -MOST, MOST), ride.speed)
   }
 
@@ -473,21 +530,16 @@ export class Lane {
 /** The wheel all the way to this side, until the car stands well across its street. */
 const turns = ({ turned }: Street, side: number) => (abs(turned) < ACROSS ? side : 0)
 
-/** Whether this line along the street is free, from so far behind the car to so far before it. For `stays`, see `Ride.far`. */
-function clear(line: number, { way, right }: Street, ride: Ride, behind: number, before: number, stays = false) {
-  const { x, y, z, far } = ride
-  const long = behind + before
-  const [low, steps] = ROWS[0]
-  for (let i = 0; i <= steps; i++) {
-    const over = line - right + SIDE * ((2 * i) / steps - 1)
-    const from = { x: x - way.x * behind - way.z * over, y: y - low, z: z - way.z * behind + way.x * over }
-    if (far(from, { ...way, y: 0 }, long, stays) < long) return false
-  }
-  return true
+/** Whether nothing stands in the way of a car that goes over to a line so far to its right, and for the first metres nobody. */
+function crosses(by: number, { turned }: Street, ride: Ride) {
+  const long = abs(by) / sin(GENTLY[1]) - NOSE
+  const there = { ...ride, heading: ride.heading - turned - sign(by) * GENTLY[1] }
+  const near = min(long, GOES)
+  return roomFor(there, false, false, near) > near && roomFor(there, false, true, long) > long
 }
 
-/** Whether the car is in its lane, and straight. */
-const within = ({ right, turned }: Street, ride: Ride) => abs(right - laneOf(ride.city!)) < WITHIN && abs(turned) < AWAY
+/** Whether the car is on that line, and straight. */
+const within = (line: number, { right, turned }: Street) => abs(right - line) < WITHIN && abs(turned) < AWAY
 
 /** The wheel backwards, for whoever has turned so far to the left from where the nose has to point. */
 const straight = (turned: number, speed: number) => clamp((-turned * 2.2) / lock(speed), -1, 1)

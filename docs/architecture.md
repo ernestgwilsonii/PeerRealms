@@ -294,24 +294,36 @@ Why it is as it is:
   there (`Alone.levers`): steering by hand needed about two seconds, and half a second more turned the car round. `lineBeside`
   looks for the nearest line along the street on which nothing stands. The car waits until nobody comes on that line (`meets`)
   and follows it. After **Stop** or a list it looks once more, unless its nose is over the middle of the street by then: those
-  who come wait for it there, and both would wait for ever (`Lane.looks`). It comes back into its lane as soon as there is
-  room, and as nothing else stands before it until it gets there (`Lane.passed`). Otherwise the lane is the way past that other
-  thing. Where it is narrow, it backs up and tries again, up to eight times, a metre farther each time, and only as long as it
-  gets any farther or turns. Whoever presses once more begins anew with all of that (`Alone.anew`). From a place at the kerb
-  there is only one way out, so **Go** is enough there, and the left arrow and every push are like it. The car also waits for
-  those who come from behind. It asks for no press either where its own lane is free and only its nose points to
-  something, as in the middle of a crossing (`Lane.home`). Where no other way is to be seen right beside the thing, the car
-  stays on the one that it is on, whatever somebody presses there. And whoever steers past something with the stick is helped
-  on the side on which the car is when they let go (`Lane.chosen`).
+  who come wait for it there, and both would wait for ever (`Lane.looks`). Only behind it does it look even then, when its way
+  leads back over its own lane. It comes back into its lane as soon as there is room, and as nothing else stands before it
+  until it gets there (`Lane.passed`). Otherwise the lane is the way past that other thing. In a crossing it does not do so
+  before its nose points along that street again, or it would go on along the other one. Where one go is not enough, it backs
+  up and tries again, up to eight times, a metre farther each time. Without the room behind it for that it goes on only as
+  long as it gets any farther or turns. Whoever presses again when it stands begins anew with all of that (`Alone.anew`).
+  From a place at the kerb there is only one way out, so **Go** is enough there, and the left arrow and every push are
+  like it, also after **Back**. In a crossing nobody is parked, however far to the right the car stands there, so an arrow
+  or a push to a side means that side (`isAtKerb` in `alone.ts`). The car also waits for those who come from behind, as it
+  does when its way leads from the other side of the street back over its own lane (`comesBack` in `past.ts`). It asks for
+  no press either where its own lane is free and only its nose points to something, as in the middle of a crossing
+  (`Lane.home`). Where no other way is to be seen right beside the thing, the car stays on the one that it is on, whatever
+  somebody presses there. And whoever steers past something with the stick is helped on the side on which the car is when
+  they let go (`Lane.chosen`).
+- **A corner that somebody has asked for is not forgotten.** The car may have to get past something before that. A corner that
+  is still far away by then just stays. One that is near waits until the car is past that thing (`Guide.waits`). Then the car
+  turns off there if it still can, which a slow car can for longer, and if nothing stays in the way round that corner.
+  Otherwise it takes the next one, and the game says so (`Guide.goesOn`).
 - **Half a turn takes as many goes as it needs.** A street with parked cars is seldom wide enough for one. So the car goes back
   two and a half metres with the wheel the other way, and on again, for as long as it gets any farther with that
   (`Alone.shunts`). To tell the driver to drive back first would be worse: others may stand right behind them. On the way
   round the nose does not go where it points, so the car also looks a little along the bend (`Alone.along`), or a corner of it
-  would touch what stands there. Where all of that gets it no farther, it may touch things, no faster than somebody walks.
+  would touch what stands there. When it turns off at a crossing it does that only for somebody who drives on in a moment. What
+  stays there it can often get round, and would only stop before it. Where all of that gets it no farther, it may touch things,
+  no faster than somebody walks.
 - **Whoever is impatient still gets there.** The car does such things by itself, and it may begin by going the wrong way, so
   many press again. While it makes its room or turns round, a push ahead, the upper arrow or **Boost** means that it goes on
-  from where it is, and the same side once more changes nothing. **Stop**, a list and the handbrake only interrupt half a turn:
-  **Go** goes on with it, and so does **Turn round** once more.
+  from where it is, and the same side once more changes nothing. That is so until the thing is no longer before it
+  (`Alone.knows`), because the car may point past it for a moment, and then the same press would mean the next crossing.
+  **Stop**, a list and the handbrake only interrupt half a turn: **Go** goes on with it, and so does **Turn round** once more.
 - **Whoever has changed their mind gets out of it.** One press to the other side takes back half a turn (`Alone.takesBack`),
   and so do **Back** and a firm pull. Once the car looks along its street the other way, half a turn is as good as done, and a
   side means the next crossing again. On the way past something that is still ahead, the other side means the other side of
@@ -320,10 +332,10 @@ Why it is as it is:
   car does by itself only ends from 45 or 60 in a hundred on (`FIRMLY`, `PULLS` and `AGAINST`), and when that lasts for more
   than a tenth of a second (`LASTS`). With 30 there as well, the trembling thumb below ended nine of ten half turns without
   wanting to. Now nearly all of them succeed.
-- **The others make room.** Nobody waits longer than two rounds of the lights, or a street full of cars would never let them
-  out. So the traffic does its part, in `crates/core/src/traffic.rs`. It sees the car of a player as it really stands, also
-  across the street and with its nose just out of the lane, it leaves room behind it, and nobody drives into a crossing when a
-  player stands right behind that.
+- **The others make room.** Nobody waits longer than two rounds of the lights for those who come along the street, or a street
+  full of cars would never let them out. So the traffic does its part, in `crates/core/src/traffic.rs`. It sees the car of a
+  player as it really stands, also across the street and with its nose just out of the lane, it leaves room behind it, and
+  nobody drives into a crossing when a player stands right behind that.
 - **Whoever cannot let go in time still stays on the street.** Where an arrow steers, half a second turns the car by 45 degrees.
   So the help remembers the street, and brings the car back also from the pavement and from a sharper angle (`Lane.street`).
   Near a crossing it does not: whoever turns that far there wants to go round the corner.
@@ -338,9 +350,46 @@ Why it is as it is:
   no way past something (`shut`), and something that the help has not seen, against which the car has pushed for a second and a
   half (`blocked`). `Play.wayOut` has words for each of these, and for what the driver has in their hands. After a while the
   lower arrow is an arrow again, for driving back, and no longer **Stop**.
+- **Nobody is asked for a press that they do not need.** Of those who wait for this car most make room themselves within five
+  seconds, and at the kerb nobody can do anything about a full lane. So the page first says that the car goes on by itself
+  (`Alone.clears`), and says it again when that takes longer than 20 seconds. And as soon as the car goes on, it takes back the
+  words that have asked for a press. By then the same press would mean the next crossing.
+- **Nobody waits for somebody who waits for them.** Two cars that meet nose to nose would do that for ever, and so would all
+  the cars behind one that stands empty in its lane. So somebody at the wheel counts among what stays as well when this car is
+  what they wait for, or when they have not moved for 20 seconds (`goes` in `web/src/game/road.ts`). At a red light only about
+  one wait in a hundred is longer than that. Then one press gets the car past them too. In a queue it first drives back a
+  little, because nobody can turn away from the one right in front of them. Whoever stands at the kerb is in no queue at all,
+  so they count after a single second (`isParked`).
+- **In a crossing the car makes room by itself.** There two cars wait for each other all the time, as when both turn off to the
+  left. So it drives straight back until all of it is out of the crossing and in its lane (`Alone.lets`). Whoever has waited
+  drives on, and the car goes after them, round the corner that the driver has asked for. Meanwhile the driver can still ask
+  for a corner, or take it back. The car gets out of the way first all the same. It does all this only for somebody who would
+  be gone if this car were not there (`then` in `ride.ts`), and so not behind a queue. In the lane for the other direction it
+  does so when it is to turn off there, or for somebody who waits in its own one (`Lane.awaits`). For all the others it has to
+  get in there. There have to be three metres behind it, and it does not try the same thing twice from the same place: somebody
+  may be away, with their car still standing there. Then it creeps past those who stand beside its way round the corner, near
+  them no faster than half a metre a second (`creeps` in `alone.ts`), and before those who stand right in its way it offers a
+  press. Those who turn off look along their bend, too, so they also wait for a car a little to the side of them (`BENDS` in
+  `road.ts`).
+- **The others move meanwhile.** Whoever has waited for this car comes after it as soon as it drives back, or drives on. From
+  then on nothing says any more that they stand there. So the car keeps its line as long as that is free (`lineBeside`), and on
+  its way back into its lane it minds everybody near it, and not only what stays (`crosses` in `lane.ts`). When somebody stands
+  before it in the lane for the other direction and its own is free, it needs no press: one short go of a metre or two with
+  its nose to the side gets it in there. Beside a row of cars that is not enough. They come after it, so it gets no farther
+  than they do each time, is turned more and more, and ends on the pavement. So it does not get that near to the kerb there
+  (`KERB` in `alone.ts`), and after one such go it drives straight back instead, onto its line past them (`Alone.goesHome`).
+  It does so when nothing stands between it and that line right behind it (`Lane.opens`), and goes back as far as there is
+  room.
+- **Nobody is pushed out of the way.** In a place at the kerb a car waits for everybody who sits in the cars beside it,
+  however long they have stood there (`Alone.sits`), but not for those who have parked before it. It looks back along the
+  lane as well. In the first three seconds it also looks back between that and the kerb, and ahead along the kerb: somebody
+  right behind it or before it may be leaving their place at the same moment (`meets` in `past.ts`). For half a turn from
+  there it waits until nobody comes along either lane. And in a queue it touches nobody, however often somebody drives back
+  and on there, unless it stands askew by more than 23 degrees (`ASKEW` in `alone.ts`). Then there may be no other way out.
 - **Where there is no room, the car may touch things.** It would never get out otherwise. So it no longer brakes for them when
-  it is `tight`, but goes no faster than 2 metres a second. That is only between two things that stay there, and never in a
-  queue. Once the car has tried everything that it can do by itself (`vain`), arrows and the stick steer.
+  it is `tight`, but goes no faster than 2 metres a second, and before somebody who sits in a car no faster than half a metre
+  (`isSomebody` in `alone.ts`). That is only between two things that stay there, or when everything else has been of no use.
+  Once the car has tried all that it can do by itself (`vain`), arrows and the stick steer.
 - **The middle of the view is where no button is.** On a small phone, and with big buttons on every phone, one of them would
   lie on the crosshair. So `layout.ts` says where the middle is, and `View.center` moves the picture there. The camera looks
   the same way as before, so whatever aims with it needs to know nothing. On a phone held upright it goes up a little
@@ -386,8 +435,8 @@ One press to get past something was tried at 826 things somewhere in the lane, c
 that side. Each time the car got past without touching anything, and was back in its lane after five seconds. Among those 96
 cars it was 417 of 419 times. In the other two it and one of them touched.
 
-`thumbs.test.ts` and `past.test.ts` repeat a small part of this with every change of the code. All of it only finds what
-surely does not work. How it feels, only people can tell.
+`thumbs.test.ts`, `past.test.ts`, `half-turn.test.ts`, `gives-way.test.ts` and `queue.test.ts` repeat a small part of this
+with every change of the code. All of it only finds what surely does not work. How it feels, only people can tell.
 
 ### Weapons, a bag and doors
 

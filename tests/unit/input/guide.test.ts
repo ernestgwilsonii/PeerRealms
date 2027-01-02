@@ -120,6 +120,16 @@ describe('a car that turns off', () => {
     expect(late(9, 1, plan)).toBeCloseTo(8.88)
   })
 
+  it('does so where it is when it still has to get out of a crossing, however late that would be', () => {
+    for (const side of [-1, 1] as const)
+      for (const z of [-30, -36, -39, -44]) {
+        const guide = new Guide()
+        const at = ride({ z, speed: -2 })
+        guide.turn(side, at, streetFor(at)!, true)
+        expect([z, guide.turning!.middle.z]).toEqual([z, expect.closeTo(-38)])
+      }
+  })
+
   it('keeps this corner when somebody says the same side again, also while it is going round it', () => {
     const guide = turned(-1)
     const { turning } = guide
@@ -142,6 +152,90 @@ describe('a car that turns off', () => {
     expect(guide.nowhere).toBe(false)
     turned(1, outer, guide).clear()
     expect(guide.nowhere).toBe(false)
+  })
+
+  describe('and has to get past something before that', () => {
+    /** It is so near the crossing by now that the corner has to wait. */
+    const waits = (side: -1 | 1, z = -24) => {
+      const at = ride({ z })
+      const guide = turned(side, at)
+      guide.corner(at)
+      guide.waits()
+      return guide
+    }
+    /** The car is past that, and looks where it can still turn off. */
+    const goesOn = (guide: Guide, more: Partial<Ride>) => {
+      const at = ride({ speed: 3, ...more })
+      guide.goesOn(at, streetFor(at))
+      return guide.turning
+    }
+
+    it('still means a corner that is far away, and keeps one that is near for afterwards', () => {
+      for (const side of [-1, 1] as const) {
+        const far = waits(side, 20)
+        expect([far.turning?.side, far.after]).toEqual([side, undefined])
+        const near = waits(side)
+        expect([near.turning, near.after?.side, near.bends]).toEqual([undefined, side, false])
+        // It may need more than one go.
+        near.waits()
+        expect(near.after?.side).toBe(side)
+        expect(goesOn(near, { z: -30 })).toMatchObject({ side, middle: { z: expect.closeTo(-38) } })
+        expect(near.after).toBeUndefined()
+        // It has got past it, and does not look for that again.
+        expect(goesOn(near, { z: -60 })).toMatchObject({ middle: { z: expect.closeTo(-38) } })
+      }
+    })
+
+    it('turns off there as long as it can, and it can for longer than somebody at full speed', () => {
+      for (const side of [-1, 1] as const) {
+        const least = 2.5 + side * 2.38
+        expect(least).toBeLessThan(late(9, side, plan))
+        for (const [by, middle] of [
+          [0.1, -38],
+          [-0.1, -114],
+        ] as const)
+          expect(goesOn(waits(side), { z: -38 + least + by })).toMatchObject({ middle: { z: expect.closeTo(middle) } })
+      }
+    })
+
+    it('takes the next one when something stays in the way round this one, but not when it will drive on', () => {
+      for (const side of [-1, 1] as const)
+        for (const [metres, stays, middle] of [
+          [4, true, -114],
+          [4, false, -38],
+          // That is behind the crossing, where the car only comes to stand before it.
+          [12, true, -38],
+        ] as const) {
+          // It stands in the lane of the other street.
+          const far: Ride['far'] = (from, way, most, only) =>
+            (stays || !only) && way.x * side > 0.5 && Math.sign(from.z + 38) === side ? Math.min(metres, most) : most
+          const found = goesOn(waits(side), { z: -32, far })
+          expect([side, metres, stays, found?.middle.z]).toEqual([side, metres, stays, expect.closeTo(middle)])
+        }
+    })
+
+    it('forgets it in another street, and when somebody has said something else meanwhile', () => {
+      const others: [string, (guide: Guide) => unknown][] = [
+        ['it has turned off on its way', guide => goesOn(guide, { x: 52, z: -40.38, heading: -PI / 2 })],
+        ['straight on', guide => guide.turn(0, ride(), streetFor(ride())!)],
+        ['a place', guide => guide.go(spot(0, -80))],
+        ['it stops', guide => guide.clear()],
+      ]
+      for (const [name, does] of others) {
+        const guide = waits(-1)
+        does(guide)
+        expect([name, guide.after, goesOn(guide, { z: -30 })]).toEqual([name, undefined, undefined])
+      }
+      const other = waits(-1)
+      turned(1, ride({ z: -20 }), other)
+      expect([other.after, other.turning?.side]).toEqual([undefined, 1])
+    })
+
+    it('waits until it is on a street again', () => {
+      const guide = waits(1)
+      guide.goesOn(ride({ z: -30 }))
+      expect([guide.turning, guide.after?.side]).toEqual([undefined, 1])
+    })
   })
 
   it('forgets the corner when it has got into another street, pushed by a truck for example', () => {

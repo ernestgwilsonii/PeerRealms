@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { streetFor } from '../../../web/src/input/ride.ts'
+import { roomFor, streetFor } from '../../../web/src/input/ride.ts'
 import type { Moves } from '../../../web/src/input/settings.ts'
 import { root } from '../../helpers/core.ts'
 import { hand as drives, type Hand, LANE, STEP } from '../../helpers/hand.ts'
@@ -439,6 +439,21 @@ describe('an arrow in a city', () => {
       })
   })
 
+  it.each(sides)(
+    'means no second corner right after the car has come round one, but soon after that: %s',
+    (id, way) => {
+      const c = before(45, { z: 36 })
+      c.short(id)
+      for (let i = 0; i < 900 && c.alone.guide.turning; i++) c.wait(STEP)
+      expect(streetFor(c.game.ride)!.way.x).toBe(way)
+      c.short(id)
+      expect(c.alone.guide.turning).toBeUndefined()
+      c.wait(1.2)
+      c.short(id)
+      expect(c.alone.guide.turning?.side).toBe(way)
+    },
+  )
+
   /** Far ahead in its own lane. The car stays in the other one for that, or else it comes back by itself. */
   const ahead = { id: 'car', kind: 'car', pos: [40.38, 0, -52] }
 
@@ -616,6 +631,27 @@ describe('a car that is wedged in', () => {
     expect(c.alone.tight).toBe(true)
     expect(most).toBeGreaterThan(1)
     expect(most).toBeLessThan(2.3)
+  })
+
+  it('touches somebody who sits in there much more slowly, if it has to', () => {
+    // As cars stand in a queue, with hardly any room between them. After half a turn the second one is right before its nose.
+    const others = [-5, 4.6].map((z, i) => ({ id: `car${i}`, kind: 'car', pos: [40.38, 0, 20 + z] }))
+    const c = hand(city({ x: 40.38, z: 20, heading: 0 }, { more: others }), 'arrows')
+    c.game.drives('car0', 'car1')
+    c.alone.cruise.go()
+    c.wait(4)
+    c.round()
+    let [touches, most, last] = [0, 0, c.game.ride.speed]
+    c.wait(20, () => {
+      const { speed } = c.game.ride
+      most = Math.max(most, Math.abs(speed - last))
+      last = speed
+      touches += +(c.alone.tight && roomFor(c.game.ride) < 0.05)
+    })
+    expect(touches).toBeGreaterThan(0)
+    // Its own pedals change that by as much as 0.4 in one step.
+    expect(most).toBeLessThan(0.5)
+    expect([c.alone.tight, Math.cos(c.game.ride.heading)]).toEqual([false, expect.closeTo(-1, 1)])
   })
 
   it('leaves the wheel to an arrow or to the stick once it can do nothing more by itself', () => {

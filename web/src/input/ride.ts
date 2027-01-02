@@ -24,10 +24,16 @@ export interface Ride extends Place {
   city?: CityPlan
   /**
    * Metres from a point to the next thing in this direction that would stop a car. Infinity when there is none so near.
-   * `stays`: only what will not go away by itself, so no player, and no car with somebody at its wheel.
+   * `stays`: only what will not go away by itself, so nobody on foot, and no car of somebody who will drive on.
    */
-  far(from: High, way: High, most: number, stays?: boolean): number
+  far(from: High, way: High, most: number, stays?: Stays): number
 }
+/**
+ * `empty`: only things without anybody at the wheel, even if those who are there will not go away either. `parked`: these and
+ * whoever stands at the kerb, but nobody in a lane. `then`: what would still be there if this car went away, so nobody who
+ * only waits for it.
+ */
+export type Stays = boolean | 'empty' | 'parked' | 'then'
 
 const { PI, abs, ceil, cos, max, min, round, sin } = Math
 
@@ -62,7 +68,7 @@ export const sees = (speed: number) => 2.5 + abs(speed) / 4 + speed ** 2 / 16
  * From the end of the car to what is in its way, in metres. `backs`: it goes backwards. For `stays`, see `Ride.far`. `least`:
  * it looks at least so far, also when it is slow. `side`: from its middle to where its sides are, or a little more.
  */
-export function roomFor(ride: Ride, backs = false, stays = false, least = 0, side = SIDE) {
+export function roomFor(ride: Ride, backs = false, stays: Stays = false, least = 0, side = SIDE) {
   const { x, y, z, heading, speed, far } = ride
   const [pitch, roll] = backs ? [-ride.pitch, -ride.roll] : [ride.pitch, ride.roll]
   // Straight on, also in a bend: along the bend it would brake for every house at the corner. And not from the middle
@@ -99,6 +105,34 @@ export interface Street {
   last: number
   /** The side on which the city ends, so that no street leads there: -1 is the left one, and 0 is neither. */
   outside: -1 | 0 | 1
+}
+
+/**
+ * Whether this line along the street is free, from so far behind the car to so far before it. It is that many metres to the
+ * right of the middle. For `stays`, see `Ride.far`.
+ */
+export function clear(
+  line: number,
+  { way, right }: Pick<Street, 'way' | 'right'>,
+  { x, y, z, far }: Ride,
+  behind: number,
+  before: number,
+  stays: Stays = false,
+) {
+  const long = behind + before
+  const [low, steps] = ROWS[0]
+  for (let i = 0; i <= steps; i++) {
+    const over = line - right + SIDE * ((2 * i) / steps - 1)
+    const from = { x: x - way.x * behind - way.z * over, y: y - low, z: z - way.z * behind + way.x * over }
+    if (far(from, { ...way, y: 0 }, long, stays) < long) return false
+  }
+  return true
+}
+
+/** Whether the middle of a car is in a crossing, or no farther than `before` metres before that. */
+export function isCrossing({ next }: Street, { city }: Pick<Ride, 'city'>, before = 0) {
+  const edge = city!.road / 2
+  return next < edge + before || next > pitchOf(city!) - edge
 }
 
 /** None where there is no street, or where the car stands across it. `beside`: so many metres beside it count as well. */

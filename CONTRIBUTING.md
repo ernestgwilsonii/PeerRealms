@@ -48,7 +48,7 @@ On Linux it is `npx playwright install --with-deps chromium`, which also gets th
 
 | Command                    | What it checks                                                     | Needs                            |
 | -------------------------- | ------------------------------------------------------------------ | -------------------------------- |
-| `npm run check`            | Style, types and unit tests                                        | nothing else, about half a minute |
+| `npm run check`            | Style, types and unit tests                                        | nothing else, about two minutes   |
 | `npm run test:integration` | Real hosts, relays and visitors talking to each other, and `tools/shot.mjs` if Playwright is there | a network connection, but not the internet |
 | `npm run test:rust`        | The rules of the game and the server, and the style of the Rust code | Rust                           |
 | `npm run test:e2e`         | Real browsers playing together: cars, peer-to-peer links, thumbs, one hand, keys and a gamepad | Rust, Playwright, internet, a graphics card, about 40 minutes |

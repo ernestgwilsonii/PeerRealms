@@ -6,7 +6,7 @@
 import { type CityPlan, laneOf, pitchOf } from '../shared/city-plan.ts'
 import { clamp, shorter } from './axes.ts'
 import { type Aid, CALM, NOBODY } from './cruise.ts'
-import { lock, type Place, type Ride, type Street } from './ride.ts'
+import { clear, lock, type Place, type Ride, type Street } from './ride.ts'
 
 const { PI, abs, atan2, cos, hypot, max, min, sin, sqrt } = Math
 
@@ -46,6 +46,8 @@ const NEXT = 2
 const JUST = 60
 /** So many metres before a corner it is too late to turn off there, and the faster the sooner: see `late` below. */
 const [LATE, HASTE, FREE] = [6.5, 1.5, 15]
+/** And so many for a car that has just got past something there, and is slow. */
+const SLOW = 2.5
 
 /** The tightest circle that a car can drive at this speed: its radius, in metres. */
 const circle = (v: number) => max(v, 5) / lock(max(v, 5))
@@ -64,6 +66,8 @@ export interface Turning {
 export class Guide {
   goal?: Spot
   turning?: Turning
+  /** This corner comes after something that the car gets past first. */
+  after?: Turning
   /** The corner is near, or the car is going round it. */
   bends = false
   /** Steps since it has gone round one. */
@@ -82,7 +86,7 @@ export class Guide {
   /** Somebody has tapped there. */
   go(goal: Spot) {
     this.goal = goal
-    this.turning = undefined
+    this.turning = this.after = undefined
     this.runs = false
     this.backs = undefined
     this.last = undefined
@@ -150,16 +154,22 @@ export class Guide {
     return { ...NOBODY, steer, most, backs: false }
   }
 
-  /** At the next crossing the car turns off to this side. 0 is straight on. */
-  turn(side: -1 | 0 | 1, { x, z, speed, city }: Ride, { way, right, next, last, outside }: Street) {
-    this.goal = undefined
+  /** At the next crossing the car turns off to this side, or at the one in which it is `here`. 0 is straight on. */
+  turn(side: -1 | 0 | 1, ride: Ride, street: Street, here = false) {
+    this.goal = this.after = undefined
     // Whoever says it twice still means this corner, also when the car is just going round it.
-    if (side && side === this.turning?.side) return
+    if (side && side === this.turning?.side && !here) return
     this.turning = undefined
-    this.nowhere = !!side && side === outside
-    if (!side || this.nowhere) return
-    // The next one is too near, so it is the one after that. There is none behind the last.
-    const far = next < late(speed, side, city!) && last > next + 1 ? next + pitchOf(city!) : min(next, last)
+    this.nowhere = !!side && side === street.outside
+    const city = ride.city!
+    if (side && !this.nowhere) this.notes(side, ride, street, here ? -pitchOf(city) / 2 : late(ride.speed, side, city))
+  }
+
+  /** It is the first crossing that is so many metres ahead. There is none behind the last. */
+  private notes(side: -1 | 1, { x, z, city }: Ride, { way, right, next, last }: Street, least: number) {
+    const pitch = pitchOf(city!)
+    let far = next - pitch
+    while (far < least && far < last - 1) far += pitch
     this.from = right < 0 ? -1 : 1
     // The car is on its lane, and not in the middle of the street.
     const middle = { x: x + way.x * far + way.z * right, z: z + way.z * far - way.x * right }
@@ -207,8 +217,32 @@ export class Guide {
     return this.since < JUST
   }
 
+  /** The car gets past something now, and no longer to a place. A corner that is near already has to wait for that. */
+  waits() {
+    const { turning, bends, after } = this
+    this.clear()
+    if (bends) this.after = turning
+    else [this.turning, this.after] = [turning, after]
+  }
+
+  /**
+   * It is past that, and turns off there if it still can, or else at the next one. That is also for a corner in which something
+   * stays. In another street it has turned off on the way.
+   */
+  goesOn(ride: Ride, street?: Street) {
+    const { after } = this
+    if (!after || !street) return
+    this.after = undefined
+    const { way, side } = after
+    if (way.x !== street.way.x || way.z !== street.way.z) return
+    const [lane, edge] = [laneOf(ride.city!), ride.city!.road / 2]
+    const there = { way: { x: -way.z * side, z: way.x * side }, right: side * street.next }
+    const free = clear(lane, there, ride, 0, edge - side * street.right, true)
+    this.notes(side, ride, street, free ? SLOW + side * lane : street.next + 1)
+  }
+
   clear(): undefined {
-    this.goal = this.turning = undefined
+    this.goal = this.turning = this.after = undefined
     this.bends = false
     this.since = JUST
     this.backs = undefined

@@ -1,11 +1,13 @@
 /**
  * Three things stand in the way of a car, in streets where nobody else drives: a car that somebody left there, a wall and
  * a box. The car stops before each of them by itself, and the page says how to go on. Then one push of the stick, one
- * press of an arrow or one tap is enough to get past. Many more such places are in tests/unit/input/past.test.ts.
+ * press of an arrow or one tap is enough to get past, also when somebody sits in that other car by then and does not drive
+ * on. Many more such places are in tests/unit/input/past.test.ts.
  */
 import { setTimeout as wait } from 'node:timers/promises'
 import { getsIn, rides, stops, takesOver } from '../driving.mjs'
 import { phone } from '../fingers.mjs'
+import { Keys } from '../hands.mjs'
 import { OneArrows, OneStick, OneTap, onlyTaps, THUMB } from '../one-hand.mjs'
 
 const { abs } = Math
@@ -30,6 +32,19 @@ const once = {
     const { width, height } = page.viewportSize()
     return fingers.tapAt([width * (0.5 + side * 0.3), height * 0.3])
   },
+}
+
+/** Somebody else, at a computer, gets into the car that stands there, and stays in it. */
+async function sitsThere(join) {
+  const kai = await join('Kai', 'realm:practice-street')
+  if (!(await kai.arrives('Practice Street'))) return false
+  const keys = new Keys(kai)
+  for (const [x, z] of [
+    [-20, 30],
+    [-38, 34],
+  ])
+    await keys.goes(x, z, 1.5)
+  return getsIn(keys, -62, 32.82)
 }
 
 export default async function inTheWay({ check, join, picture }) {
@@ -64,6 +79,12 @@ export default async function inTheWay({ check, join, picture }) {
     check(`${moves}: the car stops before ${what} by itself`, waiting, before)
     check('and the page says how to go on', await lea.hears('Something is in the way'))
     await picture(lea, `in-the-way-${i}-${moves}`)
+    if (i === 0) {
+      check('somebody gets into it, and does not drive on', await sitsThere(join))
+      await wait(500)
+      const offers = await lea.page.evaluate(() => peerrealms.controls.alone.offers)
+      check('the way past it is still the same then, and nobody has to wait for them', offers)
+    }
 
     await once[moves](hand, side)
     let [far, last] = [0, before]

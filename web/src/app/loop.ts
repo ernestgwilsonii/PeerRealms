@@ -148,7 +148,7 @@ export class Loop {
     const { calm } = controls.preferences.now
     const now = performance.now()
     // Whoever goes back to tap beside something has to see it. And a car that only makes room is about to go on.
-    const ahead = controls.moves === 'tap' || !!controls.alone.aside
+    const ahead = controls.moves === 'tap' || controls.alone.makes
     this.road.turn(controls.look, car, dt, now, controls.looks(now), { alone: !!controls.moves, calm, ahead })
     const alpha = this.accumulator / STEP
     const eyes = firstPerson(controls) || this.chase.inside

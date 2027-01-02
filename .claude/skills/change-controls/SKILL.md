@@ -26,8 +26,8 @@ Everything is in `web/src/input`, unless the table says otherwise.
 | What a finger may do | `touch.ts`, `fingers.ts` | A finger keeps its role until it is lifted. Only one hand may slide from one side arrow onto the other |
 | Which gamepads are known, and the names on their buttons | `gamepad.ts`, `names.ts` | For one that the browser does not know, players say themselves what is where: `web/src/app/capture.ts` |
 | How a single hand walks and turns | `stride.ts` | One stick, or arrows. Whatever would have to be held goes on by itself instead |
-| How a car drives with one thumb | `cruise.ts`: speed. `lane.ts`: keeps to its lane, brakes in time. `past.ts`: gets past something. `guide.ts`: taps on a place, and turning at crossings. `alone.ts`: what a press of an arrow, a push of the stick or a tap means there | The numbers were measured with four model thumbs, a slow one, a trembling one and a weak one among them. `thumbs.test.ts` lets them drive round a block, and `past.test.ts` past parked cars and walls |
-| What is in the way of a car, and what the player reads then | `web/src/game/road.ts` asks the simulation, `WAYS` and `wayOut` in `web/src/app/play.ts` have the words | A car that waits at a red light goes by itself, a house does not. Say which, and how to get away, for each way to play |
+| How a car drives with one thumb | `cruise.ts`: speed. `lane.ts`: keeps to its lane, brakes in time. `past.ts`: gets past something. `guide.ts`: taps on a place, and turning at crossings. `alone.ts`: what a press of an arrow, a push of the stick or a tap means there | The numbers were measured with four model thumbs, a slow one, a trembling one and a weak one among them. `thumbs.test.ts` lets them drive round a block, and `past.test.ts` past parked cars and walls. `half-turn.test.ts`, `gives-way.test.ts` and `queue.test.ts` have the places with other people in them, or with little room |
+| What is in the way of a car, and what the player reads then | `web/src/game/road.ts` asks the simulation, `WAYS` and `wayOut` in `web/src/app/play.ts` have the words | A car that waits at a red light goes by itself, a house does not, nor does a car that waits for yours. Say which, and how to get away, for each way to play |
 | What the buttons on half a gamepad do | `halves.ts` | The same places on both halves. Nothing has to be pressed together |
 | The questions on the start page and in the menu | `web/src/app/hands.ts` | Two hands are what everybody has until they choose |
 | Pages with **More** instead of scrolling | `web/src/app/pages.ts` | Every list and window for one hand goes through it. What the edge would cut off comes on the next page |
@@ -130,7 +130,7 @@ To know how long a touch takes to show, before and after:
   whether that will ever end (`halts`, `stuck`) and whether it has pushed in vain (`blocked`).
 - **Whatever a car does by itself, somebody presses something in the middle of it.** Nearly all faults of driving with one thumb
   were found there. So try each new thing with the same press once more, the other side, Stop and Go, Back and Go, a list, the
-  handbrake, and a thumb that trembles on the stick (`rests` in [past.test.ts](../../../tests/unit/input/past.test.ts)), early
+  handbrake, and a thumb that trembles on the stick (`rests` in [street.ts](../../../tests/helpers/street.ts)), early
   and late, with little room, and in a Realm without streets. It has to go on, or say why not.
 - **The loop has only one `ride`,** and fills it anew for each step. Keep its numbers, never the object.
 - **A stopwatch lies on a busy computer.** Measure speeds in steps of the simulation, as `pace()` in
